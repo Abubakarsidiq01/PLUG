@@ -249,26 +249,40 @@ public class SupplierService {
         });
     }
 
-    /// Suppressed numbers: revoked, or paused and still inside the pause, whose latest consent event
-    /// came from the phone (sms_keyword) or the carrier. Newest change first.
+    /// Suppressed numbers: revoked, or paused and still inside the pause. The suppression list (P3.S3,
+    /// any number, supplier or not) first; then suppliers whose latest consent event came from the phone
+    /// or the carrier and whose number has no suppression row. Newest change first.
     AdminInspection.Page<OptOut> optOuts(PlugPrincipal caller, String cursor, int limit) {
         String[] after = cursor == null ? null : AdminInspection.decode(cursor, 2);
         Timestamp afterTime = after == null ? null : Timestamp.from(AdminInspection.instant(after[0]));
         jdbc.update("INSERT INTO audit_events(occurred_at,actor_id,actor_role,action,resource,resource_id,reason,request_id)"
                 + " VALUES(?,?,'admin','admin.read','opt_outs','list',NULL,?)", Timestamp.from(clock.instant()), caller.userId(),
                 MDC.get("request_id"));
+        Timestamp now = Timestamp.from(clock.instant());
+        List<String[]> keys = new ArrayList<>();
         List<OptOut> rows = jdbc.query("""
-                SELECT s.id, s.phone_last2, s.consent_state, s.consent_changed_at, s.paused_until, e.source FROM suppliers s
-                JOIN LATERAL (SELECT source FROM supplier_consent_events WHERE supplier_id=s.id ORDER BY id DESC LIMIT 1) e ON TRUE
-                WHERE (s.consent_state='revoked' OR (s.consent_state='paused' AND s.paused_until > ?))
-                  AND e.source IN ('sms_keyword','carrier')
-                  AND (?::timestamptz IS NULL OR (s.consent_changed_at, s.id) < (?, ?))
-                ORDER BY s.consent_changed_at DESC, s.id DESC LIMIT ?
-                """, (rs, n) -> new OptOut(SupplierPhones.mask(rs.getString("phone_last2")), rs.getString("id"),
-                        rs.getString("consent_state"), rs.getString("source"), rs.getTimestamp("consent_changed_at").toInstant(),
-                        instant(rs.getTimestamp("paused_until"))),
-                Timestamp.from(clock.instant()), afterTime, afterTime, after == null ? null : after[1], limit + 1);
-        return AdminInspection.page(rows, limit, o -> AdminInspection.encode(o.since().toString(), o.supplierId()));
+                SELECT * FROM (
+                  SELECT lpad(x.id::text, 20, '0') AS k, x.phone_last2, x.supplier_id, x.state, x.source, x.since, x.paused_until FROM sms_suppressions x
+                  WHERE x.state='revoked' OR x.paused_until > ?
+                  UNION ALL
+                  SELECT s.id AS k, s.phone_last2, s.id, s.consent_state, e.source, s.consent_changed_at, s.paused_until FROM suppliers s
+                  JOIN LATERAL (SELECT source FROM supplier_consent_events WHERE supplier_id=s.id ORDER BY id DESC LIMIT 1) e ON TRUE
+                  WHERE (s.consent_state='revoked' OR (s.consent_state='paused' AND s.paused_until > ?))
+                    AND e.source IN ('sms_keyword','carrier')
+                    AND NOT EXISTS (SELECT 1 FROM sms_suppressions x WHERE x.phone_hash=s.phone_hash)
+                ) o
+                WHERE (?::timestamptz IS NULL OR (o.since, o.k) < (?, ?))
+                ORDER BY o.since DESC, o.k DESC LIMIT ?
+                """, (rs, n) -> {
+                    keys.add(new String[] {rs.getTimestamp("since").toInstant().toString(), rs.getString("k")});
+                    return new OptOut(SupplierPhones.mask(rs.getString("phone_last2")), rs.getString("supplier_id"),
+                        rs.getString("state"), rs.getString("source"), rs.getTimestamp("since").toInstant(),
+                        instant(rs.getTimestamp("paused_until")));
+                }, now, now, afterTime, afterTime, after == null ? null : after[1], limit + 1);
+        // Keyed on the suppression's surrogate id (zero-padded, so it sorts as text) or, for a supplier-only row,
+        // the supplier id: never the phone hash.
+        String next = rows.size() > limit ? AdminInspection.encode(keys.get(limit - 1)) : null;
+        return new AdminInspection.Page<>(rows.subList(0, Math.min(limit, rows.size())), next);
     }
 
     // ---- helpers -------------------------------------------------------------------------

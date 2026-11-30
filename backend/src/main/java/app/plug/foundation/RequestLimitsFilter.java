@@ -48,7 +48,10 @@ public class RequestLimitsFilter extends OncePerRequestFilter {
                 || path.startsWith("/v1/asks/") || path.startsWith("/v1/providers/") || path.equals("/v1/me/devices"));
         // P3.S2: the public supplier opt-in shares the per-address creation budget and the body cap.
         boolean optIn = supplierMessaging && path.equals("/v1/suppliers/opt-in");
-        if (!path.equals("/v1/requests") && !v2Route && !optIn) {
+        // P3.S3: the Twilio webhooks get the 16 KiB body cap only. Every request comes from Twilio's
+        // addresses, so a per-address limit would drop real replies; the signature is their gate.
+        boolean webhook = path.equals("/v1/webhooks/twilio/inbound") || path.equals("/v1/webhooks/twilio/status");
+        if (!path.equals("/v1/requests") && !v2Route && !optIn && !webhook) {
             chain.doFilter(request, response);
             return;
         }
@@ -57,7 +60,7 @@ public class RequestLimitsFilter extends OncePerRequestFilter {
         boolean creation = (requestsV2 && (path.equals("/v1/requests") || path.equals("/v1/asks")) || optIn)
                 && request.getMethod().equals("POST");
         String key = request.getRemoteAddr() + (creation ? ":create" : ":read");
-        if (!limiter.tryConsume(key, creation ? 30 : limit, window.length())) {
+        if (!webhook && !limiter.tryConsume(key, creation ? 30 : limit, window.length())) {
             int retryAfter = (int) limiter.secondsUntilReset(key, window.length());
             response.setHeader("Retry-After", String.valueOf(retryAfter));
             HttpErrors.write(request, response, 429, "rate_limited", "Too many requests. Try again shortly.",

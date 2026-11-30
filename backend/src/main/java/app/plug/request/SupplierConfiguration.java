@@ -24,11 +24,41 @@ public class SupplierConfiguration {
     }
 
     @Bean SupplierService supplierService(JdbcTemplate jdbc, PlatformTransactionManager manager, Clock clock, ObjectMapper mapper,
-            SupplierPhones phones, RateWindow window, @Value("${plug.supplier-messaging.delivery:off}") String delivery) {
+            SupplierPhones phones, RateWindow window, @Value("${plug.supplier-messaging.delivery:off}") String delivery,
+            @Value("${plug.sms.from-number:}") String fromNumber) {
+        requireSender(delivery, fromNumber);
+        // Its own copy of contracts/skills.yaml: this module must not depend on requests-v2 being on.
+        return new SupplierService(jdbc, manager, clock, mapper, phones, SkillVocabulary.load(), window, !delivery.equals("off"));
+    }
+
+    /// P3.S3: inbound To is matched against the sender number, so a delivery without one would ignore every reply.
+    static void requireSender(String delivery, String fromNumber) {
         if (!List.of("off", "simulator", "twilio").contains(delivery)) {
             throw new IllegalStateException("plug.supplier-messaging.delivery must be off, simulator or twilio.");
         }
-        // Its own copy of contracts/skills.yaml: this module must not depend on requests-v2 being on.
-        return new SupplierService(jdbc, manager, clock, mapper, phones, SkillVocabulary.load(), window, !delivery.equals("off"));
+        if (!delivery.equals("off") && (fromNumber == null || fromNumber.isBlank())) {
+            throw new IllegalStateException("plug.sms.from-number is required while supplier messaging delivers texts.");
+        }
+    }
+
+    /// P3.S3: what a signed Twilio webhook does. The controller is always mounted; without this bean
+    /// a signed request is answered and changes nothing.
+    @Bean SmsWebhookService smsWebhookService(JdbcTemplate jdbc, PlatformTransactionManager manager, Clock clock, SupplierPhones phones) {
+        return new SmsWebhookService(jdbc, manager, clock, phones, SmsKeywords.load());
+    }
+
+    @Bean
+    @ConditionalOnProperty(prefix = "plug.supplier-messaging", name = "delivery", havingValue = "simulator")
+    SmsGateway simulatorSmsGateway(JdbcTemplate jdbc, SupplierPhones phones, Clock clock) {
+        return new SimulatorSmsGateway(jdbc, phones, clock);
+    }
+
+    /// Refuses to start while any credential, the SMS terms URL or the support contact is blank.
+    @Bean
+    @ConditionalOnProperty(prefix = "plug.supplier-messaging", name = "delivery", havingValue = "twilio")
+    SmsGateway twilioSmsGateway(@Value("${plug.sms.account-sid:}") String account, @Value("${plug.sms.auth-token:}") String token,
+            @Value("${plug.sms.from-number:}") String from, @Value("${plug.sms.messaging-service-sid:}") String service,
+            @Value("${plug.supplier-messaging.terms-url:}") String terms, @Value("${plug.supplier-messaging.support-contact:}") String support) {
+        return new TwilioSmsGateway("https://api.twilio.com", account, token, from, service, terms, support);
     }
 }

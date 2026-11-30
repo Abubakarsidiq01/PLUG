@@ -63,9 +63,15 @@ plug:
     # P3.S2 supplier_messaging (contract 0.7.7). Off: every supplier route, public and admin, is 404.
     enabled: ${PLUG_SUPPLIER_MESSAGING_ENABLED:false}
     # off | simulator | twilio. off answers the two routes that queue a text with 503.
+    # simulator records sends in sms_simulator_outbox; twilio sends for real.
     delivery: ${PLUG_SUPPLIER_MESSAGING_DELIVERY:off}
     # AES-256-GCM key for stored supplier numbers, 32 bytes in base64. Required only while enabled.
     phone-key: ${PLUG_SUPPLIER_PHONE_KEY:}
+    # P3.S3: the public base URL Twilio calls; the webhook signature is checked over it plus the route.
+    public-webhook-url: ${PLUG_PUBLIC_WEBHOOK_URL:}
+    # Required by delivery=twilio, which refuses to start while either is blank.
+    terms-url: ${PLUG_SMS_TERMS_URL:}
+    support-contact: ${PLUG_SMS_SUPPORT_CONTACT:}
   sms:
     account-sid: ${PLUG_SMS_ACCOUNT_SID:}
     auth-token: ${PLUG_SMS_AUTH_TOKEN:}

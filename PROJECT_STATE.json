@@ -1,17 +1,17 @@
 {
   "schema_version": "plug-state/1",
   "product": "PLUG",
-  "updated_at": "2026-11-25T12:00:00+00:00",
-  "updated_by": "person_one (P3.S2 supplier onboarding 2026-11-25, branch p3.s2-one-supplier-onboarding, not merged; contract 0.7.7)",
+  "updated_at": "2026-11-25T18:00:00+00:00",
+  "updated_by": "person_one (P3.S3 Twilio webhooks and gateway 2026-11-25, branch p3.s3-one-twilio-simulator, not merged; contract 0.7.7)",
   "completed_phases": [
     "P0",
     "P1",
     "P2"
   ],
   "current_phase": "P3",
-  "current_step": "P3.S2",
-  "current_step_title": "Audited supplier onboarding with recorded consent",
-  "manual_section": "27.4 / 25",
+  "current_step": "P3.S3",
+  "current_step_title": "Twilio webhooks and gateway against a local simulator",
+  "manual_section": "27.4 / 19.8",
   "readme": "docs/phases/P3-ONE.md",
   "owner": "person_one",
   "blocked_on": null,
@@ -151,6 +151,13 @@
   },
   "next_actions": [
     {
+      "id": "P3.S3",
+      "owner": "person_one",
+      "manual_section": "27.4 / 19.8",
+      "task": "Integrate Twilio per manual 19.8 against a local Twilio-compatible simulator (owner decision 2026-11-24: no Twilio account, no spend): signature validation, status callbacks, replay and idempotency protection, and opt-out suppression on POST /v1/webhooks/twilio/inbound and POST /v1/webhooks/twilio/status. Add a SmsGateway interface with a simulator implementation for local and tests and a Twilio implementation that stays off without credentials, so the switch to real Twilio later is configuration only. 2026-11-25 progress (branch p3.s3-one-twilio-simulator, not merged): migration V16 (expand only: sms_outbox template check widened to stop_confirm, pause_confirm and help, plus provider_sid, error_code, updated_at; new sms_suppressions, sms_message_claims, sms_inbound_log, sms_simulator_outbox); TwilioWebhookController always mounted, X-Twilio-Signature checked first over PLUG_PUBLIC_WEBHOOK_URL plus the route (never the Host header) in constant time, 403 forbidden otherwise; supplier_messaging off answers a signed request 200 empty TwiML or 204 and changes nothing; a signed form failing TwilioInboundForm or TwilioStatusForm, a foreign AccountSid or a To other than plug.sms.from-number is ignored with 200/204; bodies over 16 KiB are 413 validation_failed (RequestLimitsFilter body cap only, no per-address limit); MessageSid claimed 7 days (duplicate logged as duplicate); grammar steps 1 to 5 from the shipped contracts/messages/grammar.v1.json: STOP revokes consent, adds a suppression row (also for unknown numbers) and suppresses queued texts, START re-grants and lifts the suppression, PAUSE from granted pauses 24 h and queues pause_confirm, PLUG queues stop_confirm and help only for non-exact matches; other text is no_open_context; status callbacks move forward only and 21610/30004/30005/30006 suppress like STOP (source carrier); GET /v1/admin/opt-outs reads sms_suppressions plus suppliers suppressed before P3.S3; SmsGateway with SimulatorSmsGateway (delivery=simulator, phone hash only) and TwilioSmsGateway (delivery=twilio, refuses to start without account, token, sender, PLUG_SMS_TERMS_URL and PLUG_SMS_SUPPORT_CONTACT); tools/sms-sim.mjs signs and posts inbound and status calls. Tests: TwilioWebhookTest 21, TwilioStatusTest 8, TwilioWebhookFlagOffTest 2, AdminOptOutsFromSuppressionTest 2, SmsGatewaySimulatorTest 1 (database) and SmsGatewayTest 2 (unit) pass; SupplierOptInTest, AdminSupplierTest and PhaseThreeRouteSecurityTest still pass. Not done: the send loop, retries and the send-time suppression check (P3.S9); offer and reservation replies (P3.S5); a help reply to an unknown number (the outbox is per supplier); START or PAUSE from an unknown number change nothing; To is matched against plug.sms.from-number only, not a Messaging Service pool; nothing tried against real Twilio.",
+      "acceptance": "Drafted from P3-ONE.md, to be confirmed by the owner: Twilio signature validation and replay tests pass against the simulator; a duplicate webhook delivery produces exactly one transition and one offer; STOP and PAUSE suppress future outreach immediately, including for already-queued messages; the Twilio implementation sends nothing without credentials; the real-phone checks are a G3 exception for the SMS channel."
+    },
+    {
       "id": "P3.S2",
       "owner": "person_one",
       "manual_section": "27.4 / 19",
@@ -163,13 +170,6 @@
       "manual_section": "27.4 / 25 / 19.4",
       "task": "Protect every Phase 3 route with server-side authorization and rate limits as each step lands, and keep phone numbers and consumer identifiers out of logs. BOLA: the provider match_id and admin classes are tested as P3.S6 and P3.S10 land; the supplier class waits with P3.S2, so the G1 carried 'external member BOLA' item stays open. 2026-11-24 progress (branch p3.s8-one-rolling-security): audit of landed Phase 3 routes; every one needs a session; per-user limits exist on select, offers, inbox, decline, reservation and devices; GET /v1/providers/me is limited by the per-address read budget; the admin provider routes had no limit and gain a per-staff limit (30 list reads, 10 standing changes per window) that runs before the owner check, so a non-owner staff session cannot make unlimited 403 calls; Spring web DEBUG request and response bodies on Phase 3 routes are redacted (offer note, device token, standing reason, provider ids, booking reference); contract 0.7.5 declares 429 on getProviderMe, listProviders, setProviderStanding and the admin matches route (owner decision 2026-11-24). Tests: PhaseThreeRouteSecurityTest (device 429, provider profile 401 and 429, admin list and standing 429, and a full Phase 3 scene at DEBUG whose log holds no token, ask text, note, standing reason, coordinate, booking reference or account id). Admin routes answer a non-owner 403 before any id lookup, so the admin BOLA case is 403, and an unknown provider id is 404. Not done: the supplier BOLA class waits for P3.S2; Phase 2 routes (asks, requests v2 reads, admin inspection) keep the per-address limit only; the limiter is in-process memory. 2026-11-24 follow-up (branch p3.s8-one-residuals): DEBUG path and body loggers pinned to INFO; Retry-After is the time left on the bucket. 2026-11-24 follow-up 2 (branch p3.s8-one-residuals-2): the per-address limit's Retry-After is the time left on the bucket; staging refuses to start with the DispatcherServlet or MVC body logger at DEBUG or TRACE; ReservationTest pins the timeout path of contract 0.7.6 item 12. 2026-11-24 follow-up 2 also: staging refuses to start when the DispatcherServlet, the two MVC body processors or Tomcat's Http11InputBuffer logger is at DEBUG (effective level), and the check cannot be skipped by lazy initialisation.",
       "acceptance": "Drafted from P3-ONE.md section 4, to be confirmed by both: for each landed step, every new route returns 401 without a session and 429 past the limit, another caller's provider or admin resource id returns 404, and message and API log inspection shows no secrets, no tokens and no unnecessary PII."
-    },
-    {
-      "id": "P3.S3",
-      "owner": "person_one",
-      "manual_section": "27.4 / 19.8",
-      "task": "Integrate Twilio per manual 19.8 against a local Twilio-compatible simulator (owner decision 2026-11-24: no Twilio account, no spend): signature validation, status callbacks, replay and idempotency protection, and opt-out suppression on POST /v1/webhooks/twilio/inbound and POST /v1/webhooks/twilio/status. Add a SmsGateway interface with a simulator implementation for local and tests and a Twilio implementation that stays off without credentials, so the switch to real Twilio later is configuration only.",
-      "acceptance": "Drafted from P3-ONE.md, to be confirmed by the owner: Twilio signature validation and replay tests pass against the simulator; a duplicate webhook delivery produces exactly one transition and one offer; STOP and PAUSE suppress future outreach immediately, including for already-queued messages; the Twilio implementation sends nothing without credentials; the real-phone checks are a G3 exception for the SMS channel."
     },
     {
       "id": "P3.S5",
@@ -355,10 +355,19 @@
     "P3.S16/P3.S7 iOS: the inbox and booking screens are tested only against the synthetic fixture server; they have not run against a live backend or on a physical device, and part of their copy is drafted and waits for the owner's review.",
     "P3.S8: admin provider limits are per staff user id in process memory (FixedWindowLimiter), like every other limit; Phase 2 routes rely on the per-address limit only, which runs before authentication, so unauthenticated calls spend an address's budget.",
     "Owner decision 2026-11-24: SMS is built against a simulator, so nothing proves real carrier delivery, STOP handling by Twilio Advanced Opt-Out or real webhook timing until Twilio is funded; local alerts depend on iOS background refresh timing and do not wake the app instantly.",
-    "Supplier opt-outs (GET /v1/admin/opt-outs) list only suppliers revoked or still paused, by their latest consent event, until P3.S3/P3.S5 add the suppression list.",
+    "Supplier opt-outs (GET /v1/admin/opt-outs) read the P3.S3 suppression list (sms_suppressions, any number), plus suppliers revoked or still paused before P3.S3 whose number has no suppression row.",
     "The supplier opt-in and admin supplier rate limits are counted in one process's memory (FixedWindowLimiter), like the Phase 1 limits.",
     "Nothing yet stops supplier_messaging (plug.supplier-messaging.enabled) being switched on in staging.",
-    "P3.S2: business_name is texted to the number the form names; links, domains, emails and digit runs are refused, but free text still reaches strangers' phones once P3.S9 sends."
+    "P3.S2: business_name is texted to the number the form names; links, domains, emails and digit runs are refused, but free text still reaches strangers' phones once P3.S9 sends.",
+    "P3.S3: P3.S9's send-time suppression check must let stop_confirm, pause_confirm and help through to a supplier that was just suppressed (they confirm or answer that very text); the contract is silent on this.",
+    "P3.S3: contract 0.7.7 twilioStatusCallback prose says an older or repeated status is accepted with 200, but its response table declares only 204; the backend answers 204.",
+    "P3.S3: PLUG_PUBLIC_WEBHOOK_URL is read as a base URL and the signed URL is that base plus the route path; the contract does not say whether it is a base or a full URL.",
+    "P3.S3: a non-exact STOP or HELP from a number with no supplier row records the parse result but queues no reply (the outbox needs a supplier); To is matched only against plug.sms.from-number, so Messaging Service pool numbers are ignored.",
+    "P3.S3: P3.S9's send-time check must look up sms_suppressions by phone_hash, not only the supplier's consent: the public opt-in can queue optin_confirm for a number suppressed while it had no supplier row.",
+    "P3.S3: P3.S9 must send StatusCallback as exactly PLUG_PUBLIC_WEBHOOK_URL + /v1/webhooks/twilio/status, or every status callback fails its signature check.",
+    "P3.S3: carrier codes 30004-30006 revoke consent from any state (the status route says 'exactly as a STOP reply would'), while SupplierConsentState names only 21610 from granted; a contract wording PR is needed.",
+    "P3.S3: a STOP from an unknown sender whose From does not end in two digits (for example an alphanumeric sender) writes no suppression row; a short code ending in digits does get one. PLUG only texts +1 numbers.",
+    "P3.S3: the draft message wording (contract 0.7.1 item 4, SMS terms and support contact) is accepted by the owner for simulator use only, not for real sending."
   ],
   "environments": {
     "staging": "ephemeral — cloudflared Quick Tunnel started per checkpoint session, see ADR-004; no standing URL",

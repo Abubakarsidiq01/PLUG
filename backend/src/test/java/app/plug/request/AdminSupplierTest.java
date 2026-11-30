@@ -40,7 +40,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 @Tag("database")
 @SpringBootTest(properties = {"plug.supplier-messaging.enabled=true", "plug.supplier-messaging.delivery=simulator",
         "plug.supplier-messaging.phone-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-        "plug.identity.pepper=phase2-testing-pepper-not-used-in-production"})
+        "plug.identity.pepper=phase2-testing-pepper-not-used-in-production", "plug.sms.from-number=+15005550006"})
 @ActiveProfiles("db")
 @AutoConfigureMockMvc
 @ExtendWith(OutputCaptureExtension.class)
