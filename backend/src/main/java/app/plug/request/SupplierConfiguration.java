@@ -63,12 +63,13 @@ public class SupplierConfiguration {
     OutboundSmsWorker outboundSmsWorker(JdbcTemplate jdbc, PlatformTransactionManager manager, Clock clock, ObjectMapper mapper,
             SupplierPhones phones, SmsGateway gateway, @Value("${plug.supplier-messaging.delivery:off}") String delivery,
             @Value("${plug.supplier-messaging.public-webhook-url:}") String webhookUrl,
-            @Value("${plug.supplier-messaging.terms-url:}") String terms, @Value("${plug.supplier-messaging.support-contact:}") String support) {
+            @Value("${plug.supplier-messaging.terms-url:}") String terms, @Value("${plug.supplier-messaging.support-contact:}") String support,
+            @Value("${plug.supplier-messaging.sender-enabled:true}") boolean tickEnabled) {
         // The simulator ignores the callback URL; Twilio would post status callbacks nowhere without it.
         if (delivery.equals("twilio") && webhookUrl.isBlank()) {
             throw new IllegalStateException("plug.supplier-messaging.public-webhook-url is required to send texts through Twilio.");
         }
-        return new OutboundSmsWorker(jdbc, manager, clock, mapper, phones, gateway, new SmsTemplates(terms, support), webhookUrl);
+        return new OutboundSmsWorker(jdbc, manager, clock, mapper, phones, gateway, new SmsTemplates(terms, support), webhookUrl, tickEnabled);
     }
 
     /// Refuses to start while any credential, the SMS terms URL or the support contact is blank.

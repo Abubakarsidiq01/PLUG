@@ -52,9 +52,11 @@ public class OutboundSmsWorker {
     private final SmsGateway gateway;
     private final SmsTemplates templates;
     private final String statusCallback;
+    private final boolean tickEnabled;
 
     public OutboundSmsWorker(JdbcTemplate jdbc, PlatformTransactionManager manager, Clock clock, ObjectMapper mapper, SupplierPhones phones,
-            SmsGateway gateway, SmsTemplates templates, String publicWebhookUrl) {
+            SmsGateway gateway, SmsTemplates templates, String publicWebhookUrl, boolean tickEnabled) {
+        this.tickEnabled = tickEnabled;
         this.jdbc = jdbc;
         this.transaction = new TransactionTemplate(manager);
         this.clock = clock;
@@ -68,6 +70,8 @@ public class OutboundSmsWorker {
     @Scheduled(fixedDelayString = "${plug.supplier-messaging.sender-delay-ms:1000}",
             initialDelayString = "${plug.supplier-messaging.sender-delay-ms:1000}")
     public void tick() {
+        // plug.supplier-messaging.sender-enabled=false (every test context) leaves sendDue() to explicit calls.
+        if (!tickEnabled) return;
         try { sendDue(); }
         catch (RuntimeException failure) {
             // No SQL, number or body in operational logs.
