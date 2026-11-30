@@ -72,6 +72,8 @@ plug:
     # Required by delivery=twilio, which refuses to start while either is blank.
     terms-url: ${PLUG_SMS_TERMS_URL:}
     support-contact: ${PLUG_SMS_SUPPORT_CONTACT:}
+    # P3.S9: the outbound worker's scheduled tick (only while delivery is simulator or twilio). Tests turn it off.
+    sender-enabled: ${PLUG_SMS_SENDER_ENABLED:true}
   sms:
     account-sid: ${PLUG_SMS_ACCOUNT_SID:}
     auth-token: ${PLUG_SMS_AUTH_TOKEN:}

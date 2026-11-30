@@ -1,5 +1,5 @@
 {
-  "contract_version": "0.7.7",
+  "contract_version": "0.7.8",
   "status": "proposed",
   "clock": "2026-10-01T20:00:10Z",
   "responses": [
@@ -2150,6 +2150,20 @@
       "path": "/v1/admin/messages",
       "status": 403,
       "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/admin.messages/not-found.json",
+      "method": "get",
+      "path": "/v1/admin/messages",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/admin.messages/rate-limited.json",
+      "method": "get",
+      "path": "/v1/admin/messages",
+      "status": 429,
+      "error_code": "rate_limited"
     },
     {
       "file": "fixtures/admin.messages/transient-error.json",

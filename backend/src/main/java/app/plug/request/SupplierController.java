@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /// Contract 0.7.7 supplierOptIn, listSuppliers, createSupplier, getSupplier, updateSupplierProfile,
-/// decideSupplierVerification and listOptOuts (P3.S2). With supplier_messaging off there is no
+/// decideSupplierVerification and listOptOuts (P3.S2), listMessages (P3.S9). With supplier_messaging off there is no
 /// handler, so every route is 404. Admin routes: reads for any active staff member, writes for an
 /// owner, each limited per staff member before the role check. Bodies are validated by hand from a
 /// redacting wrapper: unknown fields are refused and nothing a body holds reaches a log.
@@ -163,6 +163,16 @@ public class SupplierController {
             @RequestParam(required = false) String cursor, @RequestParam(required = false) String limit) {
         suppliers.requireStaff(caller, "supplier-read", 30, false);
         return noStore(HttpStatus.OK, suppliers.optOuts(caller, cursor, AdminInspection.limit(limit)));
+    }
+
+    @GetMapping("/v1/admin/messages")
+    ResponseEntity<AdminInspection.Page<SupplierPayloads.Message>> messages(@AuthenticationPrincipal PlugPrincipal caller,
+            @RequestParam(required = false) String cursor, @RequestParam(required = false) String limit,
+            @RequestParam(name = "supplier_id", required = false) String supplierId,
+            @RequestParam(name = "request_id", required = false) String requestId,
+            @RequestParam(required = false) String direction) {
+        suppliers.requireStaff(caller, "message-read", 30, false);
+        return noStore(HttpStatus.OK, suppliers.messages(caller, supplierId, requestId, direction, cursor, AdminInspection.limit(limit)));
     }
 
     // ---- validation ----------------------------------------------------------------------

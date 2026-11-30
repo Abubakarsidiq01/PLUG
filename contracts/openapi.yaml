@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PLUG API
-  version: 0.7.7
+  version: 0.7.8
   description: >
     Phase 0 to Phase 3 contract shared by the PLUG iOS app and the modular-monolith backend.
     Source of truth for method, route, auth, request, response, enums and errors
@@ -1366,9 +1366,10 @@ paths:
       description: >
         P3.S3. Same signature rule as inbound. Statuses only move forward
         (queued, sent, delivered | undelivered | failed); an older or repeated status is
-        accepted with 200 and ignored. Error codes 21610 (recipient replied STOP at the
-        carrier) and 30004/30005/30006 (unreachable) suppress the number at once, exactly as a
-        STOP reply would.
+        accepted with 204 and ignored. ErrorCode 21610 (recipient replied STOP at the carrier)
+        or 30004, 30005 or 30006 (blocked, unknown or unreachable) suppresses the number at
+        once and revokes consent from any state (source carrier), exactly as a STOP reply
+        would.
       security:
         - twilioSignature: []
       requestBody:
@@ -1548,7 +1549,8 @@ paths:
       description: >
         P3-TWO.S7. Every inbound and outbound SMS event, newest first. Numbers masked; no
         message body is stored for display, only the template id (outbound) or the parse
-        result (inbound). Filter by supplier, request or direction.
+        result (inbound). Filter by supplier, request or direction. 0.7.8: gated by the
+        `supplier_messaging` flag; with the flag off the route returns 404.
       security:
         - plugSession: []
       parameters:
@@ -1578,6 +1580,8 @@ paths:
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
   /v1/admin/opt-outs:
     get:
@@ -1703,9 +1707,10 @@ components:
       in: header
       name: X-Twilio-Signature
       description: >
-        Twilio's HMAC-SHA1 over PLUG_PUBLIC_WEBHOOK_URL plus the sorted form parameters,
-        keyed with the account's auth token (manual §19.8). Only /v1/webhooks/** uses it, and
-        those routes sit outside the session filter.
+        Twilio's HMAC-SHA1 over the signed URL plus the sorted form parameters, keyed with the account's auth token (manual §19.8). Only /v1/webhooks/** uses it, and
+        those routes sit outside the session filter. PLUG_PUBLIC_WEBHOOK_URL is the public
+        base URL; the signed URL is that base plus the route path (for example
+        /v1/webhooks/twilio/status).
     plugSession:
       type: http
       scheme: bearer
@@ -3250,9 +3255,11 @@ components:
       enum: [pending_confirmation, granted, paused, revoked]
       description: >
         pending_confirmation -> granted (START from that phone) | revoked (STOP);
-        granted -> paused (PAUSE, 24 h) | revoked (STOP, or carrier opt-out 21610);
+        granted -> paused (PAUSE, 24 h) | revoked (STOP);
         paused -> granted (START, or paused_until passes) | revoked (STOP);
         revoked -> granted (START from that phone; never from a form or from staff).
+        Carrier error 21610, 30004, 30005 or 30006 on a status callback revokes consent from
+        any state (source carrier), exactly as a STOP reply would.
     SupplierConsentEvent:
       type: object
       additionalProperties: false
@@ -3295,7 +3302,10 @@ components:
       enum: [queued, sent, delivered, undelivered, failed, suppressed, dead_lettered]
       description: >
         suppressed — not sent, because the number was opted out, paused or the supplier
-        suspended at send time; dead_lettered — retries exhausted, waiting for a person.
+        suspended at send time. Exception: stop_confirm, pause_confirm and help, which answer
+        the number's own keyword, are still sent to a just-suppressed or paused number, at most
+        once per template per number per 24 hours; everything else is suppressed.
+        dead_lettered — retries exhausted, waiting for a person.
     AdminMessage:
       type: object
       additionalProperties: false
@@ -3407,7 +3417,12 @@ components:
         MessageSid: { type: string, pattern: '^(SM|MM)[0-9a-f]{32}$' }
         AccountSid: { type: string, pattern: '^AC[0-9a-f]{32}$' }
         MessageStatus: { type: string, enum: [accepted, scheduled, queued, sending, sent, delivered, undelivered, failed, canceled, read, receiving, received] }
-        ErrorCode: { type: string, maxLength: 10 }
+        ErrorCode:
+          type: string
+          maxLength: 10
+          description: >
+            21610, 30004, 30005 or 30006 revokes consent from any state (source carrier),
+            exactly as a STOP reply would.
     Error:
       description: The error envelope. Every non-2xx response has exactly this shape (manual.docx §18.2).
       type: object

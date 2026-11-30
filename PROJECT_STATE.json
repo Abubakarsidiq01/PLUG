@@ -1,16 +1,16 @@
 {
   "schema_version": "plug-state/1",
   "product": "PLUG",
-  "updated_at": "2026-11-25T18:00:00+00:00",
-  "updated_by": "person_one (P3.S3 Twilio webhooks and gateway 2026-11-25, branch p3.s3-one-twilio-simulator, not merged; contract 0.7.7)",
+  "updated_at": "2026-11-30T18:00:00+00:00",
+  "updated_by": "person_one (P3.S9 outbound SMS worker 2026-11-30, branch p3.s9-one-sms-sender, not merged; contract 0.7.7)",
   "completed_phases": [
     "P0",
     "P1",
     "P2"
   ],
   "current_phase": "P3",
-  "current_step": "P3.S3",
-  "current_step_title": "Twilio webhooks and gateway against a local simulator",
+  "current_step": "P3.S9",
+  "current_step_title": "Outbound SMS worker with send-time suppression",
   "manual_section": "27.4 / 19.8",
   "readme": "docs/phases/P3-ONE.md",
   "owner": "person_one",
@@ -123,20 +123,20 @@
     "POST /v1/providers/me/inbox/{match_id}/reservation": "frozen@0.7.0 (merged in PR #46); 0.7.1 merged in PR #54: respond_by = notified_at + 5 minutes, a decision at or after confirm_by or on a canceled reservation is reservation_closed; implemented in P3.S6 part 2 behind provider_inbox; 0.7.3 (branch p3.s13-one-trust-score, merged in PR #62): no schema change; v1 score rules documented, examples and fixtures corrected",
     "POST /v1/me/devices": "frozen@0.7.0 (merged in PR #46); 0.7.2 (branch p3.s11-both-contract-0.7.2, merged in PR #59): 403, 404 (provider_inbox off) and 413 listed; fixtures/me.devices added",
     "POST /v1/suppliers/opt-in": "frozen@0.7.0 (merged in PR #46); 0.7.7 (owner decision 2026-11-24, P3.S2, branch p3.s2-one-supplier-onboarding, not merged): 404 (supplier_messaging off) listed",
-    "POST /v1/webhooks/twilio/inbound": "frozen@0.7.0 (merged in PR #46)",
-    "POST /v1/webhooks/twilio/status": "frozen@0.7.0 (merged in PR #46)",
+    "POST /v1/webhooks/twilio/inbound": "frozen@0.7.0 (merged in PR #46); 0.7.8 (owner decision 2026-11-30, P3.S9, not merged): PLUG_PUBLIC_WEBHOOK_URL is the base URL the route path is appended to",
+    "POST /v1/webhooks/twilio/status": "frozen@0.7.0 (merged in PR #46); 0.7.8 (owner decision 2026-11-30, P3.S9, not merged): an older or repeated status is 204; carrier codes 21610, 30004, 30005 and 30006 revoke consent from any state",
     "GET /v1/admin/suppliers": "frozen@0.7.0 (merged in PR #46); 0.7.7 (owner decision 2026-11-24, P3.S2, branch p3.s2-one-supplier-onboarding, not merged): 404 (supplier_messaging off) and 429 RateLimited listed",
     "POST /v1/admin/suppliers": "frozen@0.7.0 (merged in PR #46); 0.7.7 (owner decision 2026-11-24, P3.S2, branch p3.s2-one-supplier-onboarding, not merged): 404 (supplier_messaging off) and 429 RateLimited listed",
     "GET /v1/admin/suppliers/{supplier_id}": "frozen@0.7.0 (merged in PR #46); 0.7.7 (owner decision 2026-11-24, P3.S2, branch p3.s2-one-supplier-onboarding, not merged): 429 RateLimited listed",
     "POST /v1/admin/suppliers/{supplier_id}": "frozen@0.7.0 (merged in PR #46); 0.7.7 (owner decision 2026-11-24, P3.S2, branch p3.s2-one-supplier-onboarding, not merged): 429 RateLimited listed; SupplierProfile.skill_tags names 400 licence_required",
     "POST /v1/admin/suppliers/{supplier_id}/verification": "frozen@0.7.0 (merged in PR #46); 0.7.7 (owner decision 2026-11-24, P3.S2, branch p3.s2-one-supplier-onboarding, not merged): 429 RateLimited listed",
-    "GET /v1/admin/messages": "frozen@0.7.0 (merged in PR #46)",
+    "GET /v1/admin/messages": "frozen@0.7.0 (merged in PR #46); implemented in P3.S9 behind supplier_messaging; 0.7.8 (owner decision 2026-11-30, P3.S9, not merged): 404 (supplier_messaging off) and 429 RateLimited declared",
     "GET /v1/admin/opt-outs": "frozen@0.7.0 (merged in PR #46); 0.7.7 (owner decision 2026-11-24, P3.S2, branch p3.s2-one-supplier-onboarding, not merged): 404 (supplier_messaging off) and 429 RateLimited listed",
     "GET /v1/admin/requests/{request_id}/matches": "frozen@0.7.0 (merged in PR #46); 0.7.4 (branch p3.s15-one-fanout-caps, merged in PR #65): cap const 14, contacted maximum 14, wave times described; route not built (P3-TWO.S9); 0.7.5 (P3.S8, branch p3.s8-one-rolling-security, merged in PR #69): 429 RateLimited declared",
     "GET /v1/admin/providers": "frozen@0.7.0 (merged in PR #46); 0.7.3 (branch p3.s13-one-trust-score, merged in PR #62): no schema change; v1 score rules documented, examples and fixtures corrected; implemented in P3.S13/P3.S14; 0.7.5 (P3.S8, branch p3.s8-one-rolling-security, merged in PR #69): 429 RateLimited declared",
     "POST /v1/admin/providers/{user_id}/standing": "frozen@0.7.0 (merged in PR #46); 0.7.3 (branch p3.s13-one-trust-score, merged in PR #62): no schema change; v1 score rules documented, examples and fixtures corrected; implemented in P3.S13/P3.S14; 0.7.5 (P3.S8, branch p3.s8-one-rolling-security, merged in PR #69): 429 RateLimited declared",
-    "contracts/openapi.yaml": "0.7.7 (owner decision 2026-11-24, P3.S2, branch p3.s2-one-supplier-onboarding, not merged): no new route, field, enum value or error code; 404 (supplier_messaging off) on the opt-in, supplier list, supplier create and opt-out routes, 429 RateLimited on the six admin supplier and opt-out routes, licence_required named on SupplierProfile.skill_tags; previous 0.7.6 (PR #71): wording only, selectOffer replay rule and the return-to-ranked expiry rule; previous 0.7.5 (P3.S8, PR #69): 429 RateLimited on GET /v1/providers/me, GET /v1/admin/providers, POST /v1/admin/providers/{user_id}/standing, GET /v1/admin/requests/{request_id}/matches",
-    "contracts/messages": "frozen@0.7.0 (merged in PR #46; templates.v1, grammar.v1, cases.v1). Wording is still Person One's draft: Person Two's rewrite (P3-TWO.S1) is a contract pull request with both approvals, needed before any SMS step"
+    "contracts/openapi.yaml": "0.7.8 (owner decision 2026-11-30, P3.S9, not merged): no new route, field, enum value or error code; listMessages 404 and 429 declared, the stop_confirm/pause_confirm/help send-time exemption (once per template per number per 24 h), status 204 wording, the webhook base URL and carrier-code revocation from any state; previous 0.7.7 (owner decision 2026-11-24, P3.S2, branch p3.s2-one-supplier-onboarding): no new route, field, enum value or error code; 404 (supplier_messaging off) on the opt-in, supplier list, supplier create and opt-out routes, 429 RateLimited on the six admin supplier and opt-out routes, licence_required named on SupplierProfile.skill_tags; previous 0.7.6 (PR #71): wording only, selectOffer replay rule and the return-to-ranked expiry rule; previous 0.7.5 (P3.S8, PR #69): 429 RateLimited on GET /v1/providers/me, GET /v1/admin/providers, POST /v1/admin/providers/{user_id}/standing, GET /v1/admin/requests/{request_id}/matches",
+    "contracts/messages": "frozen@0.7.0 (merged in PR #46; templates.v1, grammar.v1, cases.v1). Wording is still Person One's draft: Person Two's rewrite (P3-TWO.S1) is a contract pull request with both approvals, needed before any SMS step. 0.7.8 (P3.S9, not merged): grammar.md states the send-time exemption for stop_confirm, pause_confirm and help"
   },
   "feature_flags": {
     "identity": "staging_only",
@@ -150,6 +150,13 @@
     "provider_inbox": "off (Phase 3 in-app inbox, offers and reservations)"
   },
   "next_actions": [
+    {
+      "id": "P3.S9",
+      "owner": "person_one",
+      "manual_section": "27.4",
+      "task": "Add the outbound worker with bounded concurrency, dead-letter handling and send-time suppression checks, sending through the SmsGateway of P3.S3 (simulator locally and in tests). 2026-11-30 progress (branch p3.s9-one-sms-sender, not merged): migration V17 (expand only: sms_outbox gains request_id, params, attempts, next_attempt_at, lease_until, last_error, dead_lettered_at and the template check covers all 17 SMS templates of templates.v1.json; sms_inbound_log gains request_id and offer_id); templates.v1.json is shipped inside the application and SmsTemplates renders a text from its placeholders, with terms_url and support from configuration only, refusing an unknown id, a missing placeholder, a value past its placeholder maximum, a character outside GSM-7 basic or more than 306 characters; OutboundSmsWorker (scheduled with plug.supplier-messaging.sender-delay-ms, scheduling enabled by SupplierConfiguration itself, only while supplier_messaging is on and delivery is simulator or twilio) claims at most 10 due rows a tick with FOR UPDATE SKIP LOCKED and a 5-minute lease and sends outside the transaction. Send-time check (contract 0.7.8): a rejected supplier gets nothing; stop_confirm, pause_confirm and help go even to a suppressed or paused number, at most once per template per number in 24 h; optin_confirm only while consent is pending_confirmation and the number is not suppressed; every other text needs a verified supplier, granted consent (an elapsed pause counts) and no active suppression row; otherwise the row is suppressed. The number is decrypted only in memory; StatusCallback is exactly the public webhook URL + /v1/webhooks/twilio/status. Only a connect failure or HTTP 429 (SmsGateway.TransientFailure) retries, after 250 ms x 2^(attempts-1) plus jitter, dead-lettered after 3 attempts; a read timeout or 5xx (SmsGateway.UnknownOutcome) is dead-lettered at once with 'send outcome unknown'; another 4xx (PermanentFailure) is failed with Twilio's error code; a failure to record a sent text keeps the lease and the expired-lease sweep dead-letters it, never resent; 5 transient or unknown failures in a row end the tick (circuit breaker) and the rows not reached stay queued; suppressed and failed rows are audited (actor system, resource sms_message, reason the outcome); the Twilio request timeout is 5 s; logs carry the row id and outcome only. PAUSE and HELP replies now queue their until and pause placeholders. Migration V18 (expand only): sms_inbound_log.phone_last2 (V17 was already applied to the test database, so it was not edited). GET /v1/admin/messages (listMessages): staff read with a second factor, per-staff limit 30, admin.read audit, filters supplier_id, request_id, direction, cursor paged on (created_at, id); masked numbers, template id as <id>.v1, never a body or params; duplicates are recorded against the sender's supplier, and texts from numbers with no supplier row list by their last two digits without supplier_id. Tests: SmsTemplatesTest 8 and SmsGatewayTest 7 (unit), OutboundSmsWorkerTest 21 and AdminMessagesTest 7 (database) pass; the business-name check uses optin_confirm, since the contract outreach template carries no {business} (lead decision 2026-11-30). Database tests run the worker's tick only when they set sender-delay-ms themselves (src/test/resources/config/application-db.properties). TwilioWebhookTest 24, TwilioStatusTest 9, TwilioWebhookFlagOffTest 2, SmsGatewaySimulatorTest 1, AdminOptOutsFromSuppressionTest 2, SupplierOptInTest 12, AdminSupplierTest 22 and PhaseThreeRouteSecurityTest 5 still pass. Not done: the SMS fan-out that queues outreach (P3.S4-sms); offer and reservation replies (P3.S5); nothing tried against real Twilio.",
+      "acceptance": "Drafted from P3-ONE.md, to be confirmed by the owner: the worker never exceeds its concurrency bound; a message that keeps failing lands in the dead-letter store; STOP and PAUSE suppress already-queued messages at send time; message log inspection shows no secrets, no tokens and no unnecessary PII."
+    },
     {
       "id": "P3.S3",
       "owner": "person_one",
@@ -184,13 +191,6 @@
       "manual_section": "27.4",
       "task": "Add the SMS part of P3.S4: SMS fan-out to suppliers inside the combined cap of 14 across in-app and SMS (contract 0.7.4). SMS contacts count in MatchService.contacted() and record their wave, so both channels together never exceed 14 (open risk P3.S15).",
       "acceptance": "Drafted from P3-ONE.md, to be confirmed by the owner: fan-out cap test: one request never contacts more than 14 providers and suppliers combined across in-app and SMS, with the best first and expansion only by policy."
-    },
-    {
-      "id": "P3.S9",
-      "owner": "person_one",
-      "manual_section": "27.4",
-      "task": "Add the outbound worker with bounded concurrency, dead-letter handling and send-time suppression checks, sending through the SmsGateway of P3.S3 (simulator locally and in tests).",
-      "acceptance": "Drafted from P3-ONE.md, to be confirmed by the owner: the worker never exceeds its concurrency bound; a message that keeps failing lands in the dead-letter store; STOP and PAUSE suppress already-queued messages at send time; message log inspection shows no secrets, no tokens and no unnecessary PII."
     },
     {
       "id": "P3-local-alerts",
@@ -359,15 +359,15 @@
     "The supplier opt-in and admin supplier rate limits are counted in one process's memory (FixedWindowLimiter), like the Phase 1 limits.",
     "Nothing yet stops supplier_messaging (plug.supplier-messaging.enabled) being switched on in staging.",
     "P3.S2: business_name is texted to the number the form names; links, domains, emails and digit runs are refused, but free text still reaches strangers' phones once P3.S9 sends.",
-    "P3.S3: P3.S9's send-time suppression check must let stop_confirm, pause_confirm and help through to a supplier that was just suppressed (they confirm or answer that very text); the contract is silent on this.",
-    "P3.S3: contract 0.7.7 twilioStatusCallback prose says an older or repeated status is accepted with 200, but its response table declares only 204; the backend answers 204.",
-    "P3.S3: PLUG_PUBLIC_WEBHOOK_URL is read as a base URL and the signed URL is that base plus the route path; the contract does not say whether it is a base or a full URL.",
     "P3.S3: a non-exact STOP or HELP from a number with no supplier row records the parse result but queues no reply (the outbox needs a supplier); To is matched only against plug.sms.from-number, so Messaging Service pool numbers are ignored.",
-    "P3.S3: P3.S9's send-time check must look up sms_suppressions by phone_hash, not only the supplier's consent: the public opt-in can queue optin_confirm for a number suppressed while it had no supplier row.",
-    "P3.S3: P3.S9 must send StatusCallback as exactly PLUG_PUBLIC_WEBHOOK_URL + /v1/webhooks/twilio/status, or every status callback fails its signature check.",
-    "P3.S3: carrier codes 30004-30006 revoke consent from any state (the status route says 'exactly as a STOP reply would'), while SupplierConsentState names only 21610 from granted; a contract wording PR is needed.",
     "P3.S3: a STOP from an unknown sender whose From does not end in two digits (for example an alphanumeric sender) writes no suppression row; a short code ending in digits does get one. PLUG only texts +1 numbers.",
-    "P3.S3: the draft message wording (contract 0.7.1 item 4, SMS terms and support contact) is accepted by the owner for simulator use only, not for real sending."
+    "P3.S3: the draft message wording (contract 0.7.1 item 4, SMS terms and support contact) is accepted by the owner for simulator use only, not for real sending.",
+    "P3.S9: with delivery=simulator and no plug.supplier-messaging.terms-url or support-contact, optin_confirm and help cannot be rendered and are marked failed; a business name with a character outside GSM-7 basic (curly quote, dash, emoji) fails the same way.",
+    "P3.S9: only a refused or timed-out connection and HTTP 429 are retried. A read timeout, a 5xx, an interrupted send or a failure to record a sent text is an unknown outcome and is dead-lettered, never resent, so a text Twilio did not deliver can be lost and needs a person (the dead letter).",
+    "P3.S9: a row whose 5-minute lease runs out mid-send (process died) is dead-lettered, never resent, so a crash can lose a text but never double-send it.",
+    "P3.S9: the 24-hour once-per-template limit on stop_confirm, pause_confirm and help counts texts with a provider sid created in the last 24 hours; two workers sending the same template to one number in the same instant could both send.",
+    "P3.S9: pause_confirm's until is formatted in the supplier's time_zone, or UTC when staff have not recorded one.",
+    "P3.S9: GET /v1/admin/messages lists an inbound text from a number with no supplier row by its stored last two digits (V18); one whose sender does not end in two digits (alphanumeric) is left out, because AdminMessage requires phone_masked."
   ],
   "environments": {
     "staging": "ephemeral — cloudflared Quick Tunnel started per checkpoint session, see ADR-004; no standing URL",

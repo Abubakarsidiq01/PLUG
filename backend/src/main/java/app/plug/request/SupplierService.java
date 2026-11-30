@@ -285,6 +285,55 @@ public class SupplierService {
         return new AdminInspection.Page<>(rows.subList(0, Math.min(limit, rows.size())), next);
     }
 
+    /// P3.S9 contract listMessages: texts sent (sms_outbox) and received (sms_inbound_log), newest first by
+    /// the immutable (created_at, id). An inbound text from a number with no supplier row is listed by its
+    /// stored last two digits, without supplier_id; one whose sender had no two final digits is left out
+    /// (phone_masked is required). Never a body or params.
+    AdminInspection.Page<SupplierPayloads.Message> messages(PlugPrincipal caller, String supplierId, String requestId, String direction,
+            String cursor, int limit) {
+        if (supplierId != null && (supplierId.length() > 64 || !supplierId.matches("sup_[A-Za-z0-9-]+"))) {
+            throw ApiException.validation("supplier_id", "invalid", "Use a supplier id.");
+        }
+        if (requestId != null && (requestId.length() > 64 || !requestId.matches("req_[A-Za-z0-9-]+"))) {
+            throw ApiException.validation("request_id", "invalid", "Use a request id.");
+        }
+        if (direction != null && !List.of("inbound", "outbound").contains(direction)) {
+            throw ApiException.validation("direction", "invalid", "Choose inbound or outbound.");
+        }
+        String[] after = cursor == null ? null : AdminInspection.decode(cursor, 2);
+        Timestamp afterTime = after == null ? null : Timestamp.from(AdminInspection.instant(after[0]));
+        jdbc.update("INSERT INTO audit_events(occurred_at,actor_id,actor_role,action,resource,resource_id,reason,request_id)"
+                + " VALUES(?,?,'admin','admin.read','messages','list',NULL,?)", Timestamp.from(clock.instant()), caller.userId(),
+                MDC.get("request_id"));
+        List<String[]> keys = new ArrayList<>();
+        List<SupplierPayloads.Message> rows = jdbc.query("""
+                SELECT * FROM (
+                  SELECT o.id, 'outbound'::text AS direction, o.supplier_id, o.request_id, s.phone_last2, o.template, o.status, o.error_code,
+                         NULL::text AS parse_result, NULL::text AS offer_id, COALESCE(o.updated_at, o.created_at) AS occurred_at, o.created_at
+                  FROM sms_outbox o JOIN suppliers s ON s.id=o.supplier_id
+                  UNION ALL
+                  SELECT i.id, 'inbound'::text, s.id, i.request_id, COALESCE(s.phone_last2, i.phone_last2), NULL::text, NULL::text,
+                         NULL::text, i.parse_result, i.offer_id, i.created_at, i.created_at
+                  FROM sms_inbound_log i LEFT JOIN suppliers s ON s.id=i.supplier_id
+                ) m
+                WHERE m.phone_last2 IS NOT NULL
+                  AND (?::text IS NULL OR m.supplier_id=?) AND (?::text IS NULL OR m.request_id=?) AND (?::text IS NULL OR m.direction=?)
+                  AND (?::timestamptz IS NULL OR (m.created_at, m.id) < (?, ?))
+                ORDER BY m.created_at DESC, m.id DESC LIMIT ?
+                """, (rs, n) -> {
+                    keys.add(new String[] {rs.getTimestamp("created_at").toInstant().toString(), rs.getString("id")});
+                    return new SupplierPayloads.Message(rs.getString("id"), rs.getString("direction"), rs.getString("supplier_id"),
+                        rs.getString("request_id"), SupplierPhones.mask(rs.getString("phone_last2")),
+                        rs.getString("template") == null ? null : rs.getString("template") + ".v1", rs.getString("status"),
+                        rs.getString("error_code"), rs.getString("parse_result"), rs.getString("offer_id"),
+                        rs.getTimestamp("occurred_at").toInstant());
+                },
+                supplierId, supplierId, requestId, requestId, direction, direction, afterTime, afterTime,
+                after == null ? null : after[1], limit + 1);
+        String next = rows.size() > limit ? AdminInspection.encode(keys.get(limit - 1)) : null;
+        return new AdminInspection.Page<>(rows.subList(0, Math.min(limit, rows.size())), next);
+    }
+
     // ---- helpers -------------------------------------------------------------------------
 
     /// A malformed id and an unknown one are both 404, so the two cannot be told apart.

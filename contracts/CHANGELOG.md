@@ -11,6 +11,31 @@ Migration note: <none | what must happen, in what order>
 Rollback: <what turning the flag off does>
 ```
 
+### 0.7.8 — 2026-11-30 — clarification — P3.S9
+Approval: the owner alone (decision 2026-11-30); frozen when the owner approves and merges the
+pull request. No new route, field, enum value or error code: declared responses and
+descriptions only.
+
+P3.S9:
+1. listMessages declares 404 NotFound (gated by the `supplier_messaging` flag; 404 while it is
+   off, as listOptOuts) and 429 RateLimited.
+2. DeliveryStatus `suppressed` and contracts/messages/grammar.md: stop_confirm, pause_confirm
+   and help, which answer the number's own keyword, are still sent to a just-suppressed or
+   paused number, at most once per template per number per 24 hours; everything else is
+   suppressed.
+3. twilioStatusCallback: an older or repeated status is accepted with 204 (was "200" in the
+   prose; the response table already said 204).
+4. twilioSignature: PLUG_PUBLIC_WEBHOOK_URL is the public base URL; the signed URL is that base
+   plus the route path.
+5. TwilioStatusForm.ErrorCode, twilioStatusCallback and SupplierConsentState: carrier codes
+   21610, 30004, 30005 and 30006 revoke consent from any state (source carrier), the same as a
+   STOP.
+
+Fixtures: admin.messages/not-found.json and admin.messages/rate-limited.json added.
+Tests: `tests/contracts/fixture-manifest.json` is 0.7.8.
+Migration note: none.
+Rollback: none needed; with `supplier_messaging` off the route stays 404.
+
 ### 0.7.7 — 2026-11-24 — additive — P3.S2
 Approval: the owner alone (decision 2026-11-24); frozen when the owner approves and merges the
 pull request. No new route, field, enum value or error code: declared responses and one

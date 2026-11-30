@@ -69,12 +69,12 @@ tasks.register('contractTest', Test) {
     filter { includeTestsMatching '*ContractTest' }
 }
 
-// The skill vocabulary (contracts/skills.yaml) and the SMS keyword lists (contracts/messages/
-// grammar.v1.json) are contract artefacts. Ship those exact files inside the application so
-// runtime and contract cannot drift.
+// The skill vocabulary (contracts/skills.yaml), the SMS keyword lists (contracts/messages/
+// grammar.v1.json) and the SMS texts (templates.v1.json) are contract artefacts. Ship those exact
+// files inside the application so runtime and contract cannot drift.
 tasks.named('processResources') {
     from('../contracts') {
-        include 'skills.yaml', 'messages/grammar.v1.json'
+        include 'skills.yaml', 'messages/grammar.v1.json', 'messages/templates.v1.json'
         into 'contracts'
     }
 }
