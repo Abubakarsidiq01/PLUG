@@ -83,4 +83,7 @@ texts from templates.v1.json. Twilio's default opt-in word `YES` is removed, bec
 an offer here. Twilio only acts when the whole message is the keyword: then Twilio sends the
 reply and PLUG does not. For a looser match (an opt-out word inside a sentence, `help me`)
 PLUG sends the same text itself. Each case in cases.v1.json says which (`reply_by`). PLUG's own suppression list
-is the authority either way, and it is checked again at send time.
+is the authority either way, and it is checked again at send time. The exception is
+`stop_confirm`, `pause_confirm` and `help`, which answer the number's own keyword: they are
+still sent to a just-suppressed or paused number, at most once per template per number per
+24 hours. Everything else to a suppressed or paused number is suppressed.

@@ -22,6 +22,10 @@ class SmsGatewayTest {
     private final AtomicReference<String> auth = new AtomicReference<>();
     private final AtomicReference<String> path = new AtomicReference<>();
     private final AtomicReference<String> form = new AtomicReference<>();
+    /// P3.S9: what the stub answers, and how long it waits first.
+    private volatile int status = 201;
+    private volatile String reply = "{\"sid\":\"" + SID + "\",\"status\":\"queued\"}";
+    private volatile long delayMs = 0;
 
     @BeforeEach void stub() throws Exception {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -29,9 +33,10 @@ class SmsGatewayTest {
             auth.set(exchange.getRequestHeaders().getFirst("Authorization"));
             path.set(exchange.getRequestURI().getPath());
             form.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-            byte[] answer = ("{\"sid\":\"" + SID + "\",\"status\":\"queued\"}").getBytes(StandardCharsets.UTF_8);
+            if (delayMs > 0) { try { Thread.sleep(delayMs); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }
+            byte[] answer = reply.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
-            exchange.sendResponseHeaders(201, answer.length);
+            exchange.sendResponseHeaders(status, answer.length);
             exchange.getResponseBody().write(answer);
             exchange.close();
         });
@@ -58,6 +63,47 @@ class SmsGatewayTest {
         String expected = java.util.Base64.getEncoder().encodeToString((ACCOUNT + ":" + TOKEN).getBytes(StandardCharsets.UTF_8));
         assertThat(auth.get()).isEqualTo("Basic " + expected);
         assertThat(form.get()).contains("To=%2B15005550123").contains("Body=").contains("StatusCallback=https%3A%2F%2Fhooks.plug-test.example%2Fv1%2Fwebhooks%2Ftwilio%2Fstatus");
+    }
+
+    TwilioSmsGateway gateway(String base) {
+        return new TwilioSmsGateway(base, ACCOUNT, TOKEN, "+15005550006", "", "https://plug.example/terms", "support@plug.example");
+    }
+    RuntimeException sendFails(TwilioSmsGateway gateway) {
+        return assertThrows(RuntimeException.class, () -> gateway.send("+15005550123", "Reply STOP to opt out.", "https://hooks.plug-test.example/s"));
+    }
+
+    @Test void aRefusedConnectionAndHttp429AreTransientSoTheWorkerMayRetry() throws Exception {
+        int closed;
+        try (var socket = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))) { closed = socket.getLocalPort(); }
+        assertThat(sendFails(gateway("http://127.0.0.1:" + closed))).isInstanceOf(SmsGateway.TransientFailure.class);
+        status = 429;
+        reply = "{\"code\":20429,\"message\":\"Too Many Requests\"}";
+        assertThat(sendFails(gateway(base()))).isInstanceOf(SmsGateway.TransientFailure.class);
+    }
+
+    @Test void aServerErrorAfterTheRequestWentOutIsAnUnknownOutcomeNeverATransientOne() {
+        status = 503;
+        reply = "{\"code\":20500}";
+        assertThat(sendFails(gateway(base()))).isInstanceOf(SmsGateway.UnknownOutcome.class);
+        status = 201;
+        reply = "{\"status\":\"queued\"}";
+        assertThat(sendFails(gateway(base()))).as("accepted without a sid").isInstanceOf(SmsGateway.UnknownOutcome.class);
+    }
+
+    @Test void anAnswerSlowerThanTheFiveSecondRequestTimeoutIsAnUnknownOutcome() {
+        delayMs = 6_000;
+        assertThat(sendFails(gateway(base()))).isInstanceOf(SmsGateway.UnknownOutcome.class);
+    }
+
+    @Test void anotherClientErrorIsPermanentWithTwilioErrorCodeAndNoProviderText() {
+        status = 400;
+        reply = "{\"code\":21211,\"message\":\"The 'To' number +15005550123 is not a valid phone number.\"}";
+        var failure = sendFails(gateway(base()));
+        assertThat(failure).isInstanceOf(SmsGateway.PermanentFailure.class);
+        assertThat(((SmsGateway.PermanentFailure) failure).getErrorCode()).isEqualTo("21211");
+        assertThat(failure.getMessage()).doesNotContain("+15005550123");
+        reply = "not json";
+        assertThat(((SmsGateway.PermanentFailure) sendFails(gateway(base()))).getErrorCode()).isNull();
     }
 
     @Test void supplierMessagingThatDeliversRefusesToStartWithoutASenderNumberButDeliveryOffNeedsNone() {

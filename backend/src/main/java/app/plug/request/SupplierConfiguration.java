@@ -5,10 +5,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.transaction.PlatformTransactionManager;
 
 /// P3.S2 supplier_messaging (contract 0.7.7). Off: no bean and no controller, so every supplier
@@ -17,6 +19,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 @Configuration
 // Gated on supplier_messaging alone (lead decision 2026-11-24): it must not need requests-v2.
 @ConditionalOnProperty(prefix = "plug.supplier-messaging", name = "enabled", havingValue = "true")
+// P3.S9: the outbound worker's tick must not depend on requests-v2 enabling scheduling.
+@EnableScheduling
 public class SupplierConfiguration {
     @Bean SupplierPhones supplierPhones(@Value("${plug.identity.pepper:}") String pepper,
             @Value("${plug.supplier-messaging.phone-key:}") String key) {
@@ -51,6 +55,20 @@ public class SupplierConfiguration {
     @ConditionalOnProperty(prefix = "plug.supplier-messaging", name = "delivery", havingValue = "simulator")
     SmsGateway simulatorSmsGateway(JdbcTemplate jdbc, SupplierPhones phones, Clock clock) {
         return new SimulatorSmsGateway(jdbc, phones, clock);
+    }
+
+    /// P3.S9: only while texts are delivered (simulator or twilio); with delivery off nothing is sent.
+    @Bean
+    @ConditionalOnExpression("'${plug.supplier-messaging.delivery:off}' == 'simulator' or '${plug.supplier-messaging.delivery:off}' == 'twilio'")
+    OutboundSmsWorker outboundSmsWorker(JdbcTemplate jdbc, PlatformTransactionManager manager, Clock clock, ObjectMapper mapper,
+            SupplierPhones phones, SmsGateway gateway, @Value("${plug.supplier-messaging.delivery:off}") String delivery,
+            @Value("${plug.supplier-messaging.public-webhook-url:}") String webhookUrl,
+            @Value("${plug.supplier-messaging.terms-url:}") String terms, @Value("${plug.supplier-messaging.support-contact:}") String support) {
+        // The simulator ignores the callback URL; Twilio would post status callbacks nowhere without it.
+        if (delivery.equals("twilio") && webhookUrl.isBlank()) {
+            throw new IllegalStateException("plug.supplier-messaging.public-webhook-url is required to send texts through Twilio.");
+        }
+        return new OutboundSmsWorker(jdbc, manager, clock, mapper, phones, gateway, new SmsTemplates(terms, support), webhookUrl);
     }
 
     /// Refuses to start while any credential, the SMS terms URL or the support contact is blank.
