@@ -87,6 +87,12 @@ class OutboundSmsWorkerTest extends TwilioWebhookBase {
 
     @BeforeEach void resetGateway() { gateway.sent.clear(); gateway.script.clear(); gateway.delayMs = 0; gateway.nextSid = null; }
 
+    /// Other test classes (opt-in, staff create) leave queued rows that are due and older than this test's,
+    /// so sendDue() would claim them first. Park them; this class's own rows are inserted afterwards.
+    @BeforeEach void parkOtherClassesQueuedRows() {
+        jdbc.update("UPDATE sms_outbox SET next_attempt_at=now() + interval '100 years' WHERE status='queued'");
+    }
+
     /// A granted, verified supplier with an empty outbox.
     Sup supplier(String consent) throws Exception {
         Sup s = seed(consent);
