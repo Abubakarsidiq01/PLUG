@@ -75,6 +75,9 @@ public class SecurityConfiguration {
                 // P3.S2 public supplier opt-in (contract 0.7.7). No session by design; with supplier_messaging
                 // off there is no handler, so it is 404. The admin supplier routes fall under /v1/admin below.
                 .requestMatchers(HttpMethod.POST, "/v1/suppliers/opt-in").permitAll()
+                // P3.S3 Twilio webhooks (contract 0.7.7): no session; the controller checks X-Twilio-Signature
+                // before anything else and answers 403 without it.
+                .requestMatchers(HttpMethod.POST, "/v1/webhooks/twilio/inbound", "/v1/webhooks/twilio/status").permitAll()
                 .requestMatchers(HttpMethod.POST, "/v1/auth/logout", "/v1/me/consent").authenticated()
                 .requestMatchers(HttpMethod.GET, "/v1/me").authenticated()
                 // Listing and remotely revoking sessions is an account-security capability.
