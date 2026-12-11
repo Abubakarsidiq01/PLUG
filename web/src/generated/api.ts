@@ -926,7 +926,7 @@ export interface paths {
         put?: never;
         /**
          * Delivery status for an outbound SMS
-         * @description P3.S3. Same signature rule as inbound. Statuses only move forward (queued, sent, delivered | undelivered | failed); an older or repeated status is accepted with 200 and ignored. Error codes 21610 (recipient replied STOP at the carrier) and 30004/30005/30006 (unreachable) suppress the number at once, exactly as a STOP reply would.
+         * @description P3.S3. Same signature rule as inbound. Statuses only move forward (queued, sent, delivered | undelivered | failed); an older or repeated status is accepted with 204 and ignored. ErrorCode 21610 (recipient replied STOP at the carrier) or 30004, 30005 or 30006 (blocked, unknown or unreachable) suppresses the number at once and revokes consent from any state (source carrier), exactly as a STOP reply would.
          */
         post: operations["twilioStatusCallback"];
         delete?: never;
@@ -1023,7 +1023,7 @@ export interface paths {
         };
         /**
          * The messaging monitor. Delivery status, parse results and duplicates; no bodies
-         * @description P3-TWO.S7. Every inbound and outbound SMS event, newest first. Numbers masked; no message body is stored for display, only the template id (outbound) or the parse result (inbound). Filter by supplier, request or direction.
+         * @description P3-TWO.S7. Every inbound and outbound SMS event, newest first. Numbers masked; no message body is stored for display, only the template id (outbound) or the parse result (inbound). Filter by supplier, request or direction. 0.7.8: gated by the `supplier_messaging` flag; with the flag off the route returns 404.
          */
         get: operations["listMessages"];
         put?: never;
@@ -1950,7 +1950,7 @@ export interface components {
             paused_until?: string;
         };
         /**
-         * @description pending_confirmation -> granted (START from that phone) | revoked (STOP); granted -> paused (PAUSE, 24 h) | revoked (STOP, or carrier opt-out 21610); paused -> granted (START, or paused_until passes) | revoked (STOP); revoked -> granted (START from that phone; never from a form or from staff).
+         * @description pending_confirmation -> granted (START from that phone) | revoked (STOP); granted -> paused (PAUSE, 24 h) | revoked (STOP); paused -> granted (START, or paused_until passes) | revoked (STOP); revoked -> granted (START from that phone; never from a form or from staff). Carrier error 21610, 30004, 30005 or 30006 on a status callback revokes consent from any state (source carrier), exactly as a STOP reply would.
          * @enum {string}
          */
         SupplierConsentState: "pending_confirmation" | "granted" | "paused" | "revoked";
@@ -1980,7 +1980,7 @@ export interface components {
          */
         InboundParseResult: "offer" | "decline" | "confirm" | "release" | "stop" | "start" | "pause" | "help" | "incomplete" | "over_budget" | "outside_window" | "unparseable" | "no_open_context" | "duplicate";
         /**
-         * @description suppressed — not sent, because the number was opted out, paused or the supplier suspended at send time; dead_lettered — retries exhausted, waiting for a person.
+         * @description suppressed — not sent, because the number was opted out, paused or the supplier suspended at send time. Exception: stop_confirm, pause_confirm and help, which answer the number's own keyword, are still sent to a just-suppressed or paused number, at most once per template per number per 24 hours; everything else is suppressed. dead_lettered — retries exhausted, waiting for a person.
          * @enum {string}
          */
         DeliveryStatus: "queued" | "sent" | "delivered" | "undelivered" | "failed" | "suppressed" | "dead_lettered";
@@ -2069,6 +2069,7 @@ export interface components {
             AccountSid: string;
             /** @enum {string} */
             MessageStatus: "accepted" | "scheduled" | "queued" | "sending" | "sent" | "delivered" | "undelivered" | "failed" | "canceled" | "read" | "receiving" | "received";
+            /** @description 21610, 30004, 30005 or 30006 revokes consent from any state (source carrier), exactly as a STOP reply would. */
             ErrorCode?: string;
         } & {
             [key: string]: unknown;
@@ -3922,6 +3923,8 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
     };

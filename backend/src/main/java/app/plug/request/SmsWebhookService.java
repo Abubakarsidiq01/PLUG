@@ -2,9 +2,14 @@ package app.plug.request;
 
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.DateTimeException;
 import java.time.Duration;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -46,14 +51,17 @@ public class SmsWebhookService {
             // Bounded sweep through the retention index, and an expired claim of this sid may be taken again.
             jdbc.update("DELETE FROM sms_message_claims WHERE ctid IN (SELECT ctid FROM sms_message_claims WHERE claimed_at <= ? LIMIT 100)", expired);
             jdbc.update("DELETE FROM sms_message_claims WHERE message_sid=? AND claimed_at <= ?", messageSid, expired);
+            String phoneHash = phones.hash(from);
+            String fromLast2 = from.matches(".*[0-9]{2}") ? from.substring(from.length() - 2) : null;
             if (jdbc.update("INSERT INTO sms_message_claims(message_sid,claimed_at) VALUES(?,?) ON CONFLICT DO NOTHING", messageSid, now) == 0) {
-                record(null, "duplicate", now);
+                // Looked up by sender so the admin message log lists the duplicate against its supplier.
+                var known = jdbc.queryForList("SELECT id FROM suppliers WHERE phone_hash=?", String.class, phoneHash);
+                record(known.isEmpty() ? null : known.getFirst(), "duplicate", now, fromLast2);
                 return "duplicate";
             }
             var verdict = keywords.classify(body);
             String parse = verdict == null ? "no_open_context" : verdict.result();
-            String phoneHash = phones.hash(from);
-            var rows = jdbc.queryForList("SELECT id, consent_state, consent_version, phone_last2, paused_until <= ? AS elapsed FROM suppliers"
+            var rows = jdbc.queryForList("SELECT id, consent_state, consent_version, phone_last2, time_zone, paused_until <= ? AS elapsed FROM suppliers"
                     + " WHERE phone_hash=? FOR UPDATE", now, phoneHash);
             Map<String, Object> supplier = rows.isEmpty() ? null : new HashMap<>(rows.getFirst());
             String id = supplier == null ? null : (String) supplier.get("id");
@@ -68,7 +76,7 @@ public class SmsWebhookService {
             String state = supplier == null ? null : (String) supplier.get("consent_state");
             switch (parse) {
                 case "stop" -> {
-                    String last2 = supplier != null ? (String) supplier.get("phone_last2") : from.matches(".*[0-9]{2}") ? from.substring(from.length() - 2) : null;
+                    String last2 = supplier != null ? (String) supplier.get("phone_last2") : fromLast2;
                     if (last2 != null) revoke(supplier, phoneHash, last2, "sms_keyword", now);
                     if (id != null && verdict.plugReplies()) queue(id, "stop_confirm", now);
                 }
@@ -87,16 +95,16 @@ public class SmsWebhookService {
                                 now, until, now, id);
                         event(id, "paused", "sms_keyword", (String) supplier.get("consent_version"), now);
                         suppress(id, phoneHash, (String) supplier.get("phone_last2"), "paused", "sms_keyword", until, now);
-                        queue(id, "pause_confirm", now);
+                        queue(id, "pause_confirm", now, "until", untilText(until, (String) supplier.get("time_zone")));
                     }
                 }
                 case "help" -> {
                     // An unknown number cannot be queued a reply: the outbox is per supplier.
-                    if (id != null && verdict.plugReplies()) queue(id, "help", now);
+                    if (id != null && verdict.plugReplies()) queue(id, "help", now, "pause", keywords.pauseHours + "h");
                 }
                 default -> { }
             }
-            record(id, parse, now);
+            record(id, parse, now, fromLast2);
             return parse;
         });
         log.info("sms_inbound parse_result={}", result);
@@ -155,14 +163,28 @@ public class SmsWebhookService {
                 id, state, source, version, now);
     }
 
-    private void queue(String id, String template, Timestamp now) {
-        jdbc.update("INSERT INTO sms_outbox(id,supplier_id,template,status,created_at) VALUES(?,?,?,'queued',?)",
-                "msg_" + UUID.randomUUID(), id, template, now);
+    private void queue(String id, String template, Timestamp now) { queue(id, template, now, null, null); }
+
+    /// P3.S9: the template placeholders go with the row; the worker renders the text at send time.
+    private void queue(String id, String template, Timestamp now, String param, String value) {
+        String params = param == null ? "{}" : "{\"" + param + "\":\"" + value + "\"}";
+        jdbc.update("INSERT INTO sms_outbox(id,supplier_id,template,status,created_at,params,next_attempt_at) VALUES(?,?,?,'queued',?,?::jsonb,?)",
+                "msg_" + UUID.randomUUID(), id, template, now, params, now);
     }
 
-    private void record(String supplierId, String parse, Timestamp now) {
-        jdbc.update("INSERT INTO sms_inbound_log(id,supplier_id,parse_result,created_at) VALUES(?,?,?,?)",
-                "msg_" + UUID.randomUUID(), supplierId, parse, now);
+    /// templates.v1 until, like "Fri 2:15pm", in the supplier's time zone (UTC until staff record one).
+    static String untilText(Timestamp until, String zone) {
+        ZoneId at;
+        try { at = zone == null ? ZoneOffset.UTC : ZoneId.of(zone); }
+        catch (DateTimeException invalid) { at = ZoneOffset.UTC; }
+        var local = until.toInstant().atZone(at);
+        return DateTimeFormatter.ofPattern("EEE ", Locale.US).format(local)
+                + DateTimeFormatter.ofPattern("h:mma", Locale.US).format(local).toLowerCase(Locale.US);
+    }
+
+    private void record(String supplierId, String parse, Timestamp now, String phoneLast2) {
+        jdbc.update("INSERT INTO sms_inbound_log(id,supplier_id,parse_result,created_at,phone_last2) VALUES(?,?,?,?,?)",
+                "msg_" + UUID.randomUUID(), supplierId, parse, now, phoneLast2);
     }
 
     @Override public String toString() { return "SmsWebhookService"; }

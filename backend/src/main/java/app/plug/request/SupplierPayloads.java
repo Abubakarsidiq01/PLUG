@@ -32,6 +32,11 @@ public final class SupplierPayloads {
             Instant createdAt, Instant updatedAt) {
         @Override public String toString() { return "Supplier[redacted]"; }
     }
+    /// Contract AdminMessage (P3.S9): never a body, params or a number beyond the masked form.
+    public record Message(String messageId, String direction, String supplierId, String requestId, String phoneMasked, String templateId,
+            String deliveryStatus, String errorCode, String parseResult, String offerId, Instant occurredAt) {
+        @Override public String toString() { return "AdminMessage[redacted]"; }
+    }
     public record OptOut(String phoneMasked, String supplierId, String state, String source, Instant since, Instant pausedUntil) {
         @Override public String toString() { return "AdminOptOut[redacted]"; }
     }
