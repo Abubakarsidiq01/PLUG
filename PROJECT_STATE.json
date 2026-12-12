@@ -1,17 +1,17 @@
 {
   "schema_version": "plug-state/1",
   "product": "PLUG",
-  "updated_at": "2026-12-11T01:05:00+00:00",
-  "updated_by": "person_one (P3.S9 closed and contract 0.7.8 approved by owner 2026-12-10, PR #77; next P3.S5)",
+  "updated_at": "2026-12-12T19:13:33+00:00",
+  "updated_by": "person_one (PR #80 verification)",
   "completed_phases": [
     "P0",
     "P1",
     "P2"
   ],
   "current_phase": "P3",
-  "current_step": "P3.S5",
-  "current_step_title": "Deterministic inbound SMS reply parser",
-  "manual_section": "27.4 / 19",
+  "current_step": "P3-connected-checkpoint",
+  "current_step_title": "Verify Phase 3 on staging with both owners and collect G3 evidence",
+  "manual_section": "27.4",
   "readme": "docs/phases/P3-ONE.md",
   "owner": "person_one",
   "blocked_on": null,
@@ -151,38 +151,38 @@
   },
   "next_actions": [
     {
-      "id": "P3.S5",
+      "id": "P3-connected-checkpoint",
       "owner": "person_one",
-      "manual_section": "27.4 / 19",
-      "task": "Parse YES, NO, PAUSE, STOP and HELP deterministically from inbound SMS. A malformed reply creates no offer and no supplier penalty. The parser must pass every case in contracts/messages/cases.v1.json. The sms offer lifetime (P3-contract-0.7.1 item 3) and the SMS terms page and support contact (item 4) are still open and need the owner's decision; reply copy to be confirmed by the owner.",
-      "acceptance": "Drafted from P3-ONE.md, to be confirmed by the owner: the P3.S5 parser passes every case in contracts/messages/cases.v1.json; a malformed reply creates no offer and applies no supplier penalty; a duplicate inbound webhook produces exactly one transition and one offer."
+      "manual_section": "27.4",
+      "task": "Run the connected checkpoint with Person Two. Collect device, VoiceOver, recovery and correlated log evidence under evidence/P3. Keep live SMS off while unfunded.",
+      "acceptance": "Both owners review the evidence and sign G3 after the checks in docs/phases/P3-ONE.md sections 5–8 pass or exceptions are documented and accepted."
     },
     {
       "id": "P3.S4-sms",
       "owner": "person_one",
       "manual_section": "27.4",
-      "task": "Add the SMS part of P3.S4: SMS fan-out to suppliers inside the combined cap of 14 across in-app and SMS (contract 0.7.4). SMS contacts count in MatchService.contacted() and record their wave, so both channels together never exceed 14 (open risk P3.S15).",
+      "task": "PR #80, locally tested: MatchService matches both app providers and SMS suppliers inside the combined cap of 14 across waves (6+4+4, skips open contexts and suppliers at the hourly cap of 4, deletes/tracks request_match_skips on V20, queues outreach in sms_outbox); RequestService queues reservation_request, reservation_canceled, and reservation_timed_out for sup_ suppliers; SmsFanOutTest added. Real Twilio stays deferred.",
       "acceptance": "Drafted from P3-ONE.md, to be confirmed by the owner: fan-out cap test: one request never contacts more than 14 providers and suppliers combined across in-app and SMS, with the best first and expansion only by policy."
     },
     {
       "id": "P3-local-alerts",
       "owner": "person_one",
       "manual_section": "27.4 / 20",
-      "task": "Owner decision 2026-11-24: no Apple Developer Program, so no APNs. iOS background app refresh polls GET /v1/providers/me/inbox and posts a local notification with PLUG's provider_match sound for new matches, inside the hourly cap. Delivery timing is decided by iOS. No APNs; P3-apns waits for the paid account. Notification copy to be confirmed by the owner.",
+      "task": "PR #80, locally tested: LocalMatchAlerts (BGAppRefreshTask app.plug.inbox-refresh polling GET /v1/providers/me and GET /v1/providers/me/inbox, UNUserNotificationCenter local notifications using bundled provider_match.caf sound and category provider_match, templates.v1.json push.provider_match copy, per-account deduplication and hourly cap, InboxView foreground seen tracking, Debug/Release Info.plist UIBackgroundModes=fetch & BGTaskSchedulerPermittedIdentifiers, no APNs), plus LocalMatchAlertsTests.",
       "acceptance": "Drafted from P3-ONE.md, to be confirmed by the owner: a new match found by background refresh posts one local notification with the provider_match sound and its own category; notification cap: many simultaneous matches for one provider produce at most the hourly cap of alerts; no APNs is used."
     },
     {
       "id": "P3-admin-matches",
       "owner": "person_one",
       "manual_section": "27.4 / 19.4",
-      "task": "Build GET /v1/admin/requests/{request_id}/matches, which contract 0.7.x already defines (0.7.4 cap 14, 0.7.5 429 RateLimited). Owner-only, with a per-staff 429 limit that runs before the owner check, like the admin provider routes.",
+      "task": "PR #80, locally tested: V20__match_skips.sql, MatchService hourly-cap skip recording, AdminMatchesService & AdminMatchesController (GET /v1/admin/requests/{request_id}/matches, owner-only, 30/min per-staff limit before owner check & lookup, admin.read audit, CorrelationFilter template mapping), plus AdminMatchesTest covering 401/403/429/404, schema validation across all outcomes, and DEBUG log redaction.",
       "acceptance": "Drafted from P3-ONE.md, to be confirmed by the owner: the route returns 401 without a session, 403 for non-owner staff, 429 past the per-staff limit and 404 for an unknown request id; it matches the contract and its log line holds no token or unnecessary PII."
     },
     {
       "id": "P3-audit",
       "owner": "person_one",
       "manual_section": "8.4",
-      "task": "Run the manual 8.4 audit prompt against the backend and iOS. Fix or formally except every critical and high finding.",
+      "task": "Static security, Checkstyle, plist, and caller audit completed 2026-12-11 across all modified Phase 3 backend & iOS files (zero Checkstyle issues, plutil lint OK on Debug/Release plists and project.pbxproj, UI-test alert prompt guard added in PlugApp, CorrelationFilter path template added, parameterized SQL only, zero APNs). Local checks passed for 629 contract, 107 backend unit and 334 PostGIS tests. All 92 iOS tests passed with the local API running, including live sign-in. The inbox accessibility audit passed on iPhone 17 Simulator. G3 remains unsigned.",
       "acceptance": "Drafted from P3-ONE.md, to be confirmed by the owner: the audit output is recorded; every critical and high finding is fixed with a test or formally excepted by the owner; the P3-ONE.md section 4 tests still pass."
     },
     {
@@ -198,6 +198,13 @@
       "manual_section": "27.4",
       "task": "Done (simulator, PR #77, owner confirmed 2026-12-10): OutboundSmsWorker (<=10 due rows/tick, FOR UPDATE SKIP LOCKED, 5-min lease, send-time suppression check, 250ms exponential backoff up to 3 attempts, immediate dead-letter on unknown outcome/expired lease, 5-failure circuit breaker, audit on suppressed/failed), SmsTemplates (templates.v1.json, GSM-7, <=306 chars, config terms_url/support), TwilioSmsGateway 5s timeout, GET /v1/admin/messages, V17/V18, contract 0.7.8. Verified 2026-12-10: pnpm test:contracts 629/629, backend unit 105/105, contractTest 10/10, databaseTest 324/324, web lint & typecheck. Real Twilio remains deferred per P3-order-and-sms-deferral.",
       "acceptance": "Confirmed by owner 2026-12-10 (simulator scope; real Twilio deferred)."
+    },
+    {
+      "id": "P3.S5",
+      "owner": "person_one",
+      "manual_section": "27.4 / 19",
+      "task": "Done (simulator, branch p3.s5-one-sms-parser, 2026-12-11): V19 (expand only: request_matches gains channel, supplier_id, hint_count, context_closed_at, late_hint_sent_at; request_reservations gains hint_count, late_hint_sent_at; request_offers allows source='sms' and supplier_id), SmsReplyParser (deterministic 8-step parser from grammar.v1.json), SmsWebhookService (offer with available_at+15m expiry, decline, confirm/release reservation with booking_ref, 1 hint per context, request_closed late-reply hint once within 24h, STOP/PAUSE context close), RequestService (select & OFFER_SELECT support for sms offers, null-safe provider_id silence query). Verified 2026-12-11: SmsReplyParserTest (all cases in cases.v1.json) + unit 107/107, contractTest 10/10, databaseTest 329/329 (incl. SmsInboundOfferTest 5), Checkstyle & bootJar. Real Twilio remains deferred per P3-order-and-sms-deferral.",
+      "acceptance": "Drafted from P3-ONE.md, to be confirmed by the owner: the P3.S5 parser passes every case in contracts/messages/cases.v1.json; a malformed reply creates no offer and applies no supplier penalty; a duplicate inbound webhook produces exactly one transition and one offer."
     },
     {
       "id": "P3.S3",

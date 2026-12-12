@@ -506,7 +506,7 @@ struct InboxItemView: View {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
                     DatePicker("Start time", selection: $draft.start, in: now...latest,
                                displayedComponents: [.date, .hourAndMinute])
-                        .plugText(.body).tint(PlugTokens.Color.brandGreen)
+                        .plugText(.body).tint(PlugTokens.Color.ink900)
                         .frame(minHeight: PlugTokens.minTouchTarget)
                         .onChange(of: draft.start) { _, _ in model.clearFieldError(.start) }
                         .accessibilityIdentifier("offer-start")

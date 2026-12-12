@@ -81,7 +81,7 @@ final class UserDefaultsAlertStateStore: LocalAlertStateStoring {
 
 @MainActor
 final class LocalMatchAlertCoordinator {
-    static let categoryIdentifier = "provider_match"
+    nonisolated static let categoryIdentifier = "provider_match"
     static let soundName = "provider_match.caf"
     static let refreshTaskIdentifier = "app.plug.inbox-refresh"
     static let refreshIntervalSeconds: TimeInterval = 15 * 60
@@ -91,6 +91,7 @@ final class LocalMatchAlertCoordinator {
     private let poster: LocalNotificationPosting
     private let store: LocalAlertStateStoring
     private let now: () -> Date
+    private var processingUsers = Set<String>()
     private var didRegisterTask = false
 
     init(poster: LocalNotificationPosting = UserNotificationPoster(),
@@ -131,6 +132,9 @@ final class LocalMatchAlertCoordinator {
     /// local notifications for newly arrived open matches. Returns the count of alerts posted.
     @discardableResult
     func processInbox(_ inbox: ProviderInbox, for userId: String) async -> Int {
+        // MainActor can re-enter during notification authorization or delivery.
+        guard processingUsers.insert(userId).inserted else { return 0 }
+        defer { processingUsers.remove(userId) }
         registerCategory()
         let currentNow = now()
         let recent = store.alertTimestamps(for: userId).filter {
@@ -140,8 +144,10 @@ final class LocalMatchAlertCoordinator {
         var seen = store.seenMatchIds(for: userId)
         var seenSet = Set(seen)
 
+        var batch = Set<String>()
         let freshOpen = inbox.items
-            .filter { $0.status == .open && !seenSet.contains($0.matchId) }
+            .filter { $0.status == .open && $0.respondBy > currentNow
+                && !seenSet.contains($0.matchId) && batch.insert($0.matchId).inserted }
             .sorted { $0.notifiedAt > $1.notifiedAt }
 
         for item in inbox.items where !seenSet.contains(item.matchId) {
@@ -153,7 +159,7 @@ final class LocalMatchAlertCoordinator {
         }
         store.saveSeenMatchIds(seen, for: userId)
 
-        let cap = min(max(inbox.notificationsPerHour, 1), 10)
+        let cap = min(max(inbox.notificationsPerHour, 0), 10)
         let remaining = max(0, cap - recent.count)
         guard remaining > 0, !freshOpen.isEmpty else {
             store.saveAlertTimestamps(recent, for: userId)

@@ -24,8 +24,7 @@ final class LocalMatchAlertsTests: XCTestCase {
             }
         }
         func add(identifier: String, payload: LocalNotificationPayload) async throws {
-            lock.lock(); defer { lock.unlock() }
-            posted.append((identifier, payload))
+            lock.withLock { posted.append((identifier, payload)) }
         }
     }
 
@@ -82,6 +81,17 @@ final class LocalMatchAlertsTests: XCTestCase {
         let repeatCount = await coordinator.processInbox(inbox, for: "usr_provider1")
         XCTAssertEqual(repeatCount, 0)
         XCTAssertEqual(poster.posted.count, 1)
+    }
+
+    func testDuplicateAndExpiredMatchesDoNotConsumeAlertQuota() async {
+        let now = Date()
+        let poster = RecordingPoster()
+        let coordinator = LocalMatchAlertCoordinator(poster: poster, store: InMemoryAlertStore(), now: { now })
+        let fresh = item(id: "fresh", notifiedAt: now)
+        let expired = item(id: "expired", notifiedAt: now.addingTimeInterval(-300))
+        let inbox = ProviderInbox(items: [expired, fresh, fresh], notificationsPerHour: 4)
+        await coordinator.processInbox(inbox, for: "usr_provider")
+        XCTAssertEqual(poster.posted.map(\.identifier), ["match-fresh"])
     }
 
     func testSimultaneousMatchesAreCappedAtHourlyLimitAndResetAfterAnHour() async {
@@ -161,7 +171,8 @@ final class LocalMatchAlertsTests: XCTestCase {
 
         let poster = RecordingPoster()
         let store = InMemoryAlertStore()
-        let coordinator = LocalMatchAlertCoordinator(poster: poster, store: store)
+        let fixtureTime = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-09T18:01:00Z"))
+        let coordinator = LocalMatchAlertCoordinator(poster: poster, store: store, now: { fixtureTime })
 
         let profileJson = Data("""
         {"user_id":"usr_provider","skills":[{"tag":"barber","display":"Barber","parent":"personal_care","requires_licence":false}],

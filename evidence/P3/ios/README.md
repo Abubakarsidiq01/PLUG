@@ -6,8 +6,9 @@ simulator (iOS 26.5). `-default` is the default text size; `-largest` is Accessi
 
 | File | State |
 | --- | --- |
-| `accessibility-audit-inbox-item-open.txt` | Apple accessibility audit findings for this Inbox screen (testInboxAccessibilityAudit). inbox-item-open has one open finding: contrast on the system date picker's time button. |
-| `accessibility-audit-inbox-list.txt` | Apple accessibility audit findings for this Inbox screen (testInboxAccessibilityAudit). inbox-item-open has one open finding: contrast on the system date picker's time button. |
+| `accessibility-audit-inbox-item-open.txt` | Apple accessibility audit findings for this Inbox screen (testInboxAccessibilityAudit). passed on iPhone 17 simulator on 2026-12-12 after the start time tint change. |
+| `accessibility-audit-inbox-item-chosen.txt` | Chosen request audit passed in the same run. |
+| `accessibility-audit-inbox-list.txt` | Apple accessibility audit findings for this Inbox screen (testInboxAccessibilityAudit). passed on iPhone 17 simulator on 2026-12-12 after the start time tint change. |
 | `booking-canceled-default.png` | The asker canceled while the reservation was pending. |
 | `booking-canceled-largest.png` | The asker canceled while the reservation was pending. |
 | `booking-confirmed-default.png` | Asker confirmed booking (only after the server says confirmed). |
