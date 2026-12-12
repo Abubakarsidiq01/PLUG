@@ -292,7 +292,6 @@ struct PlugButtonBody: View {
                 .foregroundStyle(enabled ? (pressed ? PlugTokens.Color.brandGreenPressed : PlugTokens.Color.brandGreen) : PlugTokens.Color.ink600)
                 .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: PlugTokens.minTouchTarget, alignment: .leading)
                 .contentShape(Rectangle())
-                .modifier(PressResponse(pressed: pressed))
         } else {
             control(pressed)
         }
@@ -303,20 +302,22 @@ struct PlugButtonBody: View {
         return configuration.label
             .plugText(.action)
             .multilineTextAlignment(fullWidth ? .center : .leading)
-            .padding(.horizontal, compact ? 0 : PlugTokens.Space.s4)
-            .padding(.vertical, compact ? 0 : 10)
+            .padding(.horizontal, compact ? 0 : PlugTokens.Space.s6)
+            .padding(.vertical, compact ? 0 : PlugTokens.Space.s3)
             .frame(maxWidth: fullWidth ? .infinity : nil,
                    minHeight: compact ? PlugTokens.minTouchTarget : PlugShape.buttonHeight)
             .frame(minWidth: PlugTokens.minTouchTarget)
             .foregroundStyle(labelColor)
             .background(fillColor(pressed), in: shape)
             .overlay {
-                if kind == .outline {
+                if kind != .primary {
                     shape.strokeBorder(borderColor, lineWidth: PlugShape.rule)
                 }
             }
             .contentShape(shape)
-            .modifier(PressResponse(pressed: pressed))
+            .scaleEffect(pressed && enabled && !reduceMotion ? 0.98 : 1)
+            .animation(.plug(reduceMotion: reduceMotion), value: pressed)
+            .sensoryFeedback(.impact(weight: .light), trigger: pressed) { _, now in now && kind == .primary }
     }
 
     private var labelColor: Color {
@@ -332,9 +333,8 @@ struct PlugButtonBody: View {
         guard enabled else { return PlugTokens.Color.sunk }
         switch kind {
         case .primary: return pressed ? PlugTokens.Color.brandGreenPressed : PlugTokens.Color.brandGreen
-        case .secondary: return pressed ? PlugTokens.Color.rule300 : PlugTokens.Color.sunk
-        case .outline: return pressed ? PlugTokens.Color.sunk : .clear
-        case .destructive: return PlugTokens.Color.alert50
+        case .secondary, .outline: return pressed ? PlugTokens.Color.sunk : .clear
+        case .destructive: return pressed ? PlugTokens.Color.alert50 : .clear
         case .tertiary: return .clear
         }
     }
@@ -370,71 +370,35 @@ struct RequestTextActionStyle: ButtonStyle {
     }
 }
 
-/// One accessible action name, with a distinct in-flight state for network work.
-struct ActionLabel: View {
-    let title: String
-    let icon: String
-    let busy: Bool
-    let progress: String
-
-    init(_ title: String, icon: String, busy: Bool, progress: String) {
-        self.title = title
-        self.icon = icon
-        self.busy = busy
-        self.progress = progress
-    }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            if busy { ProgressView().controlSize(.small).accessibilityHidden(true) }
-            else { Image(systemName: icon).accessibilityHidden(true) }
-            Text(busy ? progress : title).fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
 struct PlugPrimaryButton: View {
     let title: String
     var isBusy = false
     let action: () -> Void
     var body: some View {
-        Button(action: action) {
-            HStack {
-                Text(title)
-                if isBusy { ProgressView().controlSize(.small) }
-                else { Image(systemName: "arrow.right").accessibilityHidden(true) }
-            }
-        }
+        Button(title, action: action)
             .buttonStyle(PlugButtonStyle(kind: .primary))
             .disabled(isBusy)
     }
 }
 
-/// Press immediately, then ease back on release or cancellation. A press never signals success.
-private struct PressResponse: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.isEnabled) private var enabled
-    let pressed: Bool
-    var scale: CGFloat = 0.965
-    var haptic = true
-
-    func body(content: Content) -> some View {
-        let active = enabled && pressed
-        content
-            .scaleEffect(active && !reduceMotion ? scale : 1)
-            .opacity(active ? 0.72 : 1)
-            .animation(active ? nil : .easeOut(duration: reduceMotion ? 0.1 : 0.18), value: active)
-            .sensoryFeedback(.impact(weight: .light), trigger: active) { _, down in down && haptic }
+/// A photo tile or feature that settles to 0.98 when pressed; it dims a little instead under
+/// Reduce Motion.
+struct PlugPressStyle: ButtonStyle {
+    var scale: CGFloat = 0.98
+    func makeBody(configuration: Configuration) -> some View {
+        PlugPressBody(configuration: configuration, scale: scale)
     }
 }
 
-struct PlugPressStyle: ButtonStyle {
-    var scale: CGFloat = 0.965
-    func makeBody(configuration: Configuration) -> some View {
+private struct PlugPressBody: View {
+    let configuration: ButtonStyleConfiguration
+    let scale: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
         configuration.label
-            .contentShape(Rectangle())
-            .modifier(PressResponse(pressed: configuration.isPressed, scale: scale))
+            .scaleEffect(configuration.isPressed && !reduceMotion ? scale : 1)
+            .opacity(configuration.isPressed && reduceMotion ? 0.8 : 1)
+            .animation(.plug(reduceMotion: reduceMotion), value: configuration.isPressed)
     }
 }
 
@@ -488,7 +452,7 @@ struct FlatToolbarButton: ViewModifier {
                     .contentShape(Rectangle())
             }
         }
-        .buttonStyle(PlugPressStyle())
+        .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityIdentifier(id ?? "")
         .disabled(disabled)
@@ -581,7 +545,6 @@ struct PlugChipBody: View {
             .overlay { if !selected { shape.strokeBorder(PlugTokens.Color.ruleControl, lineWidth: PlugShape.rule) } }
             .contentShape(shape)
             .animation(reduceMotion ? nil : .easeOut(duration: PlugTokens.Motion.fast), value: selected)
-            .modifier(PressResponse(pressed: pressed, haptic: false))
             .sensoryFeedback(.selection, trigger: selected)
     }
 }
@@ -707,7 +670,7 @@ struct DetailsSheet<Content: View>: View {
             VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
                 Text(title).plugText(.display).foregroundStyle(PlugTokens.Color.ink900).accessibilityAddTraits(.isHeader)
                 content()
-                Button("Close", systemImage: "xmark") { dismiss() }.buttonStyle(PlugButtonStyle(kind: .secondary))
+                Button("Close") { dismiss() }.buttonStyle(PlugButtonStyle(kind: .secondary))
             }
             .foregroundStyle(PlugTokens.Color.ink900)
             .padding(PlugTokens.Space.s6)
@@ -798,8 +761,8 @@ private struct PlugToastModifier: ViewModifier {
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -8)))
                     .task(id: message) {
                         AccessibilityNotification.Announcement(message).post()
-                        do { try await Task.sleep(for: .seconds(2.2)) } catch { return }
-                        if self.message == message { self.message = nil }
+                        try? await Task.sleep(for: .seconds(2.2))
+                        self.message = nil
                     }
                     .allowsHitTesting(false)
                 }
@@ -856,7 +819,7 @@ struct PlugNotice: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let actionTitle {
-                Button(actionTitle, systemImage: "arrow.clockwise", action: action)
+                Button(actionTitle, action: action)
                     .buttonStyle(PlugButtonStyle(kind: .outline))
                     .disabled(actionDisabled)
             }
@@ -963,6 +926,64 @@ struct IllustrationTile: View {
             .aspectRatio(1, contentMode: .fit)
             .background(PlugTokens.Color.sunk, in: RoundedRectangle(cornerRadius: PlugShape.illustration, style: .continuous))
             .accessibilityHidden(true)
+    }
+}
+
+/// The illustrated street on sand. A brass pin drops onto the cafe once, the first time it
+/// appears, with one soft ring as it lands. While `asking`, the ring breathes slowly; that is
+/// the only loop. Under Reduce Motion the pin is simply there and nothing moves.
+struct StreetHero: View {
+    var asking = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var landed = false
+    @State private var ringScale: CGFloat = 0.6
+    @State private var ringOpacity = 0.0
+    // Where the pin's tip touches the cafe roof, in the artwork's 360 x 168 units.
+    private let tip = CGPoint(x: 228, y: 75)
+
+    var body: some View {
+        Image("IllHeroStreet").resizable().aspectRatio(360.0 / 168.0, contentMode: .fit)
+            .overlay {
+                GeometryReader { proxy in
+                    let unit = proxy.size.width / 360
+                    ZStack {
+                        Ellipse().strokeBorder(PlugTokens.Color.brandBrass, lineWidth: 1.5)
+                            .frame(width: 30 * unit, height: 9 * unit)
+                            .scaleEffect(ringScale).opacity(ringOpacity)
+                            .position(x: tip.x * unit, y: tip.y * unit)
+                        Image("IllHeroPin").resizable()
+                            .frame(width: 28 * unit, height: 36 * unit)
+                            .position(x: tip.x * unit, y: (tip.y - 18) * unit)
+                            .offset(y: landed ? 0 : -48 * unit)
+                            .opacity(landed ? 1 : 0)
+                    }
+                }
+            }
+            .task { await land() }
+            .onChange(of: asking) { _, now in
+                if now { breathe() } else {
+                    var still = Transaction(); still.disablesAnimations = true
+                    withTransaction(still) { ringScale = 0.6; ringOpacity = 0 }
+                }
+            }
+            .accessibilityHidden(true)
+    }
+
+    private func land() async {
+        guard !landed else { return }
+        if reduceMotion { landed = true; return }
+        try? await Task.sleep(for: .milliseconds(250))
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.62)) { landed = true }
+        try? await Task.sleep(for: .milliseconds(380))
+        ringScale = 0.6; ringOpacity = 0.9
+        withAnimation(.easeOut(duration: 1.0)) { ringScale = 2.0; ringOpacity = 0 }
+        if asking { breathe() }
+    }
+
+    private func breathe() {
+        guard !reduceMotion, landed else { return }
+        ringScale = 0.6; ringOpacity = 0.6
+        withAnimation(.easeOut(duration: 2.4).repeatForever(autoreverses: false)) { ringScale = 2.0; ringOpacity = 0 }
     }
 }
 

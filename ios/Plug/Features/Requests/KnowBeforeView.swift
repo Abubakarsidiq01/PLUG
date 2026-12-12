@@ -227,7 +227,7 @@ struct KnowBeforeSheet: View {
                         .frame(width: PlugTokens.minTouchTarget, height: PlugTokens.minTouchTarget)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(PlugPressStyle()).accessibilityLabel("Clear search")
+                .buttonStyle(.plain).accessibilityLabel("Clear search")
             }
         }
         .padding(.leading, PlugTokens.Space.s4)
@@ -325,7 +325,7 @@ struct KnowBeforeSheet: View {
                 } else {
                     caption("Search by name above, or list places near your approximate location. PLUG sends nothing until you ask.")
                 }
-                Button("Show places near me", systemImage: "location") { location.useDeviceLocation() }
+                Button("Show places near me") { location.useDeviceLocation() }
                     .buttonStyle(PlugButtonStyle(kind: .secondary, fullWidth: false))
                     .accessibilityIdentifier("kbg-use-location")
             }
@@ -398,7 +398,7 @@ private struct KnowBeforeQuestion: View {
             QuestionPreview(question: question, empty: "Choose one above to see your question.")
                 .accessibilityIdentifier("kbg-preview")
             VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-                Button { if let question { onSend(question) } } label: { Label("Ask people nearby", systemImage: "paperplane.fill") }
+                Button { if let question { onSend(question) } } label: { Text("Ask people nearby") }
                     .buttonStyle(PlugButtonStyle(kind: .primary))
                     .disabled(question == nil)
                     .accessibilityIdentifier("kbg-send")
@@ -456,7 +456,7 @@ struct ExampleAskSheet: View {
                 AskTextBox(text: $text, limit: 500, placeholder: "Tell us what you need\u{2026}",
                            focus: $focused, label: "Your ask", id: "example-ask-text")
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-                    Button { if let ready { onSend(ready); dismiss() } } label: { Label("Ask people nearby", systemImage: "paperplane.fill") }
+                    Button { if let ready { onSend(ready); dismiss() } } label: { Text("Ask people nearby") }
                         .buttonStyle(PlugButtonStyle(kind: .primary))
                         .disabled(ready == nil)
                         .accessibilityIdentifier("example-ask-send")

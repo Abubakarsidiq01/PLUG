@@ -4,11 +4,11 @@ Person One owns the entire project under [the ownership policy](../docs/OWNERSHI
 
 The shared Debug launch scheme enables requests and points to the Mac's loopback API on port 8080. Run the backend with `PLUG_REQUESTS_V2_ENABLED=true` and `PLUG_PROVIDER_INBOX_ENABLED=true` to exercise Ask, Activity and provider booking. Leave supplier messaging off for app-only testing. For staging on a physical phone, use a reachable staging HTTPS URL. Release configuration remains separate.
 
-Activity shares the current in-memory request with Ask. Switching accounts clears that snapshot. Provider profiles also get an Inbox tab.
+Activity links back to Ask. Provider profiles also get an Inbox tab.
 
 ## Sign in with Apple
 
-The Apple option is hidden until configured. Before enabling it, provision the app identifier with Sign in with Apple, add the corresponding entitlement in `Plug/Resources/Plug.entitlements`, verify signing and set `PLUG_APPLE_SIGN_IN_ENABLED = YES`. Test the resulting login on a physical device. Email entry uses Google account verification.
+The Apple option is hidden until configured. Before enabling it, provision the app identifier with Sign in with Apple, add the corresponding entitlement in `Plug/Resources/Plug.entitlements`, verify signing and set `PLUG_APPLE_SIGN_IN_ENABLED = YES`. Test the resulting login on a physical device.
 
 Simulator builds sign ad hoc and need nothing from the portal:
 

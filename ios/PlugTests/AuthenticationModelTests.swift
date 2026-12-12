@@ -146,24 +146,8 @@ final class AuthenticationModelTests: XCTestCase {
         XCTAssertTrue(credentials.isEmpty)
     }
 
-    func testLastUsedChangesOnlyAfterVerifiedSessionIsStored() async throws {
-        let defaults = UserDefaults.standard
-        let key = "plug.lastAuthMethod"
-        let previous = defaults.string(forKey: key)
-        defer { defaults.set(previous, forKey: key) }
-        defaults.set("apple", forKey: key)
-        let model = makeModel()
-        respond(with: Data(#"{"error":{"code":"unauthenticated","message":"Rejected"}}"#.utf8), status: 401)
-        await model.signInWithGoogle(identityToken: "invalid", nonce: "synthetic", fromEmail: true)
-        XCTAssertEqual(defaults.string(forKey: key), "apple")
-        respond(with: try TestSessions.encoded(TestSessions.make(accessExpiresIn: 900,
-            refreshExpiresIn: 86_400, accountType: .google)), status: 201)
-        await model.signInWithGoogle(identityToken: "synthetic", nonce: "synthetic", fromEmail: true)
-        XCTAssertEqual(defaults.string(forKey: key), "email")
-    }
-
     func testGoogleRequestsCarryTheSelectedIntent() async throws {
-        for creating: Bool? in [true, false, nil] {
+        for creating in [true, false] {
             TestTransport.handler = { request in
                 let data: Data
                 if let body = request.httpBody { data = body }
@@ -181,7 +165,7 @@ final class AuthenticationModelTests: XCTestCase {
                     data = bytes
                 }
                 let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: String])
-                XCTAssertEqual(payload["intent"], creating.map { $0 ? "sign_up" : "sign_in" })
+                XCTAssertEqual(payload["intent"], creating ? "sign_up" : "sign_in")
                 let response = try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 201,
                     httpVersion: nil, headerFields: ["Content-Type": "application/json"]))
                 return (response, try TestSessions.encoded(TestSessions.make(accessExpiresIn: 900,

@@ -63,14 +63,14 @@ final class AuthenticationModel: ObservableObject {
     /// `identityToken` and `rawNonce` come from ASAuthorizationAppleIDCredential. The app
     /// verifies nothing about the token: verification is the server's job, because a client
     /// that decides a token is valid is a client an attacker can rewrite.
-    func signInWithApple(identityToken: String, rawNonce: String, creatingAccount: Bool? = nil) async {
+    func signInWithApple(identityToken: String, rawNonce: String, creatingAccount: Bool = false) async {
         await signIn(step: .apple) {
-            let guestToken = creatingAccount != false ? try await self.guestAccessToken() : nil
+            let guestToken = creatingAccount ? try await self.guestAccessToken() : nil
             return try await self.client.send(
                 try Endpoint.post("v1/auth/apple",
                                   body: ProviderBody(identityToken: identityToken, nonce: rawNonce,
                                                   consentVersion: self.consentVersion,
-                                                  intent: creatingAccount.map { $0 ? "sign_up" : "sign_in" }),
+                                                  intent: creatingAccount ? "sign_up" : "sign_in"),
                                   // Sent only when the caller is a guest, which is what
                                   // upgrades that account in place instead of making a
                                   // second one and losing what the guest had started.
@@ -83,14 +83,14 @@ final class AuthenticationModel: ObservableObject {
         state = .failed(message: message, canRetry: true)
     }
 
-    func signInWithGoogle(identityToken: String, nonce: String, creatingAccount: Bool? = nil, fromEmail: Bool = false) async {
-        await signIn(step: .google, fromEmail: fromEmail) {
-            let guestToken = creatingAccount != false ? try await self.guestAccessToken() : nil
+    func signInWithGoogle(identityToken: String, nonce: String, creatingAccount: Bool = false) async {
+        await signIn(step: .google) {
+            let guestToken = creatingAccount ? try await self.guestAccessToken() : nil
             return try await self.client.send(
                 try Endpoint.post("v1/auth/google",
                                   body: ProviderBody(identityToken: identityToken, nonce: nonce,
                                                   consentVersion: self.consentVersion,
-                                                  intent: creatingAccount.map { $0 ? "sign_up" : "sign_in" }), accessToken: guestToken),
+                                                  intent: creatingAccount ? "sign_up" : "sign_in"), accessToken: guestToken),
                 as: Session.self)
         }
     }
@@ -118,17 +118,17 @@ final class AuthenticationModel: ObservableObject {
         }
     }
 
-    func verifyCode(_ code: String, challengeID: String, creatingAccount: Bool? = nil) async {
+    func verifyCode(_ code: String, challengeID: String, creatingAccount: Bool = false) async {
         state = .working(.checkingCode)
         do {
-            let guestToken = creatingAccount != false ? try await guestAccessToken() : nil
+            let guestToken = creatingAccount ? try await guestAccessToken() : nil
             let session: Session = try await client.send(
                 try Endpoint.post("v1/auth/phone/verify",
                                   body: VerifyBody(challengeId: challengeID, code: code,
-                                                   consentVersion: consentVersion, intent: creatingAccount.map { $0 ? "sign_up" : "sign_in" }),
+                                                   consentVersion: consentVersion, intent: creatingAccount ? "sign_up" : "sign_in"),
                                   accessToken: guestToken),
                 as: Session.self)
-            try await adopt(session, remember: true)
+            try await adopt(session)
         } catch let error as APIError where error.code == "validation_failed" {
             // The server said which problem it is. The screen says so too, rather than
             // showing one message for two situations the person can act on differently.
@@ -183,22 +183,18 @@ final class AuthenticationModel: ObservableObject {
         return try await sessions.validAccessToken()
     }
 
-    private func signIn(step: AuthenticationState.SignInStep, fromEmail: Bool = false,
+    private func signIn(step: AuthenticationState.SignInStep,
                         _ work: @escaping () async throws -> Session) async {
         state = .working(step)
         do {
-            try await adopt(try await work(), remember: true, fromEmail: fromEmail)
+            try await adopt(try await work())
         } catch {
             state = mapped(error, retryPreserved: false)
         }
     }
 
-    private func adopt(_ session: Session, remember: Bool = false, fromEmail: Bool = false) async throws {
+    private func adopt(_ session: Session) async throws {
         try await sessions.adopt(session)
-        if remember {
-            let method = fromEmail && session.account.type == .google ? "email" : session.account.type.rawValue
-            UserDefaults.standard.set(method, forKey: "plug.lastAuthMethod")
-        }
         state = session.consent.needsAcceptance ? .consentRequired(session) : .signedIn(session)
     }
 
@@ -265,13 +261,13 @@ final class AuthenticationModel: ObservableObject {
         let identityToken: String
         let nonce: String
         let consentVersion: String
-        let intent: String?
+        let intent: String
     }
     private struct VerifyBody: Encodable {
         let challengeId: String
         let code: String
         let consentVersion: String
-        let intent: String?
+        let intent: String
     }
 }
 

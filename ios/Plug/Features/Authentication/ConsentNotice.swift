@@ -7,11 +7,11 @@ struct ConsentNotice: View {
 
     var body: some View {
         VStack(spacing: PlugTokens.Space.s1) {
-            Text("Private test · Review the terms before continuing.")
+            Text("Private testing. Review the notices before continuing.")
                 .plugText(.caption).foregroundStyle(PlugTokens.Color.ink600)
                 .multilineTextAlignment(.center)
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) { documentLinks }
+                HStack(spacing: PlugTokens.Space.s6) { documentLinks }
                 VStack(spacing: 0) { documentLinks }
             }
         }
@@ -21,7 +21,7 @@ struct ConsentNotice: View {
 
     private var documentLinks: some View {
         Group {
-            documentButton("Terms of Service", .terms)
+            documentButton("Terms", .terms)
             documentButton("Privacy Policy", .privacy)
             documentButton("Help", .help)
         }
@@ -29,8 +29,8 @@ struct ConsentNotice: View {
     }
 
     private func documentButton(_ title: String, _ value: LegalDocument) -> some View {
-        Button { document = value } label: { Text(title).underline(true, color: PlugTokens.Color.ink400).frame(minHeight: PlugTokens.minTouchTarget) }
-            .buttonStyle(PlugPressStyle()).plugText(.label)
+        Button { document = value } label: { Text(title).underline(true, color: PlugTokens.Color.ink400) }
+            .buttonStyle(.plain).plugText(.label)
             .foregroundStyle(PlugTokens.Color.ink900)
             .frame(minHeight: PlugTokens.minTouchTarget)
     }
