@@ -20,6 +20,7 @@ struct AskView: View {
     @State private var selectedOffer: ServiceOffer?
     @State private var toast: String?
     @State private var confirmingCancel = false
+    @State private var confirmingHomeCancellation = false
     private enum OfferOrder: String, CaseIterable { case suggested = "For you", price = "Lowest price", distance = "Closest" }
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var clearGlyph: CGFloat = PlugTokens.Layout.iconSmall
@@ -386,13 +387,13 @@ struct AskView: View {
     @ViewBuilder private var stopAction: some View {
         if let request = model.request, request.status.canCancel {
             Button {
-                if request.status == .confirmed { confirmingCancel = true }
+                if request.status == .confirmed { confirmingHomeCancellation = true }
                 else { Task { await model.cancel() } }
             } label: {
                 ActionLabel(request.status == .confirmed ? "Cancel booking" : "Stop asking", icon: "stop.circle",
                             busy: model.operation == .cancel, progress: "Canceling…")
             }
-                .confirmationDialog("Cancel this booking?", isPresented: $confirmingCancel, titleVisibility: .visible) {
+                .confirmationDialog("Cancel this booking?", isPresented: $confirmingHomeCancellation, titleVisibility: .visible) {
                     Button("Cancel booking", role: .destructive) { Task { await model.cancel() } }
                     Button("Keep booking", role: .cancel) {}
                 }

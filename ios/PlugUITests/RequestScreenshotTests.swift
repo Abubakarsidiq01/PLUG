@@ -282,7 +282,9 @@ final class RequestScreenshotTests: XCTestCase {
             app.buttons["navigation-activity"].tap()
             XCTAssertTrue(app.descendants(matching: .any)["activity-summary"].waitForExistence(timeout: 20))
             capture("activity-\(suffix)")
-            app.buttons["Go to Ask"].tap()
+            let go = app.buttons["Go to Ask"]
+            reveal(go, in: app)
+            go.tap()
             let stop = app.buttons["ask-stop"]
             XCTAssertTrue(stop.waitForExistence(timeout: 20))
             reveal(stop, in: app)

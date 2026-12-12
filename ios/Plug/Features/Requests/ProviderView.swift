@@ -45,64 +45,76 @@ struct ProviderOnboardingView: View {
     @FocusState private var describing: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @ViewBuilder private var serviceSettings: some View {
+        DisclosureGroup(isExpanded: $showingBusiness) {
+            businessStep.padding(.top, PlugTokens.Space.s4)
+        } label: {
+            HStack(spacing: PlugTokens.Space.s3) {
+                BusinessPortrait(name: optional(businessName) ?? "Your business", photo: photo, size: PlugTokens.Layout.portraitMedium)
+                VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
+                    Text("Business profile").plugText(.title3)
+                        .accessibilityIdentifier("provider-business-section")
+                    Text("Photo, about and links. Optional.").plugText(.caption).foregroundStyle(PlugTokens.Color.ink600)
+                }
+                .multilineTextAlignment(.leading)
+            }
+        }.marketCard()
+        radiusStep.marketCard()
+        availabilityStep.marketCard()
+        if needsLicence { licenceStep }
+        baseStep.marketCard()
+        if current != nil {
+            Toggle("Receive matching requests", isOn: $accepting)
+                .plugText(.title3).tint(PlugTokens.Color.brandGreen)
+                .frame(minHeight: PlugTokens.minTouchTarget)
+        }
+    }
+
+    @ViewBuilder private var saveControls: some View {
+        Button { Task { await save() } } label: {
+            ActionLabel(saveTitle, icon: accepting ? "checkmark" : "pause.circle",
+                        busy: operation == .save, progress: "Saving…")
+        }
+            .buttonStyle(FlowActionStyle(primary: true))
+            .disabled(isWorking || photoLoading || location.location == nil || slots.isEmpty || (needsLicence && !licenceValid))
+            .accessibilityIdentifier("provider-save")
+        if location.location == nil { caption("Set your work location to save.") }
+    }
+
+    @ViewBuilder private var serviceForm: some View {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
+            // The sheet's name is in the navigation bar, so it stays visible however far the
+            // sheet is scrolled; at the largest sizes a header title went under Cancel.
+            Text(current == nil ? "Your services" : "Edit services")
+                .plugText(.display).foregroundStyle(PlugTokens.Color.ink900)
+                .fixedSize(horizontal: false, vertical: true)
+            // Honest about what is not live yet: matching uses these settings, delivery does not exist.
+            if let inboxAvailable {
+                caption(inboxAvailable ? "Requests that match these settings arrive in your Inbox."
+                        : "Your settings are saved for matching. Inbox delivery and booking are not available yet.")
+            }
+            describeStep.marketCard()
+            if !proposed.isEmpty || !unmatched.isEmpty || !ownSkills.isEmpty { skillsStep }
+            if hasSkills {
+                serviceSettings
+            }
+            if let errorMessage {
+                PlugNotice(message: errorMessage, tone: .alert)
+            }
+            if hasSkills {
+                saveControls
+            }
+        }
+        .foregroundStyle(PlugTokens.Color.ink900)
+        .disabled(isWorking)
+        .frame(maxWidth: PlugTokens.Layout.measure, alignment: .leading).frame(maxWidth: .infinity)
+        .padding(.horizontal, PlugTokens.Space.s4).padding(.vertical, PlugTokens.Space.s6)
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
-                    // The sheet's name is in the navigation bar, so it stays visible however far the
-                    // sheet is scrolled; at the largest sizes a header title went under Cancel.
-                    Text(current == nil ? "Your services" : "Edit services")
-                        .plugText(.display).foregroundStyle(PlugTokens.Color.ink900)
-                        .fixedSize(horizontal: false, vertical: true)
-                    // Honest about what is not live yet: matching uses these settings, delivery does not exist.
-                    if let inboxAvailable {
-                        caption(inboxAvailable ? "Requests that match these settings arrive in your Inbox."
-                                : "Your settings are saved for matching. Inbox delivery and booking are not available yet.")
-                    }
-                    describeStep.marketCard()
-                    if !proposed.isEmpty || !unmatched.isEmpty || !ownSkills.isEmpty { skillsStep }
-                    if hasSkills {
-                        DisclosureGroup(isExpanded: $showingBusiness) {
-                            businessStep.padding(.top, PlugTokens.Space.s4)
-                        } label: {
-                            HStack(spacing: PlugTokens.Space.s3) {
-                                BusinessPortrait(name: optional(businessName) ?? "Your business", photo: photo, size: PlugTokens.Layout.portraitMedium)
-                                VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
-                                    Text("Business profile").plugText(.title3)
-                                        .accessibilityIdentifier("provider-business-section")
-                                    Text("Photo, about and links. Optional.").plugText(.caption).foregroundStyle(PlugTokens.Color.ink600)
-                                }
-                                .multilineTextAlignment(.leading)
-                            }
-                        }.marketCard()
-                        radiusStep.marketCard()
-                        availabilityStep.marketCard()
-                        if needsLicence { licenceStep }
-                        baseStep.marketCard()
-                        if current != nil {
-                            Toggle("Receive matching requests", isOn: $accepting)
-                                .plugText(.title3).tint(PlugTokens.Color.brandGreen)
-                                .frame(minHeight: PlugTokens.minTouchTarget)
-                        }
-                    }
-                    if let errorMessage {
-                        PlugNotice(message: errorMessage, tone: .alert)
-                    }
-                    if hasSkills {
-                        Button { Task { await save() } } label: {
-                            ActionLabel(saveTitle, icon: accepting ? "checkmark" : "pause.circle",
-                                        busy: operation == .save, progress: "Saving…")
-                        }
-                            .buttonStyle(FlowActionStyle(primary: true))
-                            .disabled(isWorking || photoLoading || location.location == nil || slots.isEmpty || (needsLicence && !licenceValid))
-                            .accessibilityIdentifier("provider-save")
-                        if location.location == nil { caption("Set your work location to save.") }
-                    }
-                }
-                .foregroundStyle(PlugTokens.Color.ink900)
-                .disabled(isWorking)
-                .frame(maxWidth: PlugTokens.Layout.measure, alignment: .leading).frame(maxWidth: .infinity)
-                .padding(.horizontal, PlugTokens.Space.s4).padding(.vertical, PlugTokens.Space.s6)
+                serviceForm
             }
             .scrollDismissesKeyboard(.interactively)
             .background(PlugTokens.Color.paper)

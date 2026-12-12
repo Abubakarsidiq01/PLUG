@@ -278,12 +278,19 @@ private struct AccountRequests<Content: View>: View {
 private struct ActivityView: View {
     @ObservedObject var model: RequestModel
     let goToAsk: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var askAction: some View {
+        Button("Go to Ask", systemImage: "arrow.right", action: goToAsk)
+            .buttonStyle(PlugButtonStyle(kind: .primary))
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     PageTitle(title: "Activity")
+                    if typeSize.isAccessibilitySize { askAction }
                     if model.hasAsk {
                         Text(model.request?.text ?? model.placeQuestion?.text ?? model.text)
                             .plugText(.title).fixedSize(horizontal: false, vertical: true)
@@ -313,8 +320,7 @@ private struct ActivityView: View {
                         Label("No current ask", systemImage: "bubble.left").plugText(.title2)
                         Text("Ask about a place or find a service nearby.").plugText(.body)
                     }
-                    Button("Go to Ask", systemImage: "arrow.right", action: goToAsk)
-                        .buttonStyle(PlugButtonStyle(kind: .primary))
+                    if !typeSize.isAccessibilitySize { askAction }
                 }
                 .foregroundStyle(PlugTokens.Color.ink900)
                 .frame(maxWidth: PlugTokens.Layout.measure, alignment: .leading).frame(maxWidth: .infinity)
