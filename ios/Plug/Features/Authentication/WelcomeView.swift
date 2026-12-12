@@ -59,8 +59,7 @@ struct WelcomeView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .id(page)
-            .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
-                                                              removal: .opacity))
+            .transition(.opacity)
         }
         .ignoresSafeArea(edges: page == .welcome ? .top : [])
         .background(PlugTokens.Color.paper.ignoresSafeArea())
@@ -72,7 +71,7 @@ struct WelcomeView: View {
         .foregroundStyle(PlugTokens.Color.ink900)
         .buttonStyle(AuthActionStyle())
         .preferredColorScheme(.light)
-        .animation(.plugSheet(reduceMotion: reduceMotion), value: page)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: page)
     }
 
     private func home() {
@@ -94,9 +93,12 @@ struct WelcomeView: View {
                 .buttonStyle(PlugPressStyle())
                 .accessibilityLabel("Back to welcome")
                 Spacer()
-                Button { home() } label: { PlugLogotype(size: PlugTokens.Layout.mark) }
-                    .buttonStyle(PlugPressStyle()).accessibilityLabel("PLUG home")
-                    .frame(minHeight: PlugTokens.minTouchTarget)
+                Button(action: home) {
+                    PlugLogotype(size: PlugTokens.Layout.mark)
+                        .frame(minWidth: 88, minHeight: PlugTokens.minTouchTarget)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PlugPressStyle()).accessibilityLabel("PLUG home")
                 Spacer()
                 Color.clear.frame(width: PlugTokens.minTouchTarget, height: PlugTokens.minTouchTarget)
                     .accessibilityHidden(true)
@@ -307,7 +309,7 @@ struct WelcomeView: View {
             }
             .lastUsed(lastMethod == "email")
             ViewThatFits(in: .horizontal) {
-                HStack(alignment: .bottom, spacing: 20) { secondaryMethods }
+                HStack(alignment: .top, spacing: 20) { secondaryMethods }
                     .fixedSize(horizontal: true, vertical: false)
                 VStack(spacing: 0) { secondaryMethods }
             }
@@ -330,11 +332,11 @@ struct WelcomeView: View {
         Button { page = .phone } label: {
             Text("Continue with phone").frame(minHeight: 44)
         }
-        .lastUsed(lastMethod == "phone")
+        .lastUsed(lastMethod == "phone", below: true)
         Button { Task { await model.continueAsGuest() } } label: {
             Text("Continue as guest").frame(minHeight: 44)
         }
-        .lastUsed(lastMethod == "guest")
+        .lastUsed(lastMethod == "guest", below: true)
     }
 
     // Reuse Google's unmodified bundled brand image; no remote image/font loading.
@@ -498,15 +500,18 @@ struct StateMessage: View {
 }
 
 private extension View {
-    func lastUsed(_ active: Bool) -> some View {
-        VStack(spacing: 3) {
-            if active {
-                Text("Last used").font(.caption.weight(.medium))
-                    .foregroundStyle(PlugTokens.Color.brandGreen)
-                    .padding(.horizontal, 9).padding(.vertical, 3)
-                    .background(PlugTokens.Color.sunk, in: Capsule())
-            }
+    func lastUsed(_ active: Bool, below: Bool = false) -> some View {
+        VStack(spacing: below ? 0 : 3) {
+            if active && !below { lastUsedBadge }
             self
+            if active && below { lastUsedBadge }
         }
+    }
+
+    private var lastUsedBadge: some View {
+        Text("Last used").font(.caption.weight(.medium))
+            .foregroundStyle(PlugTokens.Color.brandGreen)
+            .padding(.horizontal, 9).padding(.vertical, 3)
+            .background(PlugTokens.Color.sunk, in: Capsule())
     }
 }

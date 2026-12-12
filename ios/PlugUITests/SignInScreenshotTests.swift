@@ -126,6 +126,7 @@ final class SignInScreenshotTests: XCTestCase {
         let app = launch(largestText: false, phoneEnabled: false)
         XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 10))
         app.buttons["Continue with email"].tap()
+        XCTAssertTrue(app.textFields["Email address"].waitForExistence(timeout: 5))
         app.buttons["PLUG home"].tap()
         XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 5))
         XCUIDevice.shared.orientation = .landscapeLeft
