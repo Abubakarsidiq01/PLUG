@@ -134,13 +134,20 @@ struct RootView: View {
         // The system tab bar is hidden from inside each tab, where SwiftUI applies it; hidden on the
         // TabView itself it stayed in the layout and kept taking taps at the bottom of every page.
         // Each tab reserves the custom bar's height, so nothing scrolls out of reach beneath it.
-        return TabView(selection: $selectedTab) {
+        return AccountRequests(service: requests) { requestModel in
+            tabs(session, requests: requests, requestModel: requestModel)
+        }
+        .id(session.account.userId)
+    }
+
+    private func tabs(_ session: Session, requests: RequestService, requestModel: RequestModel) -> some View {
+        TabView(selection: $selectedTab) {
             Group {
                 if environment.requestsEnabled {
-                    AskView(service: requests) { provider = $0 }
+                    AskView(service: requests, model: requestModel) { provider = $0 }
                         .id(session.account.userId)
                 } else {
-                    foundationPage("Ask", detail: "Request intake is not enabled in this environment.")
+                    foundationPage("Ask", detail: "Nearby requests are unavailable in this build.")
                 }
             }
             .plugTab("Ask")
@@ -150,8 +157,10 @@ struct RootView: View {
                     .id(session.account.userId)
                     .plugTab("Inbox")
             }
-            ActivityView { select("Ask") }
-                .plugTab("Activity")
+            if environment.requestsEnabled {
+                ActivityView(model: requestModel) { select("Ask") }
+                    .plugTab("Activity")
+            }
             ProfileView(model: model, session: session, environment: environment)
                 .plugTab("Profile")
         }
@@ -175,7 +184,7 @@ struct RootView: View {
             PlugDivider()
             HStack(spacing: 0) {
                 navigationItem("Ask", symbol: "magnifyingglass")
-                navigationItem("Activity", symbol: "list.bullet")
+                if environment.requestsEnabled { navigationItem("Activity", symbol: "list.bullet") }
                 if environment.requestsEnabled, provider != nil {
                     navigationItem("Inbox", symbol: "tray")
                 }
@@ -253,41 +262,110 @@ struct PageTitle: View {
     }
 }
 
-/// Activity shows only what exists: until past asks are listed, it points to the live one.
+/// Share one in-memory snapshot across tabs. Changing accounts destroys the model.
+private struct AccountRequests<Content: View>: View {
+    @StateObject private var model: RequestModel
+    let content: (RequestModel) -> Content
+
+    init(service: RequestService, @ViewBuilder content: @escaping (RequestModel) -> Content) {
+        _model = StateObject(wrappedValue: RequestModel(service: service))
+        self.content = content
+    }
+
+    var body: some View { content(model) }
+}
+
 private struct ActivityView: View {
+    @ObservedObject var model: RequestModel
     let goToAsk: () -> Void
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
+                VStack(alignment: .leading, spacing: 20) {
                     PageTitle(title: "Activity")
-                    VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
-                        IllustrationTile(name: "IllActivity", size: 88)
-                        Text("Your asks, in one place")
-                            .plugText(.title)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text("Your active ask is on the Ask tab. Past requests aren’t shown here yet.")
-                            .plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Button("Go to Ask", action: goToAsk)
-                            .buttonStyle(FlowActionStyle(primary: true))
-                            .padding(.top, PlugTokens.Space.s2)
+                    if model.hasAsk {
+                        Text(model.request?.text ?? model.placeQuestion?.text ?? model.text)
+                            .plugText(.title).fixedSize(horizontal: false, vertical: true)
+                        if let error = model.errorMessage {
+                            PlugNotice(message: error, tone: .alert)
+                        }
+                        if let updated = model.refreshedAt {
+                            Label("Updated \(updated.formatted(date: .abbreviated, time: .shortened))",
+                                  systemImage: "clock.arrow.circlepath").plugText(.bodySmall)
+                        }
+                        if let request = model.request {
+                            summary(request)
+                        } else if let place = model.placeQuestion {
+                            switch place.status {
+                            case .asking:
+                                valueRow("People notified", String(place.progress.notified))
+                                PlugDeadlineTag(until: place.expiresAt)
+                            case .answered:
+                                Label("Answer received", systemImage: "bubble.left")
+                            case .unknown:
+                                TruthBadge(label: .unknown)
+                            }
+                        } else {
+                            Label("A detail is needed", systemImage: "questionmark.circle")
+                        }
+                    } else {
+                        Label("No current ask", systemImage: "bubble.left").plugText(.title2)
+                        Text("Ask about a place or find a service nearby.").plugText(.body)
                     }
+                    Button("Go to Ask", systemImage: "arrow.right", action: goToAsk)
+                        .buttonStyle(PlugButtonStyle(kind: .primary))
                 }
                 .foregroundStyle(PlugTokens.Color.ink900)
                 .frame(maxWidth: PlugTokens.Layout.measure, alignment: .leading).frame(maxWidth: .infinity)
-                .padding(.horizontal, PlugTokens.Space.s6).padding(.vertical, PlugTokens.Space.s4)
+                .padding(.horizontal, 24).padding(.vertical, 16)
             }
             .background(PlugTokens.Color.paper)
             .toolbar(.hidden, for: .navigationBar)
+            .task { if model.hasAsk { await model.refresh() } }
+            .refreshable { if model.hasAsk { await model.refresh() } }
         }
+    }
+
+    @ViewBuilder private func summary(_ request: ServiceRequest) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            switch request.status {
+            case .userSelected, .confirmed:
+                if let booking = request.reservation {
+                    if booking.status == .confirmed {
+                        Label("Confirmed by the provider", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(PlugTokens.Color.brandGreen)
+                        valueRow("Booking reference", booking.bookingRef)
+                    } else {
+                        Label("Waiting for confirmation", systemImage: "clock")
+                        valueRow("Confirm by", booking.confirmBy.formatted(date: .abbreviated, time: .shortened))
+                    }
+                    if let offer = model.offers.first(where: { $0.offerId == booking.offerId }) {
+                        valueRow("Price", money(offer.priceCents, offer.currency))
+                        valueRow("Starts", offer.availableAt.formatted(date: .abbreviated, time: .shortened), last: true)
+                    }
+                }
+            case .draft: Label("A detail is needed", systemImage: "questionmark.circle")
+            case .completed: Label("Completed", systemImage: "checkmark.circle")
+            case .expired: Label("Expired", systemImage: "clock")
+            case .canceled: Label("Canceled", systemImage: "xmark.circle")
+            case .blocked: Label("Request unavailable", systemImage: "exclamationmark.circle")
+            case .submitted, .routed, .awaitingResponses, .ranked:
+                valueRow("Contacted", String(request.progress.contacted))
+                valueRow("Replies", String(request.progress.replied))
+                valueRow("Offers", String(request.progress.offersReady), last: true)
+                PlugDeadlineTag(until: request.expiresAt)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("activity-summary")
     }
 }
 
 /// What the account is, and the way out of it. A guest is told plainly what a guest is and
 /// offered the upgrade, because a limit nobody can see is a limit that feels like a bug.
 struct ProfileView: View {
+    @State private var signingOut = false
     @ObservedObject var model: AuthenticationModel
     let session: Session
     let environment: AppEnvironment
@@ -297,19 +375,6 @@ struct ProfileView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
                     PageTitle(title: "Profile")
-                    HStack(alignment: .center, spacing: PlugTokens.Space.s4) {
-                        PlugMark(ink: PlugTokens.Color.paper)
-                            .padding(PlugTokens.Space.s4 + 2)
-                            .frame(width: PlugTokens.Layout.portrait, height: PlugTokens.Layout.portrait)
-                            .background(PlugTokens.Color.brandGreen, in: Circle())
-                        VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
-                            Text("Your corner of PLUG")
-                                .plugText(.title).foregroundStyle(PlugTokens.Color.ink900)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Text(session.account.isGuest ? "Exploring as a guest" : "Signed in")
-                                .plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
-                        }
-                    }
                     VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
                         Text("Account").plugText(.title2).padding(.bottom, PlugTokens.Space.s1)
                         PlugDivider()
@@ -320,32 +385,31 @@ struct ProfileView: View {
                     }
                     if session.account.isGuest {
                         VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
-                            Text("Make yourself at home")
+                            Text("Keep your guest requests")
                                 .plugText(.title)
-                            Text("Create an account to keep your guest requests. Signing in to an existing account switches "
-                                 + "accounts; guest activity is not merged into that account.")
+                            Text("A new account keeps these requests. Signing in to an existing account leaves them behind.")
                                 .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
                                 .fixedSize(horizontal: false, vertical: true)
-                            Button("Create account or sign in") { model.startOver() }
+                            Button("Create account or sign in", systemImage: "person.badge.plus") { model.startOver() }
                                 .buttonStyle(FlowActionStyle(primary: true))
                         }
                         .foregroundStyle(PlugTokens.Color.ink900)
                         .plugCard(PlugTokens.Color.sunk)
                     }
-                    #if DEBUG
-                    NavigationLink { HealthView(client: APIClient(environment: environment)) } label: {
-                        HStack {
-                            Label("Developer tools", systemImage: "wrench.and.screwdriver.fill")
-                            Spacer(minLength: PlugTokens.Space.s2)
-                            Image(systemName: "chevron.right").fontWeight(.medium)
-                        }.plugText(.body).foregroundStyle(PlugTokens.Color.ink900)
-                        .padding(.vertical, PlugTokens.Space.s3)
-                        .overlay(alignment: .bottom) { PlugDivider() }
-                    }.buttonStyle(PlugPressStyle())
-                    #endif
-                    Button("Sign out", role: .destructive) { Task { await model.signOut() } }
-                        .buttonStyle(FlowActionStyle(destructive: true))
-                        .accessibilityHint("Ends this session on PLUG's servers as well as on this device")
+                    Button(role: .destructive) {
+                        guard !signingOut else { return }
+                        signingOut = true
+                        Task {
+                            await model.signOut()
+                            signingOut = false
+                        }
+                    } label: {
+                        ActionLabel("Sign out", icon: "rectangle.portrait.and.arrow.right",
+                                    busy: signingOut, progress: "Signing out…")
+                    }
+                    .buttonStyle(PlugButtonStyle(kind: .destructive, fullWidth: false))
+                    .disabled(signingOut)
+                    .accessibilityHint("Ends this session on PLUG's servers as well as on this device")
                 }
                 .foregroundStyle(PlugTokens.Color.ink900)
                 .frame(maxWidth: PlugTokens.Layout.measure, alignment: .leading).frame(maxWidth: .infinity)

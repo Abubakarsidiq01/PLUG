@@ -1,8 +1,8 @@
 {
   "schema_version": "plug-state/1",
   "product": "PLUG",
-  "updated_at": "2026-12-12T19:13:33+00:00",
-  "updated_by": "person_one (PR #80 verification)",
+  "updated_at": "2026-12-12T21:35:28+00:00",
+  "updated_by": "person_one (sole owner, iOS first)",
   "completed_phases": [
     "P0",
     "P1",
@@ -10,7 +10,7 @@
   ],
   "current_phase": "P3",
   "current_step": "P3-connected-checkpoint",
-  "current_step_title": "Verify Phase 3 on staging with both owners and collect G3 evidence",
+  "current_step_title": "Verify iOS customer and provider flows on staging and collect G3 evidence",
   "manual_section": "27.4",
   "readme": "docs/phases/P3-ONE.md",
   "owner": "person_one",
@@ -105,7 +105,7 @@
     "POST /v1/providers/skills/propose": "frozen@0.5.0 (merged in PR #35)",
     "POST /v1/providers/skills": "frozen@0.5.0 (merged in PR #35) (amended 2026-10-02: business profile, 96 KiB body, custom_skills); 0.7.0 merged in PR #46: returned ProviderProfile gains score_breakdown and standing",
     "GET /v1/providers/me": "frozen@0.5.0 (merged in PR #35); 0.7.0 merged in PR #46: score_breakdown and standing added; 0.7.3 (branch p3.s13-one-trust-score, merged in PR #62): no schema change; v1 score rules documented, examples and fixtures corrected; 0.7.5 (P3.S8, branch p3.s8-one-rolling-security, merged in PR #69): 429 RateLimited declared",
-    "contracts/skills.yaml": "frozen@0.5.0 (merged in PR #35) (owned by person_two; 115 tags, amended 2026-10-02, ADR-011)",
+    "contracts/skills.yaml": "frozen@0.5.0 (merged in PR #35) (owned by person_one; 115 tags, amended 2026-10-02, ADR-011)",
     "GET /v1/admin/skills": "frozen@0.5.0 (merged in PR #35)",
     "GET /v1/admin/skills/gaps": "frozen@0.5.0 (merged in PR #35)",
     "GET /v1/admin/classifications": "frozen@0.5.0 (merged in PR #35)",
@@ -136,7 +136,7 @@
     "GET /v1/admin/providers": "frozen@0.7.0 (merged in PR #46); 0.7.3 (branch p3.s13-one-trust-score, merged in PR #62): no schema change; v1 score rules documented, examples and fixtures corrected; implemented in P3.S13/P3.S14; 0.7.5 (P3.S8, branch p3.s8-one-rolling-security, merged in PR #69): 429 RateLimited declared",
     "POST /v1/admin/providers/{user_id}/standing": "frozen@0.7.0 (merged in PR #46); 0.7.3 (branch p3.s13-one-trust-score, merged in PR #62): no schema change; v1 score rules documented, examples and fixtures corrected; implemented in P3.S13/P3.S14; 0.7.5 (P3.S8, branch p3.s8-one-rolling-security, merged in PR #69): 429 RateLimited declared",
     "contracts/openapi.yaml": "0.7.8 (owner decision 2026-11-30, approved 2026-12-10, PR #77): no new route, field, enum value or error code; listMessages 404 and 429 declared, the stop_confirm/pause_confirm/help send-time exemption (once per template per number per 24 h), status 204 wording, the webhook base URL and carrier-code revocation from any state; previous 0.7.7 (owner decision 2026-11-24, P3.S2, PR #73): no new route, field, enum value or error code; 404 (supplier_messaging off) on the opt-in, supplier list, supplier create and opt-out routes, 429 RateLimited on the six admin supplier and opt-out routes, licence_required named on SupplierProfile.skill_tags; previous 0.7.6 (PR #71): wording only, selectOffer replay rule and the return-to-ranked expiry rule; previous 0.7.5 (P3.S8, PR #69): 429 RateLimited on GET /v1/providers/me, GET /v1/admin/providers, POST /v1/admin/providers/{user_id}/standing, GET /v1/admin/requests/{request_id}/matches",
-    "contracts/messages": "frozen@0.7.0 (merged in PR #46; templates.v1, grammar.v1, cases.v1). Wording is still Person One's draft: Person Two's rewrite (P3-TWO.S1) is a contract pull request with both approvals, needed before any SMS step. 0.7.8 (P3.S9, PR #77): grammar.md states the send-time exemption for stop_confirm, pause_confirm and help"
+    "contracts/messages": "frozen@0.7.0 (merged in PR #46; templates.v1, grammar.v1, cases.v1). Wording is still Person One's draft: Person One reviews the wording and regression fixtures before live delivery. 0.7.8 (P3.S9, PR #77): grammar.md states the send-time exemption for stop_confirm, pause_confirm and help"
   },
   "feature_flags": {
     "identity": "staging_only",
@@ -154,8 +154,8 @@
       "id": "P3-connected-checkpoint",
       "owner": "person_one",
       "manual_section": "27.4",
-      "task": "Run the connected checkpoint with Person Two. Collect device, VoiceOver, recovery and correlated log evidence under evidence/P3. Keep live SMS off while unfunded.",
-      "acceptance": "Both owners review the evidence and sign G3 after the checks in docs/phases/P3-ONE.md sections 5–8 pass or exceptions are documented and accepted."
+      "task": "Person One runs separate asker and provider sessions on staging. Capture iOS device, VoiceOver, recovery and correlated log evidence under evidence/P3. Keep live SMS off while unfunded.",
+      "acceptance": "Person One reviews the P3 evidence and records the G3 decision under docs/OWNERSHIP.md. Document exceptions and retain every technical check."
     },
     {
       "id": "P3.S4-sms",
@@ -222,14 +222,14 @@
     },
     {
       "id": "P3-contract-0.7.1",
-      "owner": "both",
+      "owner": "person_one",
       "manual_section": "27.4 / 7",
       "task": "Follow-up contract pull request from the 2026-11-14 contract-guard review of 0.7.0. (1) AdminMatchHistory.cap is const 16 but AdminMatch.wave allows 3 waves of 6+4+4 = 14, so 16 is unreachable; the manual has ABSOLUTE_CAP 14 (SupplierMatcher) and 16 (MatchService). (2) The 5-minute outreach reply window lets a wave-3 contact at t+180s run to t+480s, past the manual's t+300s stop. (3) No lifetime is stated for sms and portal Offer.expires_at or for InboxItem.respond_by. (4) The 409 supplier_exists response reuses Conflict text about identity. (5) Webhook 403, 413 and 500 have no body, which contradicts the Error schema's 'every non-2xx' rule. (6) '24h' is typed into templates.v1.json copy instead of a placeholder. (7) The terms_url and support examples (plug.app/sms, support@plug.app) are not confirmed product facts. (8) 0.7.0 is still labelled proposed in openapi.yaml, contracts/messages status fields and the ContractTest and FixtureContractTest comments. (9) The changelog migration note says V10 starts with P3.S2; it now starts with P3.S6, and whether V10 creates the supplier, SMS and suppression tables early or is split is undecided. (10) The contract does not say which flag gates POST /v1/requests/{request_id}/select, which also serves seed and sms offers. Person Two's SMS wording rewrite (P3-TWO.S1) can ride in the same pull request. Items 3 and 1 block P3.S11 and P3.S15. 2026-11-17: draft on branch p3.s6-both-contract-0.7.1 (not pushed). Owner decided respond_by = notified_at + 5 minutes and select behind provider_inbox. Add from the P3.S6 reviews: (11) select replay rule conflict: l.1088 says any other attempt is already_selected, the Idempotency-Key parameter says same key with another body is idempotency_key_reused; the code sends idempotency_key_reused. (12) a request whose own expires_at passed when a release or timeout returns it to ranked expires as no_offers, not not_confirmed. (13) select can return 403 consent_required and 415, neither listed. (14) Reservation.offer_id is required but the column is nullable (ON DELETE SET NULL). Person Two before merge: tests/contracts/fixture-manifest.json to 0.7.1 (patch prepared), two validate.mjs rules, web generate:api, and the {pause} placeholder length. (15) From the P3.S6 code review: confirm_by = min(selection + 10 minutes, available_at) puts confirm_by in the past for an offer that is already available (seed offers are live from available_at to expires_at), so such an offer times out at once and can never be booked; both people must choose a rule (for example a floor after selection). Resolved by owner decision 2026-11-17 (contract 0.7.1, PR #54): confirm_by = min(selected_at + 20 minutes, max(offer.available_at, selected_at + 10 minutes)); implemented and tested in P3.S6 part 1 (PR #53). (16) A decision on a canceled or timed-out reservation: the contract text says a match with no pending reservation is no_reservation, the 0.7.1 draft proposes reservation_closed; the code sends reservation_closed. 2026-11-17: merged as PR #54 (0.7.1); open questions 1-4 and 11-14, 16 still await the owner. Added 2026-11-17 from the P3.S10 reviews (PR #58): registerDevice lists no 403, no 404 (provider_inbox off) and no 413; the 0.7.1 rollback line does not name /v1/me/devices; there are no fixtures/me.devices files; InboxItem.service_name can be model-written text, so clients must treat it as untrusted (render as text, never markup). 2026-11-17 contract 0.7.2 (merged in PR #59): owner decision that a portal offer's Offer.expires_at = available_at + 15 minutes, so question 3 is resolved for portal offers and P3.S11 is unblocked; the same rule applies to sms offers unless changed before P3.S5. Item 13 is done (select states 403 consent_required and lists 415). The P3.S10 review items are done: registerDevice lists 403, 404 and 413, the rollback line names /v1/me/devices, fixtures/me.devices has validation-error, auth-error and unavailable (503), and InboxItem.service_name is described as untrusted display text. Still awaiting the owner: 1 (fan-out cap), 2 (reply window against the t+300s stop), 3 for sms offers only (confirm before P3.S5), 4 (SMS terms page and support contact), 11, 12, 14 and 16. 2026-11-23 contract 0.7.4 (merged in PR #65): owner decided 1 (cap 14, in-app and SMS combined, waves 6 at t0, 4 at t+120s, 4 at t+240s, AdminMatchHistory.cap const 14) and 2 (every contact keeps the full 5-minute window from its notified_at; t+300s stops new waves only), both closed. Still awaiting the owner: 3 for sms offers only (confirm before P3.S5), 4, 11, 12, 14 and 16. 2026-11-24 contract 0.7.6 (branch p3.s6-one-contract-0.7.6, not merged): owner decided 11 (select replay text matches the code: same key and another offer is idempotency_key_reused, a new key is already_selected) and 12 (a request returned to ranked after its own expiry expires as no_offers; new ReservationTest case); 14 and 16 closed unchanged. Still open, waiting for SMS funding: 3 for sms offers and 4.",
       "acceptance": "One merged pull request in /contracts (PR #54) approved by the owner, who is the sole decision-maker from 2026-11-17 while Person Two is not joining; pnpm test:contracts and the Java contract tests green."
     },
     {
       "id": "P3-order-and-sms-deferral",
-      "owner": "both",
+      "owner": "person_one",
       "manual_section": "27.4",
       "task": "Owner decision 2026-11-14: no money for Twilio SMS now. Order for Phase 3: P3.S6, P3.S10, P3.S11, P3.S12, P3.S13, P3.S14, P3.S15, P3.S16, P3.S7. P3.S15 carries the in-app part of P3.S4 (best six first, expansion only by policy) and the fan-out cap test, items 1 and 2 decided 2026-11-23 (contract 0.7.4). P3.S8 runs alongside each step (P3.S8-rolling). P3.S10 acceptance must include: a refused or restricted ask creates no request_matches row and no inbox item. Waiting for funding, with supplier_messaging and phone_code_delivery off: P3.S2, P3.S3, the SMS fan-out of P3.S4, P3.S5, P3.S9 and Twilio phone code delivery (ADR-007). G3's SMS checks (real opted-in phone, STOP, supplier event over SMS) cannot be met until then. Owner note 2026-11-17: Person Two is not joining for now. Until that changes, the owner decides contract items alone, and web work is paused; focus is iOS. Owner decisions 2026-11-24 (sole decision-maker; Person Two not joining): (A) web and Person Two's lane are skipped for now; work is backend and iOS only. (B) No money for Twilio: the SMS steps are built against a local Twilio-compatible simulator (no account, no spend); the switch to real Twilio later is configuration only; the real opted-in phone checks of G3 and the exit criteria are deferred as a G3 exception for the SMS channel; supplier_messaging stays off outside local and tests. (C) No money for the Apple Developer Program: provider alerts use iOS background app refresh plus a local notification with PLUG's provider_match sound instead of APNs (P3-local-alerts); delivery timing is decided by iOS; APNs later.",
       "acceptance": "The SMS steps pass their tests against the local simulator; the real-phone SMS checks are recorded as a G3 exception for the SMS channel; Twilio is enabled later by configuration only."
@@ -250,14 +250,14 @@
     },
     {
       "id": "P3.S1-contract",
-      "owner": "both",
+      "owner": "person_one",
       "manual_section": "27.4",
       "task": "Done: contract 0.7.0 merged with both approvals (PR #46, 2026-10-10); both people agreed the proposed defaults in the changelog. Verified on main 8631357 on 2026-11-14: pnpm test:contracts 566/566, ./dev check contractTest with contractTest 10/10 and unit tests 75/75.",
       "acceptance": "Merged."
     },
     {
       "id": "P2-contract-0.6.1",
-      "owner": "both",
+      "owner": "person_one",
       "manual_section": "27.3",
       "task": "Done: contract 0.6.1 merged with both approvals (PR #40, 2026-10-07).",
       "acceptance": "Merged."
@@ -267,25 +267,25 @@
       "owner": "person_one",
       "manual_section": "27.3",
       "task": "Device captures: rerun on the iPhone with Do Not Disturb on, with the PLUG logotype (2026-10-08). VoiceOver walkthrough: formally excepted for Phase 2 by the owner on 2026-10-08, mitigated by the automated accessibility audit, due before any public release (docs/testing/phase2-g2-exceptions.md). Design: Person Two reviewed from screenshots; her findings are fixed (docs/testing/phase2-person-one-fixes-2026-10-07.md); her sign-off remains.",
-      "acceptance": "Device captures committed; Person Two signs off the design; exceptions accepted by both at G2."
+      "acceptance": "Commit device captures and record the design review and any exceptions."
     },
     {
       "id": "P2-admin-vocabulary-classifier",
-      "owner": "both",
+      "owner": "person_one",
       "manual_section": "27.3 / P2-TWO.S12",
       "task": "Done in code: inspection API, staff accounts (ADR-013), Person Two's console (/admin/login, /staff/accept, /admin) and /admin/staff for owners. Remaining: switch the console on in an environment (PLUG_API_URL, Resend, the first owner, PLUG_STAFF_CONSOLE_URL, PLUG_TRUSTED_PROXIES) and record a real staff session there.",
       "acceptance": "A real staff session reads the vocabulary and recent decisions in the web inspector; denied-role, paging, redaction, loading, error and empty states evidenced."
     },
     {
       "id": "P2-web-v4",
-      "owner": "person_two",
+      "owner": "person_one",
       "manual_section": "15",
       "task": "Review the owner-authorized v4 web implementation: local Public Sans, ink-on-paper palette, sentence-case labels, dashed Not verified and accurate two-ask/provider copy. 81 browser tests passed; production screenshots are in evidence/P2/web/2026-10-02/ui-experiment. The older draft patch is historical and must not be applied over this work. 2026-10-05: Person Two reviewed and keeps the v4 site. Lighthouse mobile on the production build: accessibility, best practices and SEO 100 on all four public pages, performance 85 to 87 (evidence/P2/windows/2026-10-05/lighthouse-summary.json). Still open: owner review and a performance rerun on a quiet machine.",
-      "acceptance": "Owner and Person Two review the temporary design; complete independent design-gate and Lighthouse evidence."
+      "acceptance": "Deferred until after iOS. Person One reviews design and Lighthouse results."
     },
     {
       "id": "P2-windows-and-checkpoint",
-      "owner": "both",
+      "owner": "person_one",
       "manual_section": "27.3",
       "task": "Kit ready and rehearsed (docs/runbooks/phase2-connected-checkpoint.md): Person One runs sh tools/run-phase2-checkpoint.sh --phone; Person Two runs node tools/checkpoint-partner.mjs <API>; staff console signed in with real accounts; tools/checkpoint-record.py writes the evidence; tools/sign-g2.py records G2 once both sign. Person Two also reruns contracts, Bruno and Playwright on Windows on main.",
       "acceptance": "Correlation ID from the connected checkpoint present in both logs; G2 entry signed by both."
@@ -305,10 +305,10 @@
     },
     {
       "id": "P3-redesign-review",
-      "owner": "both",
+      "owner": "person_one",
       "manual_section": "16.8",
-      "task": "Person Two reviews the redesign PR (brand, tokens, web, tests) and runs the §16.8 gate from the screenshots in evidence/redesign/2026-11-15; Person One merges the iOS branch after that PR.",
-      "acceptance": "Brand/web PR approved by Person Two; iOS branch rebased on it; CI green."
+      "task": "Review the iOS screens against manual section 16.8. Defer the web review until after the app.",
+      "acceptance": "Person One verifies screenshots, accessibility and CI results."
     }
   ],
   "do_not_touch": [],
@@ -902,5 +902,11 @@
       "code": "backend/src/main/java/app/plug/request/TrustScore.java",
       "amended": "2026-11-23: a confirmed booking counts in the completion denominator only once its outcome is known (completed); one still in progress does not. Suspending also sets accepting false and reinstating leaves it false (fixture admin.providers.standing/suspended.json). Asker cancellations stay out of the denominator as decided on 2026-11-17: cancel clears confirmed_at, so a confirmed-then-canceled booking cannot be told apart and no cancel actor is stored."
     }
+  },
+  "ownership": {
+    "owner": "person_one",
+    "scope": "Entire project, including all prior Person Two and shared assignments",
+    "priority": "iOS and supporting APIs first, then web and admin",
+    "policy": "docs/OWNERSHIP.md"
   }
 }
