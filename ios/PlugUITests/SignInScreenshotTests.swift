@@ -203,8 +203,13 @@ final class SignInScreenshotTests: XCTestCase {
         XCTAssertTrue(guestSection.waitForExistence(timeout: 5))
         screenshot("06-guest-profile-\(suffix)")
         let upgrade = app.buttons["Create account or sign in"]
-        for _ in 0..<5 where !upgrade.isHittable { app.swipeUp() }
-        XCTAssertTrue(upgrade.waitForExistence(timeout: 5))
+        let profile = app.buttons["navigation-profile"]
+        // At Accessibility XXXL a sliver below the tab bar can report as hittable.
+        func ready() -> Bool {
+            upgrade.exists && upgrade.isHittable && upgrade.frame.midY < profile.frame.minY
+        }
+        for _ in 0..<5 where !ready() { app.swipeUp() }
+        XCTAssertTrue(ready(), "The guest upgrade action must clear the navigation bar")
         upgrade.tap()
         XCTAssertTrue(app.buttons["I have an account"].waitForExistence(timeout: 5))
         screenshot("07-guest-upgrade-\(suffix)")
@@ -224,6 +229,9 @@ final class SignInScreenshotTests: XCTestCase {
         // what lets the same test photograph staging as easily as a local backend.
         if let api = ProcessInfo.processInfo.environment["PLUG_API_URL"], !api.isEmpty {
             app.launchEnvironment["PLUG_API_URL"] = api
+        } else if let fixture = ProcessInfo.processInfo.environment["PLUG_FIXTURE_URL"],
+                  URL(string: fixture)?.host == "127.0.0.1" {
+            app.launchEnvironment["PLUG_API_URL"] = fixture
         }
         app.launch()
         return app
