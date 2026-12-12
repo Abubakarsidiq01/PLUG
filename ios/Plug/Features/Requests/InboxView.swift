@@ -14,10 +14,14 @@ final class InboxModel: ObservableObject {
     /// Inline composer errors from the server's 400 details.
     @Published private(set) var fieldErrors: [OfferDraft.Field: String] = [:]
     private let service: RequestServing
+    private let onLoaded: (@MainActor (ProviderInbox) -> Void)?
     /// One key per offer: a retry of the same offer after a lost response replays it.
     private var offerAttempt: (matchId: String, body: ProviderOfferCreate, key: String)?
 
-    init(service: RequestServing) { self.service = service }
+    init(service: RequestServing, onLoaded: (@MainActor (ProviderInbox) -> Void)? = nil) {
+        self.service = service
+        self.onLoaded = onLoaded
+    }
 
     func item(_ matchId: String) -> InboxItem? { items.first { $0.matchId == matchId } }
 
@@ -34,6 +38,7 @@ final class InboxModel: ObservableObject {
                 items = inbox.items
                 notificationsPerHour = inbox.notificationsPerHour
                 availability = .available
+                onLoaded?(inbox)
             } else {
                 items = []
                 notificationsPerHour = nil
@@ -151,11 +156,12 @@ struct InboxView: View {
     @State private var editing = false
     @Environment(\.scenePhase) private var scenePhase
 
-    init(service: RequestServing, profile: ProviderProfile, onChange: @escaping (ProviderProfile) -> Void) {
+    init(service: RequestServing, profile: ProviderProfile, onChange: @escaping (ProviderProfile) -> Void,
+         onLoaded: (@MainActor (ProviderInbox) -> Void)? = nil) {
         self.service = service
         self.profile = profile
         self.onChange = onChange
-        _inbox = StateObject(wrappedValue: InboxModel(service: service))
+        _inbox = StateObject(wrappedValue: InboxModel(service: service, onLoaded: onLoaded))
     }
 
     var body: some View {

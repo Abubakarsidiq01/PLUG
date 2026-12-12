@@ -183,10 +183,14 @@ public class RequestService {
             }
             transition(id, "canceled", null);
             // Contract Reservation: confirmed_at only while confirmed, ended_at once ended.
-            for (String provider : jdbc.queryForList("UPDATE request_reservations SET status='canceled',confirmed_at=NULL,ended_at=?"
-                    + " WHERE request_id=? AND status IN ('pending','confirmed') RETURNING provider_id", String.class,
+            for (var canceled : jdbc.queryForList("UPDATE request_reservations SET status='canceled',confirmed_at=NULL,ended_at=?"
+                    + " WHERE request_id=? AND status IN ('pending','confirmed') RETURNING provider_id,booking_ref",
                     time(clock.instant()), id)) {
-                scores.recompute(provider, "reservation_canceled");
+                String actor = (String) canceled.get("provider_id");
+                scores.recompute(actor, "reservation_canceled");
+                if (actor != null && actor.startsWith("sup_")) {
+                    queueSupplierSms(actor, "reservation_canceled", id, java.util.Map.of("ref", (String) canceled.get("booking_ref")));
+                }
             }
             return read(id);
         });
@@ -212,12 +216,15 @@ public class RequestService {
             }
             if (!state.equals("ranked")) throw stateConflict("request_id", "not_selectable", "This request is not ready for a choice.");
             Instant now = clock.instant();
-            var offers = jdbc.queryForList("SELECT available_at,provider_id FROM request_offers"
+            var offers = jdbc.queryForList("SELECT available_at,price_cents,provider_id,supplier_id FROM request_offers"
                     + " WHERE id=? AND request_id=? AND expires_at>? AND withdrawn_at IS NULL", selection.offerId(), id, time(now));
             if (offers.isEmpty()) {
                 throw stateConflict("offer_id", "offer_unavailable", "That offer is no longer available. Choose another.");
             }
-            Instant available = ((Timestamp) offers.getFirst().get("available_at")).toInstant();
+            var chosenOffer = offers.getFirst();
+            String offerSupplier = (String) chosenOffer.get("supplier_id");
+            String reservationActor = chosenOffer.get("provider_id") != null ? (String) chosenOffer.get("provider_id") : offerSupplier;
+            Instant available = ((Timestamp) chosenOffer.get("available_at")).toInstant();
             // Owner rule (contract 0.7.1): min(now + 20 min, max(available_at, now + 10 min)).
             Instant floor = now.plus(Duration.ofMinutes(10));
             Instant cap = now.plus(Duration.ofMinutes(20));
@@ -226,8 +233,17 @@ public class RequestService {
             for (int n = 0; n < 4; n++) ref.append(BOOKING_ALPHABET.charAt(random.nextInt(BOOKING_ALPHABET.length())));
             jdbc.update("INSERT INTO request_reservations(id,request_id,offer_id,provider_id,status,booking_ref,confirm_by,created_at)"
                     + " VALUES(?,?,?,?,'pending',?,?,?)", "rsv_" + UUID.randomUUID(), id, selection.offerId(),
-                    offers.getFirst().get("provider_id"), ref.toString(),
+                    reservationActor, ref.toString(),
                     time(confirmBy), time(now));
+            if (offerSupplier != null) {
+                String zone = jdbc.queryForObject("SELECT time_zone FROM suppliers WHERE id=?", String.class, offerSupplier);
+                int minutes = (int) Math.max(1, Math.min(99, Duration.between(now, confirmBy).toMinutes()));
+                queueSupplierSms(offerSupplier, "reservation_request", id, java.util.Map.of(
+                        "price", SmsWebhookService.priceText(((Number) chosenOffer.get("price_cents")).intValue()),
+                        "time", SmsWebhookService.slotTimeText(available, now, zone),
+                        "ref", ref.toString(),
+                        "minutes", String.valueOf(minutes)));
+            }
             transition(id, "user_selected", null);
             Resource result = read(id);
             remember(caller, "select:" + id, key, selection, result);
@@ -517,13 +533,17 @@ public class RequestService {
         Instant now = clock.instant();
         String state = status(id);
         if (state.equals("user_selected")) {
-            var due = jdbc.queryForList("SELECT id,offer_id,confirm_by,provider_id FROM request_reservations"
+            var due = jdbc.queryForList("SELECT id,offer_id,confirm_by,provider_id,booking_ref FROM request_reservations"
                     + " WHERE request_id=? AND status='pending' AND confirm_by<=?", id, time(now));
             if (!due.isEmpty()) {
                 var row = due.getFirst();
+                String actor = (String) row.get("provider_id");
                 endReservation(id, (String) row.get("id"), (String) row.get("offer_id"), "timed_out",
                         ((Timestamp) row.get("confirm_by")).toInstant());
-                scores.recompute((String) row.get("provider_id"), "reservation_timed_out");
+                scores.recompute(actor, "reservation_timed_out");
+                if (actor != null && actor.startsWith("sup_")) {
+                    queueSupplierSms(actor, "reservation_timed_out", id, java.util.Map.of("ref", (String) row.get("booking_ref")));
+                }
             }
         } else if (state.equals("confirmed")) {
             var done = jdbc.queryForList("SELECT v.provider_id FROM request_reservations v"
@@ -582,6 +602,12 @@ public class RequestService {
     void remember(PlugPrincipal caller, String operation, String key, Object input, Object response) {
         if (key != null) jdbc.update("INSERT INTO request_idempotency VALUES(?,?,?,?,?::jsonb,?)", caller.userId(),
                 operation, digest(key), digest(encode(input)), encode(response), time(clock.instant()));
+    }
+    private void queueSupplierSms(String supplierId, String template, String requestId, java.util.Map<String, String> params) {
+        Timestamp now = time(clock.instant());
+        jdbc.update("INSERT INTO sms_outbox(id,supplier_id,template,status,created_at,request_id,params,next_attempt_at)"
+                + " VALUES(?,?,?,'queued',?,?,?::jsonb,?)",
+                "msg_" + UUID.randomUUID(), supplierId, template, now, requestId, encode(params), now);
     }
     private String encode(Object value) {
         try { return mapper.writeValueAsString(value); }
@@ -659,7 +685,9 @@ public class RequestService {
     /// Seed offers take their place and distance from the seed work; portal offers have neither and
     /// carry their own rounded distance.
     private static final String OFFER_SELECT = "SELECT o.*,p.name,p.address,COALESCE(w.distance_m,o.distance_m) AS offer_distance_m,"
-            + "b.business,ps.completed_jobs,ps.trust_score FROM request_offers o LEFT JOIN places p ON p.id=o.place_id"
+            + "b.business,COALESCE(ps.completed_jobs, (SELECT count(*) FROM request_reservations v JOIN requests r ON r.id=v.request_id"
+            + " WHERE v.provider_id=o.supplier_id AND v.status='confirmed' AND r.status='completed')) AS completed_jobs,ps.trust_score"
+            + " FROM request_offers o LEFT JOIN places p ON p.id=o.place_id"
             + " LEFT JOIN request_seed_work w ON w.request_id=o.request_id AND w.place_id=o.place_id"
             + " LEFT JOIN provider_profiles b ON b.user_id=o.provider_id LEFT JOIN provider_scores ps ON ps.user_id=o.provider_id";
     private static final org.springframework.jdbc.core.RowMapper<Offer> OFFER_ROW = (rs, row) -> new Offer(rs.getString("id"),
@@ -732,7 +760,8 @@ public class RequestService {
             Instant now = clock.instant();
             List<String> providers = jdbc.queryForList("UPDATE request_matches SET silence_checked_at=? WHERE match_id IN"
                     + " (SELECT match_id FROM request_matches WHERE replied_at IS NULL AND silence_checked_at IS NULL"
-                    + " AND notified_at<=? ORDER BY notified_at LIMIT 50 FOR UPDATE SKIP LOCKED) RETURNING provider_id",
+                    + " AND provider_id IS NOT NULL AND notified_at<=? ORDER BY notified_at LIMIT 50 FOR UPDATE SKIP LOCKED)"
+                    + " RETURNING provider_id",
                     String.class, time(now), time(now.minus(REPLY_WINDOW)));
             providers.stream().distinct().sorted().forEach(provider -> scores.recompute(provider, "silence_detected"));
         });

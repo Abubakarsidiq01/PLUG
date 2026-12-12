@@ -45,10 +45,11 @@ public class SupplierConfiguration {
         }
     }
 
-    /// P3.S3: what a signed Twilio webhook does. The controller is always mounted; without this bean
-    /// a signed request is answered and changes nothing.
-    @Bean SmsWebhookService smsWebhookService(JdbcTemplate jdbc, PlatformTransactionManager manager, Clock clock, SupplierPhones phones) {
-        return new SmsWebhookService(jdbc, manager, clock, phones, SmsKeywords.load());
+    /// P3.S3 + P3.S5: what a signed Twilio webhook does. The controller is always mounted; without
+    /// this bean a signed request is answered and changes nothing.
+    @Bean SmsWebhookService smsWebhookService(JdbcTemplate jdbc, PlatformTransactionManager manager, Clock clock,
+            SupplierPhones phones, ObjectMapper mapper) {
+        return new SmsWebhookService(jdbc, manager, clock, phones, SmsReplyParser.load(), mapper);
     }
 
     @Bean
