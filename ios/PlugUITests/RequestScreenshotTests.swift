@@ -277,14 +277,12 @@ final class RequestScreenshotTests: XCTestCase {
             closeOffer(app)
             swipeBack(app)
             app.buttons["navigation-profile"].tap()
-            XCTAssertTrue(app.staticTexts["Account"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.staticTexts["Your corner of PLUG"].waitForExistence(timeout: 20))
             capture("marketplace-profile-\(suffix)")
             app.buttons["navigation-activity"].tap()
-            XCTAssertTrue(app.descendants(matching: .any)["activity-summary"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.staticTexts["Your asks, in one place"].waitForExistence(timeout: 20))
             capture("activity-\(suffix)")
-            let go = app.buttons["Go to Ask"]
-            reveal(go, in: app)
-            go.tap()
+            app.buttons["Go to Ask"].tap()
             let stop = app.buttons["ask-stop"]
             XCTAssertTrue(stop.waitForExistence(timeout: 20))
             reveal(stop, in: app)
@@ -297,16 +295,16 @@ final class RequestScreenshotTests: XCTestCase {
             let upgrade = app.buttons["Create account or sign in"]
             reveal(upgrade, in: app)
             upgrade.tap()
-            XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.buttons["I have an account"].waitForExistence(timeout: 20))
             enterGuest(app)
             // Signing in resets the app to Ask once the session loads; open Profile after that.
-            let profileTitle = app.staticTexts["Account"]
+            let profileTitle = app.staticTexts["Your corner of PLUG"]
             for _ in 0..<3 where !profileTitle.waitForExistence(timeout: 3) { app.buttons["navigation-profile"].tap() }
             XCTAssertTrue(profileTitle.exists)
             let signOut = app.buttons["Sign out"]
             reveal(signOut, in: app)
             signOut.tap()
-            XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.buttons["Get started"].waitForExistence(timeout: 20))
         }
     }
 
@@ -738,7 +736,7 @@ final class RequestScreenshotTests: XCTestCase {
         return app
     }
     private func enterGuest(_ app: XCUIApplication) {
-        XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Get started"].waitForExistence(timeout: 20))
         let guest = app.buttons["Continue as guest"]
         reveal(guest, in: app)
         guest.tap()

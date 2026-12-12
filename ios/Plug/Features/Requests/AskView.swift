@@ -7,7 +7,7 @@ import SwiftUI
 /// service catalogue, and the answer states (working, offers, nobody answered, and the web answer).
 /// The server decides the ask type, the counts, the labels and every value; this view renders.
 struct AskView: View {
-    @ObservedObject private var model: RequestModel
+    @StateObject private var model: RequestModel
     @StateObject private var location = RequestLocationModel()
     @StateObject private var voice = VoiceDictation()
     @Environment(\.scenePhase) private var scenePhase
@@ -20,7 +20,6 @@ struct AskView: View {
     @State private var selectedOffer: ServiceOffer?
     @State private var toast: String?
     @State private var confirmingCancel = false
-    @State private var confirmingHomeCancellation = false
     private enum OfferOrder: String, CaseIterable { case suggested = "For you", price = "Lowest price", distance = "Closest" }
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var clearGlyph: CGFloat = PlugTokens.Layout.iconSmall
@@ -35,6 +34,7 @@ struct AskView: View {
     private let onProviderChange: (ProviderProfile) -> Void
     /// The one disclosure left from the preview: shown only where example (seed) offers appear.
     static let exampleNote = "Example offers can't be booked."
+    @State private var tileTaps = 0
     /// Know before you go, or one category's example asks. A sheet sends its ask itself; nothing
     /// is put in the home field for the person to notice.
     @State private var sheet: AskSheet?
@@ -44,10 +44,10 @@ struct AskView: View {
         var id: String { if case .examples(let title, _) = self { return title }; return "know-before" }
     }
 
-    init(service: RequestServing, model: RequestModel, onProviderChange: @escaping (ProviderProfile) -> Void = { _ in }) {
+    init(service: RequestServing, onProviderChange: @escaping (ProviderProfile) -> Void = { _ in }) {
         self.service = service
         self.onProviderChange = onProviderChange
-        self.model = model
+        _model = StateObject(wrappedValue: RequestModel(service: service))
     }
 
     var body: some View {
@@ -117,6 +117,11 @@ struct AskView: View {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
                     masthead
                     homeTitle
+                    // The street sits between the question and the ask box, road edge down.
+                    StreetHero(asking: stillAsking)
+                        .padding(.top, PlugTokens.Space.s4)
+                        .background(PlugTokens.Color.sunk, in: RoundedRectangle(cornerRadius: PlugShape.illustration, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: PlugShape.illustration, style: .continuous))
                     if !stillAsking { composer }
                     failure
                 }
@@ -151,7 +156,7 @@ struct AskView: View {
     }
 
     private var homeTitle: some View {
-        Text(stillAsking ? "Your current ask" : "What do you need nearby?")
+        Text(stillAsking ? "Your ask is still open." : "What do you need nearby?")
             .plugText(.hero)
             .foregroundStyle(PlugTokens.Color.ink900)
             .fixedSize(horizontal: false, vertical: true)
@@ -192,7 +197,7 @@ struct AskView: View {
                             .frame(minWidth: PlugTokens.minTouchTarget, minHeight: PlugTokens.minTouchTarget)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(PlugPressStyle()).accessibilityLabel("Clear")
+                    .buttonStyle(.plain).accessibilityLabel("Clear")
                     .accessibilityIdentifier("request-clear")
                 }
                 voiceButton
@@ -208,11 +213,11 @@ struct AskView: View {
             Button { ask() } label: {
                 // The words give way to a small progress while the ask goes out.
                 ZStack {
-                    Label("Ask people nearby", systemImage: "paperplane.fill").opacity(sending ? 0 : 1)
+                    Text("Ask people nearby").opacity(sending ? 0 : 1)
                     if sending {
                         HStack(spacing: PlugTokens.Space.s2) {
                             ProgressView().tint(PlugTokens.Color.paper).controlSize(.small)
-                            Text(askWhenLocated ? "Finding your location…" : "Sending…")
+                            Text("Sending")
                         }
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 6)))
                     }
@@ -224,6 +229,7 @@ struct AskView: View {
                 .accessibilityLabel(sending ? "Sending" : "Ask people nearby")
                 .disabled((model.isWorking || location.isWorking) && !sending)
                 .allowsHitTesting(!sending)
+                .sensoryFeedback(.impact(weight: .medium), trigger: sending) { _, now in now }
             if let note = voice.message { caption(note) }
             if showValidation, let error = model.textError { fieldError(error) }
             locationNote
@@ -235,12 +241,17 @@ struct AskView: View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s8) {
             if !stillAsking {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
-                    let categories = [("Hair & beauty", "scissors", Example.hairBeauty, "ask-example-barber"),
-                                      ("Home help", "house", Example.homeHelp, "ask-example-home"),
-                                      ("Tech", "laptopcomputer", Example.tech, "ask-example-tech")]
-                    Text("Service examples").plugText(.title2).foregroundStyle(PlugTokens.Color.ink900)
+                    // (title, illustration, its example asks, test identifier). No asks: Know before you go.
+                    let categories = [("Hair & beauty", "IllHairBeauty", Example.hairBeauty, "ask-example-barber"),
+                                      ("Home help", "IllHomeHelp", Example.homeHelp, "ask-example-home"),
+                                      ("Tech", "IllTech", Example.tech, "ask-example-tech"),
+                                      ("Places", "IllPlaces", [], "ask-example-places")]
+                    // The frame hugs the serif's cap height; the audit sampled clipped descenders as low contrast.
+                    Text("Start with an example").plugText(.title2).foregroundStyle(PlugTokens.Color.ink900)
                         .padding(.vertical, 3).accessibilityAddTraits(.isHeader)
-                    let columns = typeSize.isAccessibilitySize ? 1 : 3
+                    // Four across, two at accessibility sizes. Not a lazy grid: a lazy one drops tiles
+                    // out of view, and the tests find them by id.
+                    let columns = typeSize.isAccessibilitySize ? 2 : 4
                     Grid(alignment: .topLeading, horizontalSpacing: PlugTokens.Space.s3, verticalSpacing: PlugTokens.Space.s4) {
                         ForEach(0..<(categories.count / columns), id: \.self) { row in
                             GridRow {
@@ -253,14 +264,14 @@ struct AskView: View {
             VStack(spacing: 0) {
                 PlugDivider()
                 if !stillAsking {
-                    featureRow(art: "IllKnowBefore", title: "Check a place",
-                               line: "Ask about lines, parking or opening hours.", id: "ask-example-place",
+                    featureRow(art: "IllKnowBefore", title: "Know before you go",
+                               line: "Pick a place, choose what to check, and ask people there.", id: "ask-example-place",
                                hint: "Opens a place search. Nothing is sent until you ask.") {
                         sheet = .knowBefore
                     }
                     PlugDivider()
                 }
-                featureRow(art: "IllOfferService", title: "Offer a service",
+                featureRow(art: "IllOfferService", title: "Do you offer a service?",
                            line: "Add your skills, hours and how far you travel.", id: "offer-service",
                            label: "Offer a service") {
                     offeringService = true
@@ -271,59 +282,72 @@ struct AskView: View {
         .foregroundStyle(PlugTokens.Color.ink900)
     }
 
+    /// (title, illustration, example asks, identifier): an illustration on a sand tile with its
+    /// label below, like a service catalogue. A tap opens that category's asks in a sheet; a press
+    /// settles to 0.97 with a light tap.
     private func categoryTile(_ category: (String, String, [String], String)) -> some View {
-        Button {
+        let open = {
+            guard !model.isWorking else { return }
+            tileTaps += 1
             voice.stop()
-            sheet = .examples(title: category.0, asks: category.2)
-        } label: {
-            let layout = typeSize.isAccessibilitySize
-                ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 8))
-            layout {
-                Image(systemName: category.1).font(.title3)
-                    .foregroundStyle(PlugTokens.Color.brandGreen).accessibilityHidden(true)
-                Text(category.0).plugText(.bodySmall).fontWeight(.medium)
-                    .foregroundStyle(PlugTokens.Color.ink900)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .background(PlugTokens.Color.sunk, in: RoundedRectangle(cornerRadius: PlugShape.control))
-            .contentShape(Rectangle())
+            sheet = category.2.isEmpty ? .knowBefore : .examples(title: category.0, asks: category.2)
         }
-        .buttonStyle(PlugPressStyle(scale: 0.97))
-        .disabled(model.isWorking)
-        .accessibilityLabel(category.0)
-        .accessibilityIdentifier(category.3)
-        .accessibilityHint("Opens example asks. Nothing is sent until you ask.")
+        // The label sits outside the button and repeats its name, so the accessibility audit
+        // reads the text against the cream, not against the art above it.
+        return VStack(spacing: PlugTokens.Space.s2) {
+            Button(action: open) {
+                IllustrationTile(name: category.1)
+                    .padding(3)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PlugPressStyle(scale: 0.97))
+            .sensoryFeedback(.impact(weight: .light), trigger: tileTaps)
+            .disabled(model.isWorking)
+            .accessibilityLabel(category.0)
+            .accessibilityIdentifier(category.3)
+            .accessibilityHint("Opens example asks. Nothing is sent until you ask.")
+            Text(category.0).plugText(.label)
+                .foregroundStyle(PlugTokens.Color.ink900)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .onTapGesture(perform: open)
+                .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity)
     }
 
+    /// A compact row: a small illustration tile, a serif title, one line, and a chevron. The
+    /// tile sits beside the button, so the audit reads the words against the cream.
     private func featureRow(art: String, title: String, line: String, id: String,
                             label: String? = nil, hint: String = "",
                             action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
-                IllustrationTile(name: art, size: thumbnail).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
-                    Text(title).plugText(.title2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(line).plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
-                        .fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .center, spacing: PlugTokens.Space.s4) {
+            IllustrationTile(name: art, size: thumbnail)
+                .onTapGesture { if !model.isWorking { action() } }
+            Button(action: action) {
+                HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
+                    VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
+                        Text(title).plugText(.title2)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(line).plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.right").font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(PlugTokens.Color.brandGreen)
+                        .accessibilityHidden(true)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(PlugTokens.Color.brandGreen)
-                    .accessibilityHidden(true)
+                .multilineTextAlignment(.leading)
+                .foregroundStyle(PlugTokens.Color.ink900)
+                .frame(minHeight: thumbnail)
+                .contentShape(Rectangle())
             }
-            .multilineTextAlignment(.leading)
-            .foregroundStyle(PlugTokens.Color.ink900)
-            .frame(minHeight: thumbnail)
-            .contentShape(Rectangle())
+            .buttonStyle(PlugPressStyle())
+            .disabled(model.isWorking)
+            .accessibilityLabel(label ?? title)
+            .accessibilityIdentifier(id)
+            .accessibilityHint(hint)
         }
-        .buttonStyle(PlugPressStyle())
-        .disabled(model.isWorking)
-        .accessibilityLabel(label ?? title)
-        .accessibilityIdentifier(id)
-        .accessibilityHint(hint)
         .padding(.vertical, PlugTokens.Space.s4)
     }
 
@@ -339,18 +363,16 @@ struct AskView: View {
 
     private var stillAsking: Bool { model.hasActiveAsk }
     /// The ask is on its way: submitting, or waiting for the location it needs first.
-    private var sending: Bool { model.operation == .submit || askWhenLocated }
+    private var sending: Bool { (model.isWorking && !model.hasAsk) || askWhenLocated }
 
     /// Shown after swiping back from a request that is still asking people.
     private var resumeCard: some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-            Text(resumeStatus)
+            Text(stillAsking ? "Still asking" : model.request?.status == .canceled ? "Ask stopped" : "Your last ask")
                 .plugText(.label).foregroundStyle(PlugTokens.Color.ink600)
             Text(askedText).plugText(.title).foregroundStyle(PlugTokens.Color.ink900)
                 .fixedSize(horizontal: false, vertical: true)
-            if let booking = model.request?.reservation, [.pending, .confirmed].contains(booking.status) {
-                valueRow("Booking reference", booking.bookingRef, last: true)
-            } else if let progress = model.request?.progress {
+            if let progress = model.request?.progress {
                 PeopleProgress(contacted: progress.contacted, replied: progress.replied)
             }
             ViewThatFits(in: .horizontal) {
@@ -365,38 +387,17 @@ struct AskView: View {
         .plugCard()
     }
 
-    private var resumeStatus: String {
-        switch model.request?.status {
-        case .confirmed: return "Booking confirmed"
-        case .userSelected: return "Waiting for confirmation"
-        case .ranked: return "Offers received"
-        case .canceled: return "Ask stopped"
-        case .draft: return "More information needed"
-        default: return stillAsking ? "Still asking" : "Your last ask"
-        }
-    }
-
     private var resumeAction: some View {
         Button { path = [.answer] } label: {
-            Label("Open this ask", systemImage: "arrow.up.right")
+            Text("Open this ask")
         }
         .buttonStyle(PlugButtonStyle(kind: .secondary, fullWidth: false))
         .accessibilityIdentifier("ask-resume")
     }
 
     @ViewBuilder private var stopAction: some View {
-        if let request = model.request, request.status.canCancel {
-            Button {
-                if request.status == .confirmed { confirmingHomeCancellation = true }
-                else { Task { await model.cancel() } }
-            } label: {
-                ActionLabel(request.status == .confirmed ? "Cancel booking" : "Stop asking", icon: "stop.circle",
-                            busy: model.operation == .cancel, progress: "Canceling…")
-            }
-                .confirmationDialog("Cancel this booking?", isPresented: $confirmingHomeCancellation, titleVisibility: .visible) {
-                    Button("Cancel booking", role: .destructive) { Task { await model.cancel() } }
-                    Button("Keep booking", role: .cancel) {}
-                }
+        if model.request?.status.canCancel == true {
+            Button(model.isWorking ? "Stopping…" : "Stop asking") { Task { await model.cancel() } }
                 .buttonStyle(PlugButtonStyle(kind: .destructive, fullWidth: false))
                 .disabled(model.isWorking)
                 .accessibilityIdentifier("ask-stop")
@@ -445,7 +446,7 @@ struct AskView: View {
                 PlugTextField(title: "Street address and city", text: $location.address)
                     .textContentType(.fullStreetAddress).disabled(model.isWorking)
                     .accessibilityIdentifier("request-address")
-                Button(location.isWorking ? "Checking address…" : "Use this address", systemImage: "mappin") {
+                Button(location.isWorking ? "Checking address…" : "Use this address") {
                     askWhenLocated = true
                     Task { await location.resolveAddress() }
                 }
@@ -466,7 +467,7 @@ struct AskView: View {
                 OfferDetailView(offer: offer, cached: model.isCached,
                                 choice: model.request?.status == .ranked && offer.source != .seed
                                     ? (model.bookingUnavailable ? .unavailable : .available) : .none,
-                                choosing: model.operation == .choose, refreshing: model.operation == .refresh, error: model.errorMessage) {
+                                choosing: model.isWorking, error: model.errorMessage) {
                     Task { await model.select(offer) }
                 }
                     // Full height: at the medium detent the sheet edge cut through text, which the
@@ -534,6 +535,7 @@ struct AskView: View {
     /// being asked between hairlines.
     private var answerBand: some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+            Overline("Your request")
             Text(askedText).plugText(.display).foregroundStyle(PlugTokens.Color.ink900)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
@@ -609,11 +611,11 @@ struct AskView: View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
             VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
                 Text(question.question).plugText(.display).fixedSize(horizontal: false, vertical: true)
+                Text("One quick detail to find the right help.").plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
             }
             ForEach(question.options, id: \.value) { option in
                 Button { Task { await model.answer(option.value) } } label: {
                     HStack {
-                        if model.operation == .answer(option.value) { ProgressView().controlSize(.small) }
                         Text(option.label).multilineTextAlignment(.leading)
                         Spacer(minLength: PlugTokens.Space.s3)
                         Image(systemName: "arrow.right").fontWeight(.medium).accessibilityHidden(true)
@@ -672,7 +674,7 @@ struct AskView: View {
                 Label("Confirmed by the provider", systemImage: "checkmark.circle.fill")
                     .plugText(.title3).foregroundStyle(PlugTokens.Color.brandGreen)
             } else {
-                Label("Waiting for confirmation", systemImage: "clock").plugText(.title3)
+                Overline("Waiting for confirmation")
             }
             Text(confirmed ? "Booked with \(name)" : "Waiting for \(name) to confirm")
                 .plugText(.display).fixedSize(horizontal: false, vertical: true)
@@ -858,9 +860,9 @@ struct AskView: View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
             Text("Is this something you do?").plugText(.title)
                 .foregroundStyle(PlugTokens.Color.ink900)
-            Text("Add this skill to receive matching requests nearby.")
+            Text("Nobody nearby offers \(request.constraints.serviceName?.lowercased() ?? "this") on PLUG yet. Add it as a skill and you will be matched with the next person who asks.")
                 .plugText(.body).foregroundStyle(PlugTokens.Color.ink900)
-            Button("Offer this service", systemImage: "briefcase") { offeringService = true }
+            Button("Offer this service") { offeringService = true }
                 .buttonStyle(PlugButtonStyle(kind: .secondary, fullWidth: false))
                 .accessibilityIdentifier("offer-the-gap")
         }
@@ -869,11 +871,8 @@ struct AskView: View {
 
     @ViewBuilder private var actions: some View {
         if let request = model.request, request.status.canCancel {
-            Button {
+            Button(request.status == .confirmed || request.status == .userSelected ? "Cancel request" : "Stop asking") {
                 if request.status == .confirmed { confirmingCancel = true } else { Task { await model.cancel() } }
-            } label: {
-                ActionLabel(request.status == .confirmed || request.status == .userSelected ? "Cancel request" : "Stop asking",
-                            icon: "xmark.circle", busy: model.operation == .cancel, progress: "Canceling…")
             }
                 .buttonStyle(FlowActionStyle(destructive: true))
                 .disabled(model.isWorking)
@@ -886,7 +885,7 @@ struct AskView: View {
                 }
         } else if model.placeQuestion?.status != .asking {
             // While the one question is open, answering it is the task; starting over is secondary.
-            Button("Ask something else", systemImage: "square.and.pencil") { model.startAgain(); showValidation = false }
+            Button("Ask something else") { model.startAgain(); showValidation = false }
                 .buttonStyle(FlowActionStyle(primary: model.askQuestion == nil && model.request?.clarification == nil))
                 .disabled(model.isWorking)
         }
@@ -1043,7 +1042,6 @@ private struct OfferDetailView: View {
     let cached: Bool
     var choice: Choice = .none
     var choosing = false
-    var refreshing = false
     var error: String? = nil
     var onChoose: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
@@ -1133,7 +1131,7 @@ private struct OfferDetailView: View {
             VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
                 Button { onChoose() } label: {
                     ZStack {
-                        Label("Choose this offer", systemImage: "hand.tap").opacity(choosing ? 0 : 1)
+                        Text("Choose this offer").opacity(choosing ? 0 : 1)
                         if choosing {
                             HStack(spacing: PlugTokens.Space.s2) {
                                 ProgressView().tint(PlugTokens.Color.paper).controlSize(.small)
@@ -1143,7 +1141,7 @@ private struct OfferDetailView: View {
                     }
                 }
                 .buttonStyle(PlugButtonStyle(kind: .primary))
-                .disabled(choosing || refreshing)
+                .disabled(choosing)
                 .accessibilityIdentifier("offer-choose")
                 .accessibilityHint("Asks the provider to confirm. Nothing is booked until they do.")
                 caption("We ask them to confirm. Nothing is booked until they do.")
