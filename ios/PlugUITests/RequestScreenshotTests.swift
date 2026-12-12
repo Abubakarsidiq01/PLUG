@@ -538,15 +538,18 @@ final class RequestScreenshotTests: XCTestCase {
         reveal(find, in: app)
         find.tap()
         XCTAssertTrue(app.buttons["Braids"].waitForExistence(timeout: 20))
-        let base = app.buttons["Use my approximate location"]
-        reveal(base, in: app)
-        base.tap()
+        // The full walkthrough has already acquired a location when submitting an ask.
         let located = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS 'Current approximate location'")).firstMatch
-        allowLocation(unless: { located.exists })
-        for _ in 0..<2 where !located.waitForExistence(timeout: 20) {
+        if !located.exists {
+            let base = app.buttons["Use my approximate location"]
             reveal(base, in: app)
             base.tap()
+            allowLocation(unless: { located.exists })
+            for _ in 0..<2 where !located.waitForExistence(timeout: 20) {
+                reveal(base, in: app)
+                base.tap()
+            }
         }
         XCTAssertTrue(located.waitForExistence(timeout: 20))
         let save = app.buttons["provider-save"]

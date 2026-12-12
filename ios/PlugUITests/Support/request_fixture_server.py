@@ -181,6 +181,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or b"{}")
         path = urlparse(self.path).path
+        if path == "/v1/auth/phone/start":
+            return self.respond(fixture("auth.phone.start", "unavailable"), 503)
         if path == "/v1/auth/logout":
             self.send_response(204)
             self.end_headers()
