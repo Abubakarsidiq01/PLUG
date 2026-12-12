@@ -28,6 +28,7 @@ struct PlugApp: App {
         WindowGroup {
             RootView(model: authentication, environment: environment, client: client,
                      localAlerts: localAlerts, notificationDelegate: notificationDelegate)
+                .buttonStyle(PlugPressStyle())
                 .overlay { LaunchSplash() }
                 .onOpenURL { GIDSignIn.sharedInstance.handle($0) }
         }
@@ -204,7 +205,7 @@ struct RootView: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlugPressStyle())
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityShowsLargeContentViewer { Label(title, systemImage: symbol) }
         .accessibilityLabel(title)

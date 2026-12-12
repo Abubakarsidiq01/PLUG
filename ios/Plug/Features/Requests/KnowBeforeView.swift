@@ -227,7 +227,7 @@ struct KnowBeforeSheet: View {
                         .frame(width: PlugTokens.minTouchTarget, height: PlugTokens.minTouchTarget)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).accessibilityLabel("Clear search")
+                .buttonStyle(PlugPressStyle()).accessibilityLabel("Clear search")
             }
         }
         .padding(.leading, PlugTokens.Space.s4)

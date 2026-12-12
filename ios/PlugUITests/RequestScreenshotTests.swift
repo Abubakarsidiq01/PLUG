@@ -295,7 +295,7 @@ final class RequestScreenshotTests: XCTestCase {
             let upgrade = app.buttons["Create account or sign in"]
             reveal(upgrade, in: app)
             upgrade.tap()
-            XCTAssertTrue(app.buttons["I have an account"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 20))
             enterGuest(app)
             // Signing in resets the app to Ask once the session loads; open Profile after that.
             let profileTitle = app.staticTexts["Your corner of PLUG"]
@@ -304,7 +304,7 @@ final class RequestScreenshotTests: XCTestCase {
             let signOut = app.buttons["Sign out"]
             reveal(signOut, in: app)
             signOut.tap()
-            XCTAssertTrue(app.buttons["Get started"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 20))
         }
     }
 
@@ -736,7 +736,7 @@ final class RequestScreenshotTests: XCTestCase {
         return app
     }
     private func enterGuest(_ app: XCUIApplication) {
-        XCTAssertTrue(app.buttons["Get started"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 20))
         let guest = app.buttons["Continue as guest"]
         reveal(guest, in: app)
         guest.tap()

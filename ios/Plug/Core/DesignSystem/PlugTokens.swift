@@ -292,6 +292,7 @@ struct PlugButtonBody: View {
                 .foregroundStyle(enabled ? (pressed ? PlugTokens.Color.brandGreenPressed : PlugTokens.Color.brandGreen) : PlugTokens.Color.ink600)
                 .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: PlugTokens.minTouchTarget, alignment: .leading)
                 .contentShape(Rectangle())
+                .modifier(PressResponse(pressed: pressed))
         } else {
             control(pressed)
         }
@@ -315,9 +316,7 @@ struct PlugButtonBody: View {
                 }
             }
             .contentShape(shape)
-            .scaleEffect(pressed && enabled && !reduceMotion ? 0.98 : 1)
-            .animation(.plug(reduceMotion: reduceMotion), value: pressed)
-            .sensoryFeedback(.impact(weight: .light), trigger: pressed) { _, now in now && kind == .primary }
+            .modifier(PressResponse(pressed: pressed))
     }
 
     private var labelColor: Color {
@@ -375,30 +374,41 @@ struct PlugPrimaryButton: View {
     var isBusy = false
     let action: () -> Void
     var body: some View {
-        Button(title, action: action)
+        Button(action: action) {
+            HStack {
+                if isBusy { ProgressView().controlSize(.small) }
+                Text(title)
+            }
+        }
             .buttonStyle(PlugButtonStyle(kind: .primary))
             .disabled(isBusy)
     }
 }
 
-/// A photo tile or feature that settles to 0.98 when pressed; it dims a little instead under
-/// Reduce Motion.
-struct PlugPressStyle: ButtonStyle {
-    var scale: CGFloat = 0.98
-    func makeBody(configuration: Configuration) -> some View {
-        PlugPressBody(configuration: configuration, scale: scale)
+/// Press immediately, then ease back on release or cancellation. A press never signals success.
+private struct PressResponse: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var enabled
+    let pressed: Bool
+    var scale: CGFloat = 0.965
+    var haptic = true
+
+    func body(content: Content) -> some View {
+        let active = enabled && pressed
+        content
+            .scaleEffect(active && !reduceMotion ? scale : 1)
+            .opacity(active ? 0.72 : 1)
+            .animation(active ? nil : .easeOut(duration: reduceMotion ? 0.1 : 0.18), value: active)
+            .sensoryFeedback(.impact(weight: .light), trigger: active) { _, down in down && haptic }
     }
 }
 
-private struct PlugPressBody: View {
-    let configuration: ButtonStyleConfiguration
-    let scale: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var body: some View {
+struct PlugPressStyle: ButtonStyle {
+    var scale: CGFloat = 0.965
+    func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? scale : 1)
-            .opacity(configuration.isPressed && reduceMotion ? 0.8 : 1)
-            .animation(.plug(reduceMotion: reduceMotion), value: configuration.isPressed)
+            .contentShape(Rectangle())
+            .modifier(PressResponse(pressed: configuration.isPressed, scale: scale))
     }
 }
 
@@ -452,7 +462,7 @@ struct FlatToolbarButton: ViewModifier {
                     .contentShape(Rectangle())
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlugPressStyle())
         .accessibilityLabel(label)
         .accessibilityIdentifier(id ?? "")
         .disabled(disabled)
@@ -545,6 +555,7 @@ struct PlugChipBody: View {
             .overlay { if !selected { shape.strokeBorder(PlugTokens.Color.ruleControl, lineWidth: PlugShape.rule) } }
             .contentShape(shape)
             .animation(reduceMotion ? nil : .easeOut(duration: PlugTokens.Motion.fast), value: selected)
+            .modifier(PressResponse(pressed: pressed, haptic: false))
             .sensoryFeedback(.selection, trigger: selected)
     }
 }
