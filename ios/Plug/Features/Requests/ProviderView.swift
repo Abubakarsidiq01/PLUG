@@ -110,8 +110,9 @@ struct ProviderOnboardingView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(PlugTokens.Color.paper, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
+            .modifier(FlatToolbarButton(systemImage: "xmark", label: "Cancel",
+                                        placement: .topBarLeading, disabled: isWorking) { dismiss() })
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.fontWeight(.semibold).disabled(isWorking) }
                 ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { describing = false } }
             }
         }

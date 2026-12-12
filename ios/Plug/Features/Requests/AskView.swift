@@ -34,7 +34,6 @@ struct AskView: View {
     private let onProviderChange: (ProviderProfile) -> Void
     /// The one disclosure left from the preview: shown only where example (seed) offers appear.
     static let exampleNote = "Example offers can't be booked."
-    @State private var tileTaps = 0
     /// Know before you go, or one category's example asks. A sheet sends its ask itself; nothing
     /// is put in the home field for the person to notice.
     @State private var sheet: AskSheet?
@@ -197,7 +196,7 @@ struct AskView: View {
                             .frame(minWidth: PlugTokens.minTouchTarget, minHeight: PlugTokens.minTouchTarget)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).accessibilityLabel("Clear")
+                    .buttonStyle(PlugPressStyle()).accessibilityLabel("Clear")
                     .accessibilityIdentifier("request-clear")
                 }
                 voiceButton
@@ -229,7 +228,6 @@ struct AskView: View {
                 .accessibilityLabel(sending ? "Sending" : "Ask people nearby")
                 .disabled((model.isWorking || location.isWorking) && !sending)
                 .allowsHitTesting(!sending)
-                .sensoryFeedback(.impact(weight: .medium), trigger: sending) { _, now in now }
             if let note = voice.message { caption(note) }
             if showValidation, let error = model.textError { fieldError(error) }
             locationNote
@@ -288,7 +286,6 @@ struct AskView: View {
     private func categoryTile(_ category: (String, String, [String], String)) -> some View {
         let open = {
             guard !model.isWorking else { return }
-            tileTaps += 1
             voice.stop()
             sheet = category.2.isEmpty ? .knowBefore : .examples(title: category.0, asks: category.2)
         }
@@ -301,7 +298,6 @@ struct AskView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(PlugPressStyle(scale: 0.97))
-            .sensoryFeedback(.impact(weight: .light), trigger: tileTaps)
             .disabled(model.isWorking)
             .accessibilityLabel(category.0)
             .accessibilityIdentifier(category.3)
