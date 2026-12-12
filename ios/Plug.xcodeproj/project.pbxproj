@@ -39,6 +39,7 @@
 		B10000000000000000000001 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = B10000000000000000000002 /* GoogleSignIn */; };
 		B10000000000000000000003 /* GoogleSignInSwift in Frameworks */ = {isa = PBXBuildFile; productRef = B10000000000000000000004 /* GoogleSignInSwift */; };
 		C10000000000000000000001 /* Resources/Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000002 /* Resources/Assets.xcassets */; };
+		C10000000000000000000004 /* Resources/provider_match.caf in Resources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000003 /* Resources/provider_match.caf */; };
 		D20000000000000000001001 /* Features/Requests/RequestModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000001 /* Features/Requests/RequestModels.swift */; };
 		D20000000000000000001002 /* Features/Requests/RequestService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000002 /* Features/Requests/RequestService.swift */; };
 		D20000000000000000001003 /* Features/Requests/RequestModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000003 /* Features/Requests/RequestModel.swift */; };
@@ -47,7 +48,9 @@
 		D20000000000000000001099 /* Features/Requests/KnowBeforeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000099 /* Features/Requests/KnowBeforeView.swift */; };
 		D20000000000000000001006 /* Features/Requests/ProviderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000006 /* Features/Requests/ProviderView.swift */; };
 		D20000000000000000001007 /* Features/Requests/InboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000007 /* Features/Requests/InboxView.swift */; };
+		D20000000000000000001008 /* Features/Requests/LocalMatchAlerts.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000008 /* Features/Requests/LocalMatchAlerts.swift */; };
 		D30000000000000000001001 /* RequestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D30000000000000000000001 /* RequestTests.swift */; };
+		D30000000000000000001018 /* LocalMatchAlertsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D30000000000000000000018 /* LocalMatchAlertsTests.swift */; };
 		D30000000000000000001002 /* ../../fixtures/requests.create in Resources */ = {isa = PBXBuildFile; fileRef = D30000000000000000000002 /* ../../fixtures/requests.create */; };
 		D30000000000000000001003 /* ../../fixtures/requests.get in Resources */ = {isa = PBXBuildFile; fileRef = D30000000000000000000003 /* ../../fixtures/requests.get */; };
 		D30000000000000000001004 /* ../../fixtures/requests.clarify in Resources */ = {isa = PBXBuildFile; fileRef = D30000000000000000000004 /* ../../fixtures/requests.clarify */; };
@@ -124,6 +127,7 @@
 		A1000000000000000000F7 /* SignInScreenshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInScreenshotTests.swift; sourceTree = "<group>"; };
 		B10000000000000000000006 /* Plug/Resources/Authentication.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Plug/Resources/Authentication.xcconfig; sourceTree = SOURCE_ROOT; };
 		C10000000000000000000002 /* Resources/Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Resources/Assets.xcassets; sourceTree = "<group>"; };
+		C10000000000000000000003 /* Resources/provider_match.caf */ = {isa = PBXFileReference; lastKnownFileType = audio.caf; path = Resources/provider_match.caf; sourceTree = "<group>"; };
 		D20000000000000000000001 /* Features/Requests/RequestModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/RequestModels.swift; sourceTree = "<group>"; };
 		D20000000000000000000002 /* Features/Requests/RequestService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/RequestService.swift; sourceTree = "<group>"; };
 		D20000000000000000000003 /* Features/Requests/RequestModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/RequestModel.swift; sourceTree = "<group>"; };
@@ -132,7 +136,9 @@
 		D20000000000000000000099 /* Features/Requests/KnowBeforeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/KnowBeforeView.swift; sourceTree = "<group>"; };
 		D20000000000000000000006 /* Features/Requests/ProviderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/ProviderView.swift; sourceTree = "<group>"; };
 		D20000000000000000000007 /* Features/Requests/InboxView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/InboxView.swift; sourceTree = "<group>"; };
+		D20000000000000000000008 /* Features/Requests/LocalMatchAlerts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/LocalMatchAlerts.swift; sourceTree = "<group>"; };
 		D30000000000000000000001 /* RequestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestTests.swift; sourceTree = "<group>"; };
+		D30000000000000000000018 /* LocalMatchAlertsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalMatchAlertsTests.swift; sourceTree = "<group>"; };
 		D30000000000000000000002 /* ../../fixtures/requests.create */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ../../fixtures/requests.create; sourceTree = "<group>"; };
 		D30000000000000000000003 /* ../../fixtures/requests.get */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ../../fixtures/requests.get; sourceTree = "<group>"; };
 		D30000000000000000000004 /* ../../fixtures/requests.clarify */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ../../fixtures/requests.clarify; sourceTree = "<group>"; };
@@ -199,6 +205,7 @@
 				D20000000000000000000099 /* Features/Requests/KnowBeforeView.swift */,
 				D20000000000000000000006 /* Features/Requests/ProviderView.swift */,
 				D20000000000000000000007 /* Features/Requests/InboxView.swift */,
+				D20000000000000000000008 /* Features/Requests/LocalMatchAlerts.swift */,
 				D20000000000000000000004 /* Features/Requests/RequestLocationModel.swift */,
 				D20000000000000000000003 /* Features/Requests/RequestModel.swift */,
 				D20000000000000000000002 /* Features/Requests/RequestService.swift */,
@@ -208,6 +215,7 @@
 				000000000000000000047008 /* Features/Engineering */,
 				00000000000000000004200A /* Core/DesignSystem/PlugTokens.swift */,
 				C10000000000000000000002 /* Resources/Assets.xcassets */,
+				C10000000000000000000003 /* Resources/provider_match.caf */,
 				A10000000000000000000001 /* Core/Networking/Endpoint.swift */,
 				A10000000000000000000002 /* Core/Networking/APIError.swift */,
 				A10000000000000000000003 /* Core/Storage/KeychainStore.swift */,
@@ -248,6 +256,7 @@
 				D30000000000000000000003 /* ../../fixtures/requests.get */,
 				D30000000000000000000002 /* ../../fixtures/requests.create */,
 				D30000000000000000000001 /* RequestTests.swift */,
+				D30000000000000000000018 /* LocalMatchAlertsTests.swift */,
 				000000000000000000042005 /* HealthResponseTests.swift */,
 				000000000000000000042009 /* ../../contracts/examples/health-response.json */,
 				000000000000000000042011 /* APIClientTests.swift */,
@@ -433,6 +442,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				C10000000000000000000001 /* Resources/Assets.xcassets in Resources */,
+				C10000000000000000000004 /* Resources/provider_match.caf in Resources */,
 				F0A1B2C3D4E5F60718293A4C /* Newsreader[opsz,wght].ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -479,6 +489,7 @@
 				D20000000000000000001099 /* Features/Requests/KnowBeforeView.swift in Sources */,
 				D20000000000000000001006 /* Features/Requests/ProviderView.swift in Sources */,
 				D20000000000000000001007 /* Features/Requests/InboxView.swift in Sources */,
+				D20000000000000000001008 /* Features/Requests/LocalMatchAlerts.swift in Sources */,
 				D20000000000000000001004 /* Features/Requests/RequestLocationModel.swift in Sources */,
 				D20000000000000000001003 /* Features/Requests/RequestModel.swift in Sources */,
 				D20000000000000000001002 /* Features/Requests/RequestService.swift in Sources */,
@@ -510,6 +521,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				D30000000000000000001001 /* RequestTests.swift in Sources */,
+				D30000000000000000001018 /* LocalMatchAlertsTests.swift in Sources */,
 				000000000000000000041005 /* HealthResponseTests.swift in Sources */,
 				000000000000000000041009 /* APIClientTests.swift in Sources */,
 				A1000000000000000000E4 /* LiveBackendTests.swift in Sources */,

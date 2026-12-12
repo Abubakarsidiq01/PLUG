@@ -57,7 +57,7 @@ final class SmsKeywords {
         if (text.isEmpty()) return new Verdict("unparseable", false);
         String[] raw = text.split(" ");
         String[] words = new String[raw.length];
-        for (int i = 0; i < raw.length; i++) words[i] = trimToLettersAndNumbers(raw[i]);
+        for (int i = 0; i < raw.length; i++) words[i] = trimWord(raw[i]);
         if (optOutExact.contains(text)) return new Verdict("stop", false);
         boolean optOut = text.contains("OPT OUT");
         for (String word : words) optOut |= word.matches("\\p{L}+") && optOutAnywhere.contains(word);
@@ -77,7 +77,7 @@ final class SmsKeywords {
     }
 
     /// Drops leading and trailing code points outside \p{L} and \p{N}.
-    private static String trimToLettersAndNumbers(String word) {
+    static String trimWord(String word) {
         int start = 0;
         int end = word.length();
         while (start < end && !letterOrNumber(word.codePointAt(start))) start += Character.charCount(word.codePointAt(start));

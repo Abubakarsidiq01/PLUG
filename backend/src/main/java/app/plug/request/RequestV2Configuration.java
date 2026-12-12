@@ -51,9 +51,12 @@ public class RequestV2Configuration {
             CustomSkills customSkills) {
         return new IntentAdapter(mapper, clock.clock(), provider, timeout, vocabulary).withCustomSkills(customSkills);
     }
-    @Bean MatchService matchService(JdbcTemplate jdbc, RequestClock clock,
-            @Value("${plug.provider-inbox.enabled:false}") boolean providerInbox) {
-        return new MatchService(jdbc, clock.clock(), providerInbox);
+    @Bean MatchService matchService(JdbcTemplate jdbc, RequestClock clock, ObjectMapper mapper,
+            @Value("${plug.provider-inbox.enabled:false}") boolean providerInbox,
+            @Value("${plug.supplier-messaging.enabled:false}") boolean supplierMessaging,
+            @Value("${plug.supplier-messaging.delivery:off}") String smsDelivery) {
+        return new MatchService(jdbc, clock.clock(), providerInbox,
+                supplierMessaging && !smsDelivery.equals("off"), mapper);
     }
     @Bean AskService askService(JdbcTemplate jdbc, PlatformTransactionManager manager, ObjectMapper mapper, RequestClock clock,
             IntentAdapter intent, RestrictedIntentPolicy policy, RequestService requests) {
@@ -62,5 +65,8 @@ public class RequestV2Configuration {
     @Bean ProviderService providerService(JdbcTemplate jdbc, PlatformTransactionManager manager, RequestClock clock,
             IntentAdapter intent, RestrictedIntentPolicy policy, RequestService requests, CustomSkills customSkills) {
         return new ProviderService(jdbc, manager, clock.clock(), intent, policy, requests, customSkills);
+    }
+    @Bean AdminMatchesService adminMatchesService(JdbcTemplate jdbc, RequestClock clock, ProviderService providers) {
+        return new AdminMatchesService(jdbc, clock.clock(), providers);
     }
 }

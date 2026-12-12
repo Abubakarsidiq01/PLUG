@@ -56,6 +56,7 @@ public class CorrelationFilter extends OncePerRequestFilter {
             if (path.matches("/v1/requests/[^/]+/" + suffix)) return "/v1/requests/{request_id}/" + suffix;
         }
         if (path.matches("/v1/admin/staff/[^/]+/disable")) return "/v1/admin/staff/{user_id}/disable";
+        if (path.matches("/v1/admin/requests/[^/]+/matches")) return "/v1/admin/requests/{request_id}/matches";
         return path.startsWith("/v1/me/sessions/") ? "/v1/me/sessions/{session_id}" : "unmapped";
     }
 

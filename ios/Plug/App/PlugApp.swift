@@ -1,23 +1,33 @@
 import SwiftUI
 import GoogleSignIn
+import UserNotifications
 
 @main
 struct PlugApp: App {
     private let environment: AppEnvironment
+    private let client: APIClient
+    private let localAlerts = LocalMatchAlertCoordinator()
+    private let notificationDelegate = LocalNotificationDelegate()
     @StateObject private var authentication: AuthenticationModel
 
     init() {
         let environment = AppEnvironment.configured
         let client = APIClient(environment: environment)
+        let sessions = SessionStore(client: client)
         PlugApp.resetStoredSessionIfUITesting()
         self.environment = environment
-        _authentication = StateObject(wrappedValue: AuthenticationModel(
-            client: client, sessions: SessionStore(client: client)))
+        self.client = client
+        if environment.requestsEnabled {
+            localAlerts.registerBackgroundRefresh(client: client, sessions: sessions)
+            UNUserNotificationCenter.current().delegate = notificationDelegate
+        }
+        _authentication = StateObject(wrappedValue: AuthenticationModel(client: client, sessions: sessions))
     }
 
     var body: some Scene {
         WindowGroup {
-            RootView(model: authentication, environment: environment)
+            RootView(model: authentication, environment: environment, client: client,
+                     localAlerts: localAlerts, notificationDelegate: notificationDelegate)
                 .overlay { LaunchSplash() }
                 .onOpenURL { GIDSignIn.sharedInstance.handle($0) }
         }
@@ -72,10 +82,14 @@ struct RootView: View {
     @State private var hasRestored = false
     @State private var provider: ProviderProfile?
     @State private var selectedTab = "Ask"
+    @Environment(\.scenePhase) private var scenePhase
     // Fixed like a system tab bar; its labels are capped and use the large-content viewer.
     private var tabGlyph: CGFloat { PlugTokens.Layout.tabIcon - 2 }
     @ObservedObject var model: AuthenticationModel
     let environment: AppEnvironment
+    let client: APIClient
+    let localAlerts: LocalMatchAlertCoordinator
+    let notificationDelegate: LocalNotificationDelegate
 
     var body: some View {
         Group {
@@ -92,6 +106,21 @@ struct RootView: View {
         .tint(PlugColor.brand)
         // Every colour is a fixed palette value; the app is drawn light whatever the system says.
         .preferredColorScheme(.light)
+        .onAppear {
+            notificationDelegate.onOpenInbox = { selectedTab = "Inbox" }
+        }
+        .onChange(of: provider) { _, updated in
+            guard environment.requestsEnabled, let updated, updated.accepting else { return }
+            if !ProcessInfo.processInfo.arguments.contains("-plug-ui-test-reset") {
+                Task { await localAlerts.requestAuthorizationIfNeeded() }
+            }
+            localAlerts.scheduleBackgroundRefresh()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background, environment.requestsEnabled, provider?.accepting == true {
+                localAlerts.scheduleBackgroundRefresh()
+            }
+        }
         .task {
             guard !hasRestored else { return }
             hasRestored = true
@@ -100,8 +129,7 @@ struct RootView: View {
     }
 
     private func signedIn(_ session: Session) -> some View {
-        let requests = RequestService(client: APIClient(environment: environment),
-                                      sessions: model.sessions, userId: session.account.userId)
+        let requests = RequestService(client: client, sessions: model.sessions, userId: session.account.userId)
         // The system tab bar is hidden from inside each tab, where SwiftUI applies it; hidden on the
         // TabView itself it stayed in the layout and kept taking taps at the bottom of every page.
         // Each tab reserves the custom bar's height, so nothing scrolls out of reach beneath it.
@@ -116,7 +144,8 @@ struct RootView: View {
             }
             .plugTab("Ask")
             if environment.requestsEnabled, let provider {
-                InboxView(service: requests, profile: provider) { self.provider = $0 }
+                InboxView(service: requests, profile: provider, onChange: { self.provider = $0 },
+                          onLoaded: { inbox in localAlerts.markSeen(inbox.items, for: session.account.userId) })
                     .id(session.account.userId)
                     .plugTab("Inbox")
             }

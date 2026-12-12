@@ -91,13 +91,19 @@ public class OutboundSmsWorker {
             // UPDATE ... RETURNING comes back in no particular order, so the claimed rows are sorted again:
             // oldest due first, then created_at, then id.
             return jdbc.queryForList("""
-                    WITH claimed AS (
-                      UPDATE sms_outbox SET lease_until=?, attempts=attempts+1
-                      WHERE id IN (SELECT id FROM sms_outbox WHERE status='queued' AND lease_until IS NULL AND next_attempt_at <= ?
-                                   ORDER BY next_attempt_at, created_at, id LIMIT ? FOR UPDATE SKIP LOCKED)
-                      RETURNING id, supplier_id, template, params::text AS params, attempts, next_attempt_at, created_at)
+                    WITH due AS (
+                      SELECT id FROM sms_outbox
+                       WHERE status='queued' AND lease_until IS NULL AND next_attempt_at <= ?
+                       ORDER BY next_attempt_at, created_at, id
+                       LIMIT ?
+                       FOR UPDATE SKIP LOCKED
+                    ), claimed AS (
+                      UPDATE sms_outbox o SET lease_until=?, attempts=attempts+1
+                        FROM due
+                       WHERE o.id = due.id
+                      RETURNING o.id, o.supplier_id, o.template, o.params::text AS params, o.attempts, o.next_attempt_at, o.created_at)
                     SELECT * FROM claimed ORDER BY next_attempt_at, created_at, id
-                    """, Timestamp.from(now.toInstant().plus(LEASE)), now, BATCH);
+                    """, now, BATCH, Timestamp.from(now.toInstant().plus(LEASE)));
         });
         int sent = 0;
         int failuresInARow = 0;
