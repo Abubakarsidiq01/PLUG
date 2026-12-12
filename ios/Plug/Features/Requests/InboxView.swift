@@ -9,7 +9,9 @@ final class InboxModel: ObservableObject {
     @Published private(set) var availability = Availability.unknown
     @Published private(set) var items: [InboxItem] = []
     @Published private(set) var notificationsPerHour: Int?
-    @Published private(set) var isWorking = false
+    enum Operation { case load, send, decline, confirm, release }
+    @Published private(set) var operation: Operation?
+    var isWorking: Bool { operation != nil }
     @Published private(set) var errorMessage: String?
     /// Inline composer errors from the server's 400 details.
     @Published private(set) var fieldErrors: [OfferDraft.Field: String] = [:]
@@ -27,8 +29,8 @@ final class InboxModel: ObservableObject {
 
     func load() async {
         guard !isWorking else { return }
-        isWorking = true
-        defer { isWorking = false }
+        operation = .load
+        defer { operation = nil }
         await reload()
     }
 
@@ -63,10 +65,10 @@ final class InboxModel: ObservableObject {
             offerAttempt = (item.matchId, body, UUID().uuidString)
         }
         guard let attempt = offerAttempt else { return false }
-        isWorking = true
+        operation = .send
         errorMessage = nil
         fieldErrors = [:]
-        defer { isWorking = false }
+        defer { operation = nil }
         do {
             _ = try await service.sendOffer(item.requestId, attempt.body, key: attempt.key)
             offerAttempt = nil
@@ -98,18 +100,18 @@ final class InboxModel: ObservableObject {
     }
 
     func decline(_ item: InboxItem, reason: DeclineReason?) async {
-        await change(item) { try await self.service.decline(item.matchId, reason: reason) }
+        await change(item, pending: .decline) { try await self.service.decline(item.matchId, reason: reason) }
     }
 
     func answer(_ item: InboxItem, _ answer: ReservationAnswer) async {
-        await change(item) { try await self.service.answerReservation(item.matchId, answer) }
+        await change(item, pending: answer == .confirm ? .confirm : .release) { try await self.service.answerReservation(item.matchId, answer) }
     }
 
-    private func change(_ item: InboxItem, _ call: () async throws -> InboxItem) async {
+    private func change(_ item: InboxItem, pending: Operation, _ call: () async throws -> InboxItem) async {
         guard !isWorking else { return }
-        isWorking = true
+        operation = pending
         errorMessage = nil
-        defer { isWorking = false }
+        defer { operation = nil }
         do {
             let updated = try await call()
             if let index = items.firstIndex(where: { $0.matchId == updated.matchId }) { items[index] = updated }
@@ -280,7 +282,7 @@ struct InboxView: View {
                 Text("Your hours").plugText(.label).foregroundStyle(PlugTokens.Color.ink600)
                 Text(profile.availability.map(\.summary).joined(separator: "\n")).plugText(.body)
             }
-            Button("Edit business & services") { editing = true }
+            Button("Edit business & services", systemImage: "pencil") { editing = true }
                 .buttonStyle(PlugButtonStyle(kind: .secondary))
                 .accessibilityIdentifier("provider-edit")
         }
@@ -453,7 +455,6 @@ struct InboxItemView: View {
                 valueRow("Distance", "\(distance(item.distanceM)) from your base")
                 valueRow("Sent to you", clock(item.notifiedAt), last: true)
             }
-            caption("You see what they need, never who they are or where they are.")
         }
     }
 
@@ -516,15 +517,17 @@ struct InboxItemView: View {
                 fieldError("Their time has passed, so a start time can't be offered.")
             }
             noteField(errors[.note])
-            Button(model.isWorking ? "Sending…" : "Send offer") {
+            Button {
                 showErrors = true
                 guard draft.errors(for: item, now: Date()).isEmpty, let body = draft.body() else { return }
                 Task { if await model.send(item, body: body) { toast = "Offer sent" } }
+            } label: {
+                ActionLabel("Send offer", icon: "paperplane.fill", busy: model.operation == .send, progress: "Sending…")
             }
             .buttonStyle(PlugButtonStyle(kind: .primary))
             .disabled(model.isWorking || latest <= now)
             .accessibilityIdentifier("offer-send")
-            caption("They see your price, time and note. Leave out phone numbers, emails and links. Contact happens after the booking is confirmed.")
+            caption("Leave contact details and links out of your note. Contact starts after confirmation.")
         }
         .plugCard()
     }
@@ -557,7 +560,9 @@ struct InboxItemView: View {
 
     private func declineSection(_ item: InboxItem) -> some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
-            Button("Decline this request") { declining = true }
+            Button { declining = true } label: {
+                ActionLabel("Decline this request", icon: "minus.circle", busy: model.operation == .decline, progress: "Declining…")
+            }
                 .buttonStyle(PlugButtonStyle(kind: .outline))
                 .disabled(model.isWorking)
                 .accessibilityIdentifier("inbox-decline")
@@ -629,11 +634,15 @@ struct InboxItemView: View {
     private func selected(_ item: InboxItem) -> some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
             if let reservation = item.reservation { booking(reservation, confirmed: false) }
-            Button(model.isWorking ? "Confirming…" : "Confirm") { Task { await model.answer(item, .confirm) } }
+            Button { Task { await model.answer(item, .confirm) } } label: {
+                ActionLabel("Confirm", icon: "calendar.badge.checkmark", busy: model.operation == .confirm, progress: "Confirming…")
+            }
                 .buttonStyle(PlugButtonStyle(kind: .primary))
                 .disabled(model.isWorking)
                 .accessibilityIdentifier("inbox-confirm")
-            Button("Can't make it") { releasing = true }
+            Button { releasing = true } label: {
+                ActionLabel("Can't make it", icon: "calendar.badge.minus", busy: model.operation == .release, progress: "Releasing…")
+            }
                 .buttonStyle(PlugButtonStyle(kind: .outline))
                 .disabled(model.isWorking)
                 .accessibilityIdentifier("inbox-release")

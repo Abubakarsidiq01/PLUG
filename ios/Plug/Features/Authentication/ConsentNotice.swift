@@ -7,7 +7,7 @@ struct ConsentNotice: View {
 
     var body: some View {
         VStack(spacing: PlugTokens.Space.s1) {
-            Text("Private testing. Review the notices before continuing.")
+            Text("Private test · Review the terms before continuing.")
                 .plugText(.caption).foregroundStyle(PlugTokens.Color.ink600)
                 .multilineTextAlignment(.center)
             ViewThatFits(in: .horizontal) {

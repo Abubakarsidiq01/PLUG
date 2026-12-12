@@ -1,19 +1,14 @@
 # iOS
 
-Person One owns this SwiftUI client (`docs/OWNERSHIP.md`; manual.docx v3 §5 moved iOS out of Person Two's lane because Xcode, signing and TestFlight cannot run on Windows). Open `Plug.xcodeproj`, choose the `Plug` scheme, and run on iOS 17+.
+Person One owns the entire project under [the ownership policy](../docs/OWNERSHIP.md). Open `Plug.xcodeproj`, select the `Plug` scheme and run on iOS 17 or later.
 
-The engineering tab makes a real `GET /health` call and renders connected, failure, loading, service, environment, and correlation ID states. Set `PLUG_API_URL` in the Xcode scheme environment for the real staging HTTPS URL. Release builds require HTTPS and do not fall back to a local or placeholder server.
+The shared Debug launch scheme enables requests and points to the Mac's loopback API on port 8080. Run the backend with `PLUG_REQUESTS_V2_ENABLED=true` and `PLUG_PROVIDER_INBOX_ENABLED=true` to exercise Ask, Activity and provider booking. Leave supplier messaging off for app-only testing. For staging on a physical phone, use a reachable staging HTTPS URL. Release configuration remains separate.
 
-On a physical phone, `localhost` points to the phone. Use staging for the release checkpoint. The local backend binds only to the Mac's loopback address unless explicitly overridden for a private-network test.
-
-Ask, Activity, Contribute, and Profile tabs establish navigation boundaries; they do not pretend later-phase product functionality exists. Foundation design tokens are provisional pending review of the design handoff.
+Activity shares the current in-memory request with Ask. Switching accounts clears that snapshot. Provider profiles also get an Inbox tab.
 
 ## Sign in with Apple
 
-`Plug/Resources/Plug.entitlements` declares the capability and is referenced from both
-build configurations. Before a build will sign for a physical device, the capability has
-to be enabled for App ID `com.abubakarsidiq01.plug.app101` in the Apple Developer portal —
-that step is done in a browser, not in this repository, and nobody has done it yet.
+The Apple option is hidden until configured. Before enabling it, provision the app identifier with Sign in with Apple, add the corresponding entitlement in `Plug/Resources/Plug.entitlements`, verify signing and set `PLUG_APPLE_SIGN_IN_ENABLED = YES`. Test the resulting login on a physical device. Email entry uses Google account verification.
 
 Simulator builds sign ad hoc and need nothing from the portal:
 
@@ -50,4 +45,4 @@ device, because clearing only the device leaves a working session behind.
 - `Features` — feature-owned screens and state
 - `Resources` — assets and non-secret configuration
 
-Authentication, Ask, Results, Reservation, Activity, NOW, Scout, and Profile directories are boundaries only until their implementation phase begins.
+The authentication and request flows live under `Features`. The tab layout, Activity and Profile are composed in `App/PlugApp.swift`.

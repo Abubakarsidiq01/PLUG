@@ -277,12 +277,14 @@ final class RequestScreenshotTests: XCTestCase {
             closeOffer(app)
             swipeBack(app)
             app.buttons["navigation-profile"].tap()
-            XCTAssertTrue(app.staticTexts["Your corner of PLUG"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.staticTexts["Account"].waitForExistence(timeout: 20))
             capture("marketplace-profile-\(suffix)")
             app.buttons["navigation-activity"].tap()
-            XCTAssertTrue(app.staticTexts["Your asks, in one place"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.descendants(matching: .any)["activity-summary"].waitForExistence(timeout: 20))
             capture("activity-\(suffix)")
-            app.buttons["Go to Ask"].tap()
+            let go = app.buttons["Go to Ask"]
+            reveal(go, in: app)
+            go.tap()
             let stop = app.buttons["ask-stop"]
             XCTAssertTrue(stop.waitForExistence(timeout: 20))
             reveal(stop, in: app)
@@ -298,7 +300,7 @@ final class RequestScreenshotTests: XCTestCase {
             XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 20))
             enterGuest(app)
             // Signing in resets the app to Ask once the session loads; open Profile after that.
-            let profileTitle = app.staticTexts["Your corner of PLUG"]
+            let profileTitle = app.staticTexts["Account"]
             for _ in 0..<3 where !profileTitle.waitForExistence(timeout: 3) { app.buttons["navigation-profile"].tap() }
             XCTAssertTrue(profileTitle.exists)
             let signOut = app.buttons["Sign out"]

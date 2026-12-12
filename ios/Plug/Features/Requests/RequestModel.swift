@@ -14,7 +14,9 @@ final class RequestModel: ObservableObject {
     var hasAsk: Bool { request != nil || placeQuestion != nil || askQuestion != nil }
     var hasActiveAsk: Bool { request?.status.canCancel == true || placeQuestion?.status == .asking }
     @Published private(set) var offers: [ServiceOffer] = []
-    @Published private(set) var isWorking = false
+    enum Operation: Equatable { case submit, answer(String), refresh, choose, cancel }
+    @Published private(set) var operation: Operation?
+    var isWorking: Bool { operation != nil }
     @Published private(set) var errorMessage: String?
     @Published private(set) var isCached = false
     @Published private(set) var refreshedAt: Date?
@@ -66,7 +68,7 @@ final class RequestModel: ObservableObject {
         let body = AskBody(text: text.trimmingCharacters(in: .whitespacesAndNewlines), location: location)
         if createAttempt?.body != body { createAttempt = (body, UUID().uuidString) }
         guard let attempt = createAttempt else { return }
-        let token = begin()
+        let token = begin(.submit)
         do {
             let result = try await service.ask(attempt.body, key: attempt.key)
             guard revision == token else { return }
@@ -86,7 +88,7 @@ final class RequestModel: ObservableObject {
             answerAttempt = (question.clarificationId, value, UUID().uuidString)
         }
         guard let attempt = answerAttempt else { return }
-        let token = begin()
+        let token = begin(.answer(value))
         do {
             let result = try await service.answer(request.requestId, clarificationId: attempt.id,
                                                   value: attempt.value, key: attempt.key)
@@ -102,7 +104,7 @@ final class RequestModel: ObservableObject {
             answerAttempt = (question.clarificationId, value, UUID().uuidString)
         }
         guard let attempt = answerAttempt else { return }
-        let token = begin()
+        let token = begin(.answer(value))
         do {
             let result = try await service.answerAsk(id, clarificationId: attempt.id, value: attempt.value, key: attempt.key)
             guard revision == token else { return }
@@ -113,7 +115,7 @@ final class RequestModel: ObservableObject {
 
     func refresh() async {
         if request == nil, let askId, !isWorking, canRetry {
-            let token = begin()
+            let token = begin(.refresh)
             do {
                 let result = try await service.getAsk(askId)
                 guard revision == token else { return }
@@ -123,7 +125,7 @@ final class RequestModel: ObservableObject {
             return
         }
         guard !isWorking, canRetry, let request else { return }
-        let token = begin()
+        let token = begin(.refresh)
         do {
             let result = try await service.get(request.requestId)
             guard revision == token else { return }
@@ -139,7 +141,7 @@ final class RequestModel: ObservableObject {
               offer.source != .seed, offers.contains(where: { $0.offerId == offer.offerId }) else { return }
         if selectAttempt?.offerId != offer.offerId { selectAttempt = (offer.offerId, UUID().uuidString) }
         guard let attempt = selectAttempt else { return }
-        let token = begin()
+        let token = begin(.choose)
         do {
             let result = try await service.select(request.requestId, offerId: attempt.offerId, key: attempt.key)
             guard revision == token else { return }
@@ -153,7 +155,7 @@ final class RequestModel: ObservableObject {
             guard revision == token else { return }
             // Still being handled: keep the key so a retry replays the first choice, never a second one.
             if api.fieldCode != "request_in_progress" { selectAttempt = nil }
-            isWorking = false
+            operation = nil
             await refresh()
             guard errorMessage == nil else { return }
             switch api.fieldCode {
@@ -170,8 +172,8 @@ final class RequestModel: ObservableObject {
     /// Cancellation supersedes a GET already in flight. A late GET cannot replace the
     /// authoritative cancellation response, even if the transport ignores cancellation.
     func cancel() async {
-        guard canRetry, let request, request.status.canCancel else { return }
-        let token = begin()
+        guard operation == nil || operation == .refresh, canRetry, let request, request.status.canCancel else { return }
+        let token = begin(.cancel)
         do {
             let result = try await service.cancel(request.requestId)
             guard revision == token else { return }
@@ -204,10 +206,10 @@ final class RequestModel: ObservableObject {
         else if hasAsk { isCached = true }
     }
 
-    private func begin() -> UUID {
+    private func begin(_ pending: Operation) -> UUID {
         polling?.cancel()
         revision = UUID()
-        isWorking = true
+        operation = pending
         errorMessage = nil
         retryAfter = nil
         return revision
@@ -239,7 +241,7 @@ final class RequestModel: ObservableObject {
     }
     private func finish(_ token: UUID) {
         guard revision == token else { return }
-        isWorking = false
+        operation = nil
         if errorMessage == nil { schedulePolling() }
     }
     private func schedulePolling() {

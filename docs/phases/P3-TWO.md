@@ -1,20 +1,8 @@
-# P3 · Person Two (Windows) — Provider inbox, offers, SMS channel and trust score v1
+# P3 · Additional verification and web checklist
 
-> **Before you start:** read `PROJECT_STATE.json` at the repository root.
-> If `current_phase` is not `P3`, you are in the wrong file.
-> If `owner` is not `person_two`, check `next_actions` — there may
-> still be an entry assigned to you further down the list.
+Person One owns this work under [the current ownership policy](../OWNERSHIP.md). Earlier staffing assignments below are historical. Complete the iOS flows first.
 
-| | |
-|---|---|
-| **Phase** | P3 — Provider inbox, offers, SMS channel and trust score v1 |
-| **Gate** | G3 |
-| **Duration** | ~2 weeks |
-| **You own** | public web, admin console, contracts, fixtures, QA, security testing |
-| **Your directories** | `/web, /tests, /fixtures, /design` |
-| **You never** | Xcode, SwiftUI builds, Keychain implementation, TestFlight, Apple signing, APNs certificates, production database access, or any change to /backend, /ios, /infra, /db |
-| **Manual section** | §27.4 |
-| **Other lane** | `docs/phases/P3-ONE.md` |
+**Manual section** §27.4
 
 **Outcome this phase must reach**
 A matched provider receives the request in their own inbox, sends a real offer with a price and a time, and the asker chooses between real offers that carry a score. On the SMS side: an app request reaches an opted-in supplier by text, a real reply becomes one validated offer, and a selected offer becomes a reservation that only a supplier event can confirm.

@@ -10,11 +10,10 @@
 | **Phase** | P3 — Provider inbox, offers, SMS channel and trust score v1 |
 | **Gate** | G3 |
 | **Duration** | ~2 weeks |
-| **You own** | backend, iOS, infrastructure, production |
-| **Your directories** | `/backend, /ios, /infra, /db` |
-| **You never** | nothing is off-limits, but /web, /tests, /fixtures and /design belong to Person Two — request changes there rather than making them |
+| **Owner** | Person One, all project areas under [the current policy](../OWNERSHIP.md) |
+| **Priority** | iOS and its APIs first, then web and admin |
 | **Manual section** | §27.4 |
-| **Other lane** | `docs/phases/P3-TWO.md` |
+| **Additional work** | `docs/phases/P3-TWO.md` remains a checklist for Person One |
 
 **Outcome this phase must reach**
 A matched provider receives the request in their own inbox, sends a real offer with a price and a time, and the asker chooses between real offers that carry a score. On the SMS side: an app request reaches an opted-in supplier by text, a real reply becomes one validated offer, and a selected offer becomes a reservation that only a supplier event can confirm.
@@ -33,7 +32,7 @@ A matched provider receives the request in their own inbox, sends a real offer w
 **Why it matters**
 Phase 3 was already the supplier phase. It now carries two channels instead of one. It also touches real people's phones. Every control here — consent, fan-out caps, STOP handling, signature verification, idempotency — exists because getting it wrong means texting a real business that never agreed to hear from you.
 
-You are the final technical authority on this phase. If something here conflicts with a decision Person Two made in the web lane, the contract decides — not seniority.
+Person One makes technical decisions and keeps all clients aligned with the frozen contract.
 
 ---
 
@@ -81,9 +80,7 @@ You are the final technical authority on this phase. If something here conflicts
 
 ## 0. Before any code — the contract
 
-This phase does not start with code. It starts with a fifteen-minute session
-with the other person, which produces one merged pull request in `/contracts`
-covering:
+Person One reviews and merges the contract pull request before implementation. The contract covers the following items.
 
 - Supplier profile, consent, service-area and verification-status schemas
 - Outbound message templates and the inbound command grammar
@@ -94,8 +91,7 @@ covering:
 - Offer schema shared by the SMS and in-app paths
 - Trust-score v1 fields on the provider resource
 
-Nothing below this line begins until that pull request has merged with both
-approvals. If you find yourself writing an endpoint that is not in the contract,
+If you find yourself writing an endpoint that is not in the contract,
 stop and open a contract pull request instead.
 
 ---
@@ -142,18 +138,12 @@ you go, and open one pull request per step or per small group of related steps.
 
 ---
 
-## 3. When you work with the other person
+## 3. Person One review checkpoints
 
-1. The contract session for supplier, message and offer schemas.
-2. The design checkpoint for supplier SMS copy — this is Person Two's authored surface and it reaches real businesses.
-3. The connected checkpoint, with a real opted-in test phone.
-4. Supplier onboarding operations, throughout the phase.
-
-Outside these moments, work asynchronously. The fixtures in `/fixtures` are the
-shared truth while the lanes are split — not a screenshot, not a message, not a
-verbal description.
-
----
+1. Check supplier, message and offer schemas against the fixtures.
+2. Review SMS copy and parser behavior together before enabling delivery.
+3. Run separate asker and provider sessions on real staging. Use only a consented test phone for live SMS.
+4. Record supplier consent and onboarding evidence throughout the phase.
 
 ## 4. Tests that must pass
 
@@ -225,10 +215,8 @@ Store everything under `evidence/P3/`:
 1. Run the audit prompt from §8.4 of the manual against your surface.
 2. Fix or formally except every critical and high finding. An exception needs an
    owner, a mitigation and an expiry date.
-3. Run the connected checkpoint with the other person. Both of you, at the same
-   time, against real staging.
-4. Append the `G3` entry to `gate_log` in `PROJECT_STATE.json`, with both
-   signatures, the evidence path and any known limitation.
+3. Verify separate asker and provider sessions against real staging.
+4. Record the G3 decision in `PROJECT_STATE.json` with Person One’s sign-off, the evidence path and known limitations.
 5. Set `current_phase` to the next phase and rewrite `next_actions`.
 6. Book the next phase's contract session before you close the laptop.
 

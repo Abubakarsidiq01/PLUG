@@ -1,6 +1,6 @@
 # Contributor workflow
 
-Use this workflow on both machines before making project changes.
+Person One owns the entire project. Follow [the ownership policy](OWNERSHIP.md) and prioritize iOS before web.
 
 ## Step 1 — before you write anything
 
@@ -36,8 +36,7 @@ Use this workflow on both machines before making project changes.
 8. Every retryable mutation needs an idempotency key.
 9. Update `PROJECT_STATE.json` in the same change. A change that does not move
    the state is not finished.
-10. Mark a gate passed only with actual engineer approvals, verification evidence
-    and accepted deferrals; do not infer approval from a merged PR.
+10. Mark a gate passed only after Person One reviews verification evidence and accepts any deferrals. A merged PR alone cannot pass a gate.
 
 ## Step 3 — include in the handoff
 

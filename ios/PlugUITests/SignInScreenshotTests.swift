@@ -101,10 +101,14 @@ final class SignInScreenshotTests: XCTestCase {
     func testPhoneAvailabilityIsExplained() {
         let app = launch(largestText: false, phoneEnabled: false)
         XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["Continue with Apple"].exists)
+        XCTAssertFalse(app.buttons["Continue with phone"].exists)
+        XCTAssertFalse(app.staticTexts["Unavailable in this build"].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Find a service")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Check a place")).firstMatch.exists)
         screenshot("10-unified")
-        app.buttons["Continue with phone"].tap()
-        XCTAssertTrue(app.staticTexts["Phone sign-in is not available yet"].waitForExistence(timeout: 5))
+        app.buttons["Trouble signing in?"].tap()
+        app.buttons["Phone number"].tap()
+        XCTAssertTrue(app.staticTexts["Text message sign-in is currently unavailable."].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Send me a code"].exists)
         XCTAssertTrue(app.buttons["Other sign-in methods"].isHittable)
     }
@@ -184,7 +188,7 @@ final class SignInScreenshotTests: XCTestCase {
         screenshot("05-signed-in-as-guest-\(suffix)")
         app.buttons["Profile"].tap()
         // The guest limit and the upgrade action must both be reachable.
-        let guestSection = app.staticTexts["Make yourself at home"]
+        let guestSection = app.staticTexts["Keep your guest requests"]
         for _ in 0..<5 where !guestSection.exists { app.swipeUp() }
         XCTAssertTrue(guestSection.waitForExistence(timeout: 5))
         screenshot("06-guest-profile-\(suffix)")

@@ -39,11 +39,6 @@ struct CodeEntryView: View {
                     .foregroundStyle(PlugTokens.Color.ink600)
             }
 
-            if code.count != 6 && problem != .expired {
-                Text("Enter all six digits to continue.")
-                    .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
-            }
-
             if problem == .expired {
                 PlugPrimaryButton(title: "Request a new code", action: onResend)
             } else {
@@ -52,7 +47,7 @@ struct CodeEntryView: View {
             }
 
             if problem != .expired {
-                Button("Resend code", action: onResend)
+                Button("Resend code", systemImage: "arrow.clockwise", action: onResend)
                     .disabled(!canResend)
                     .buttonStyle(AuthActionStyle())
                 if !canResend {
@@ -60,7 +55,7 @@ struct CodeEntryView: View {
                         .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
                 }
             }
-            Button("Change phone number", action: onStartOver)
+            Button("Change phone number", systemImage: "pencil", action: onStartOver)
                 .buttonStyle(AuthActionStyle())
 
         }

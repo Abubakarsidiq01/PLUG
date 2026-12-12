@@ -37,69 +37,84 @@ struct ProviderOnboardingView: View {
     @State private var accepting = true
     @State private var radiusChanged = false
     @State private var availabilityChanged = false
-    @State private var isWorking = false
+    private enum Operation { case suggest, save }
+    @State private var operation: Operation?
+    private var isWorking: Bool { operation != nil }
     @State private var errorMessage: String?
     @State private var toast: String?
     @FocusState private var describing: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @ViewBuilder private var serviceSettings: some View {
+        DisclosureGroup(isExpanded: $showingBusiness) {
+            businessStep.padding(.top, PlugTokens.Space.s4)
+        } label: {
+            HStack(spacing: PlugTokens.Space.s3) {
+                BusinessPortrait(name: optional(businessName) ?? "Your business", photo: photo, size: PlugTokens.Layout.portraitMedium)
+                VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
+                    Text("Business profile").plugText(.title3)
+                        .accessibilityIdentifier("provider-business-section")
+                    Text("Photo, about and links. Optional.").plugText(.caption).foregroundStyle(PlugTokens.Color.ink600)
+                }
+                .multilineTextAlignment(.leading)
+            }
+        }.marketCard()
+        radiusStep.marketCard()
+        availabilityStep.marketCard()
+        if needsLicence { licenceStep }
+        baseStep.marketCard()
+        if current != nil {
+            Toggle("Receive matching requests", isOn: $accepting)
+                .plugText(.title3).tint(PlugTokens.Color.brandGreen)
+                .frame(minHeight: PlugTokens.minTouchTarget)
+        }
+    }
+
+    @ViewBuilder private var saveControls: some View {
+        Button { Task { await save() } } label: {
+            ActionLabel(saveTitle, icon: accepting ? "checkmark" : "pause.circle",
+                        busy: operation == .save, progress: "Saving…")
+        }
+            .buttonStyle(FlowActionStyle(primary: true))
+            .disabled(isWorking || photoLoading || location.location == nil || slots.isEmpty || (needsLicence && !licenceValid))
+            .accessibilityIdentifier("provider-save")
+        if location.location == nil { caption("Set your work location to save.") }
+    }
+
+    @ViewBuilder private var serviceForm: some View {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
+            // The sheet's name is in the navigation bar, so it stays visible however far the
+            // sheet is scrolled; at the largest sizes a header title went under Cancel.
+            Text(current == nil ? "Your services" : "Edit services")
+                .plugText(.display).foregroundStyle(PlugTokens.Color.ink900)
+                .fixedSize(horizontal: false, vertical: true)
+            // Honest about what is not live yet: matching uses these settings, delivery does not exist.
+            if let inboxAvailable {
+                caption(inboxAvailable ? "Requests that match these settings arrive in your Inbox."
+                        : "Your settings are saved for matching. Inbox delivery and booking are not available yet.")
+            }
+            describeStep.marketCard()
+            if !proposed.isEmpty || !unmatched.isEmpty || !ownSkills.isEmpty { skillsStep }
+            if hasSkills {
+                serviceSettings
+            }
+            if let errorMessage {
+                PlugNotice(message: errorMessage, tone: .alert)
+            }
+            if hasSkills {
+                saveControls
+            }
+        }
+        .foregroundStyle(PlugTokens.Color.ink900)
+        .disabled(isWorking)
+        .frame(maxWidth: PlugTokens.Layout.measure, alignment: .leading).frame(maxWidth: .infinity)
+        .padding(.horizontal, PlugTokens.Space.s4).padding(.vertical, PlugTokens.Space.s6)
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
-                    // The sheet's name is in the navigation bar, so it stays visible however far the
-                    // sheet is scrolled; at the largest sizes a header title went under Cancel.
-                    Text("Tell people nearby what you do.")
-                        .plugText(.display).foregroundStyle(PlugTokens.Color.ink900)
-                        .fixedSize(horizontal: false, vertical: true)
-                    // Honest about what is not live yet: matching uses these settings, delivery does not exist.
-                    if let inboxAvailable {
-                        caption(inboxAvailable ? "Requests that match these settings arrive in your Inbox."
-                                : "Your settings are saved for matching. Inbox delivery and booking are not available yet.")
-                    }
-                    describeStep.marketCard()
-                    if !proposed.isEmpty || !unmatched.isEmpty || !ownSkills.isEmpty { skillsStep }
-                    if hasSkills {
-                        DisclosureGroup(isExpanded: $showingBusiness) {
-                            businessStep.padding(.top, PlugTokens.Space.s4)
-                        } label: {
-                            HStack(spacing: PlugTokens.Space.s3) {
-                                BusinessPortrait(name: optional(businessName) ?? "Your business", photo: photo, size: PlugTokens.Layout.portraitMedium)
-                                VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
-                                    Text("Business profile").plugText(.title3)
-                                        .accessibilityIdentifier("provider-business-section")
-                                    Text("Photo, about and links. Optional.").plugText(.caption).foregroundStyle(PlugTokens.Color.ink600)
-                                }
-                                .multilineTextAlignment(.leading)
-                            }
-                        }.marketCard()
-                        radiusStep.marketCard()
-                        availabilityStep.marketCard()
-                        if needsLicence { licenceStep }
-                        baseStep.marketCard()
-                        if current != nil {
-                            Toggle("Receive matching requests", isOn: $accepting)
-                                .plugText(.title3).tint(PlugTokens.Color.brandGreen)
-                                .frame(minHeight: PlugTokens.minTouchTarget)
-                        }
-                    }
-                    if let errorMessage {
-                        PlugNotice(message: errorMessage, tone: .alert)
-                    }
-                    if hasSkills {
-                        Button(isWorking ? "Saving…" : saveTitle) { Task { await save() } }
-                            .buttonStyle(FlowActionStyle(primary: true))
-                            .disabled(isWorking || photoLoading || location.location == nil || slots.isEmpty || (needsLicence && !licenceValid))
-                            .accessibilityIdentifier("provider-save")
-                        caption(inboxAvailable.map { $0 ? "Private test. You can reply to matching requests from your Inbox."
-                                : "Private test. Your settings are saved for matching. Inbox delivery and booking are not available yet." }
-                                ?? "Private test. Your settings are saved for matching.")
-                    }
-                }
-                .foregroundStyle(PlugTokens.Color.ink900)
-                .disabled(isWorking)
-                .frame(maxWidth: PlugTokens.Layout.measure, alignment: .leading).frame(maxWidth: .infinity)
-                .padding(.horizontal, PlugTokens.Space.s4).padding(.vertical, PlugTokens.Space.s6)
+                serviceForm
             }
             .scrollDismissesKeyboard(.interactively)
             .background(PlugTokens.Color.paper)
@@ -148,12 +163,13 @@ struct ProviderOnboardingView: View {
                 BusinessPortrait(name: optional(businessName) ?? "Your business", photo: photo, size: PlugTokens.Layout.portraitLarge)
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
                     PhotosPicker(selection: $selectedPhoto, matching: .images) {
-                        Text(photoLoading ? "Preparing photo…" : photo == nil ? "Add business photo" : "Change photo")
+                        ActionLabel(photo == nil ? "Add business photo" : "Change photo", icon: "photo",
+                                    busy: photoLoading, progress: "Preparing photo…")
                     }
                     .buttonStyle(PlugButtonStyle(kind: .secondary, fullWidth: false))
                     .disabled(photoLoading)
                     if photo != nil {
-                        Button("Remove photo") { photo = nil; selectedPhoto = nil }
+                        Button("Remove photo", systemImage: "trash") { photo = nil; selectedPhoto = nil }
                             .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
                     }
                 }
@@ -174,13 +190,13 @@ struct ProviderOnboardingView: View {
                     PlugTextField(title: "\(link.label.isEmpty ? "Link" : link.label) URL (optional)", text: $link.url)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     if !link.url.isEmpty {
-                        Button("Remove \(link.label.isEmpty ? "link" : link.label)") { link.url = "" }
+                        Button("Remove \(link.label.isEmpty ? "link" : link.label)", systemImage: "minus.circle") { link.url = "" }
                             .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
                     }
                 }
             }
             if links.count < 5 {
-                Button("Add another link") { links.append(BusinessLinkDraft(label: "")) }
+                Button("Add another link", systemImage: "link.badge.plus") { links.append(BusinessLinkDraft(label: "")) }
                     .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
             }
             caption("Use a full https:// link. Clear any field to stop sharing it.")
@@ -216,7 +232,7 @@ struct ProviderOnboardingView: View {
             ZStack(alignment: .topLeading) {
                 // Wraps at large sizes and meets the contrast floor, unlike the system placeholder.
                 if description.isEmpty {
-                    Text("For example: Wig install").plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
+                    Text("Wig installation, for example").plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
                         .fixedSize(horizontal: false, vertical: true)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
@@ -231,13 +247,15 @@ struct ProviderOnboardingView: View {
                                   lineWidth: describing ? 1.5 : PlugShape.rule))
                 .accessibilityLabel("What do you do?")
                 .accessibilityIdentifier("provider-description")
-            Button("Add skill") {
+            Button("Add skill", systemImage: "plus") {
                 let label = description.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard (3...40).contains(label.count), ownSkills.count < 5 else { return }
-                if !ownSkills.contains(where: { $0.caseInsensitiveCompare(label) == .orderedSame }) {
-                    ownSkills.append(label)
-                    toast = "Added \(label)"
+                guard !ownSkills.contains(where: { $0.caseInsensitiveCompare(label) == .orderedSame }) else {
+                    errorMessage = "That skill is already on your list."
+                    return
                 }
+                ownSkills.append(label)
+                toast = "Added \(label)"
                 description = ""
                 describing = false
                 errorMessage = nil
@@ -246,7 +264,9 @@ struct ProviderOnboardingView: View {
             .disabled(isWorking || !(3...40).contains(description.trimmingCharacters(in: .whitespacesAndNewlines).count) || ownSkills.count >= 5)
             .accessibilityIdentifier("provider-add-skill")
             caption("Add one skill at a time, 3 to 40 characters.")
-            Button(isWorking && proposed.isEmpty ? "Reading…" : "Find my skills") { Task { await propose() } }
+            Button { Task { await propose() } } label: {
+                ActionLabel("Find my skills", icon: "magnifyingglass", busy: operation == .suggest, progress: "Finding skills…")
+            }
                 .buttonStyle(RequestTextActionStyle())
                 .disabled(isWorking || description.trimmingCharacters(in: .whitespacesAndNewlines).count < 3)
         }
@@ -362,19 +382,19 @@ struct ProviderOnboardingView: View {
             if let label = location.label, location.location != nil {
                 valueRow("Base", label, last: true)
                 // Set already: the way to change it steps back so the save action leads.
-                Button(location.isWorking ? "Finding location…" : "Update location") { location.useDeviceLocation() }
+                Button(location.isWorking ? "Finding location…" : "Update location", systemImage: "location") { location.useDeviceLocation() }
                     .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
                     .disabled(location.isWorking)
             } else {
                 caption("Approximate only. People who ask never see your address.")
-                Button(location.isWorking ? "Finding location…" : "Use my approximate location") { location.useDeviceLocation() }
+                Button(location.isWorking ? "Finding location…" : "Use my approximate location", systemImage: "location") { location.useDeviceLocation() }
                     .buttonStyle(FlowActionStyle()).disabled(location.isWorking)
             }
             if let error = location.errorMessage {
                 Text(error).plugText(.bodySmall).foregroundStyle(PlugTokens.Color.alert600)
                 PlugTextField(title: "Street address and city", text: $location.address)
                     .textContentType(.fullStreetAddress)
-                Button("Use this address") { Task { await location.resolveAddress() } }
+                Button("Use this address", systemImage: "mappin") { Task { await location.resolveAddress() } }
                     .buttonStyle(FlowActionStyle()).disabled(location.isWorking || location.address.isEmpty)
             }
         }
@@ -415,10 +435,11 @@ struct ProviderOnboardingView: View {
     }
 
     private func propose() async {
+        guard !isWorking else { return }
         describing = false
-        isWorking = true
+        operation = .suggest
         errorMessage = nil
-        defer { isWorking = false }
+        defer { operation = nil }
         do {
             let result = try await service.proposeSkills(description.trimmingCharacters(in: .whitespacesAndNewlines))
             proposed = result.skills
@@ -430,10 +451,10 @@ struct ProviderOnboardingView: View {
     }
 
     private func save() async {
-        guard let base = location.location, !photoLoading else { return }
-        isWorking = true
+        guard !isWorking, let base = location.location, !photoLoading else { return }
+        operation = .save
         errorMessage = nil
-        defer { isWorking = false }
+        defer { operation = nil }
         let windows = Slot.allCases.filter(slots.contains).map { AvailabilityWindow(days: days, from: $0.from, to: $0.to) }
         var setup = ProviderSetup(skillTags: proposed.map(\.tag).filter(chosen.contains),
                                   travelRadiusM: radiusChanged ? radius.rawValue : (current?.travelRadiusM ?? radius.rawValue),
