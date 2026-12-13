@@ -76,6 +76,17 @@ class IntentAdapterTest {
             assertThat(ask(adapter, "Something").askType()).isEqualTo(IntentAdapter.AskType.UNCLEAR);
         }
     }
+    @Test void allFourIosPlacePromptsKeepThePlaceNameWhenTheModelIsUnavailable() {
+        try (var adapter = adapter(NONE)) {
+            for (String prompt : List.of("How busy is %s right now?", "How long is the line at %s right now?",
+                    "Is it open right now at %s?", "Is parking easy at %s right now?")) {
+                var result = ask(adapter, prompt.formatted("Market Square on Main"));
+                assertThat(result.askType()).as(prompt).isEqualTo(IntentAdapter.AskType.PLACE_QUESTION);
+                assertThat(result.placeName()).isEqualTo("Market Square on Main");
+            }
+        }
+    }
+
     @Test void modelMustSupplyEverySchemaFieldAndAtMostFiveTags() throws Exception {
         String valid = "{\"ask_type\":\"service_request\",\"skill_tags\":[\"nails\"],"
                 + "\"place_name\":null,\"budget_cents\":null,\"needed_by\":null,\"max_distance_m\":null,\"service_label\":null,\"restricted\":false}";

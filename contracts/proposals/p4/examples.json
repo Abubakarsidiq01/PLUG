@@ -1,0 +1,26 @@
+{
+  "LiveContext": {"topic":"parking","places":[{"place_id":"plc_demo","name":"Market Square"}]},
+  "LiveCheckCreate": {"place_id":"plc_demo","topic":"line"},
+  "ScoutPreference": {"enabled":true,"initials":"AB","latitude":30,"longitude":-97},
+  "ScoutNotification": {"task_id":"tsk_demo"},
+  "ScoutTask": {"task_id":"tsk_demo","place_id":"plc_demo","place_name":"Market Square","topic":"line","expires_at":"2026-12-13T12:05:00Z"},
+  "ScoutReply": {"topic":"line","option":"6-10"},
+  "PlaceObservation": {"place_id":"plc_demo","reply":{"topic":"line","option":"6-10"},"observed_at":"2026-12-13T12:01:00Z","expires_at":"2026-12-13T12:16:00Z"},
+  "ScoutReceipt": {"task_id":"tsk_demo","outcome":"accepted","credits_awarded":1},
+  "LiveCheck": {
+    "check_id":"chk_demo","place_id":"plc_demo","topic":"line","status":"closed",
+    "progress":{"notified":2,"opened":2,"answered":2},"expires_at":"2026-12-13T12:05:00Z",
+    "result":{
+      "status":"answered","web_answer":null,
+      "answer":{
+        "value":"6–10 min","summary":"Two people reported a wait of 6 to 10 minutes.",
+        "truth_label":"confirmed","expires_at":"2026-12-13T12:03:30Z",
+        "sources":[{"initials":"AB","answered_at":"2026-12-13T12:01:00Z"},{"initials":"CD","answered_at":"2026-12-13T12:01:30Z"}]
+      }
+    }
+  },
+  "NowResult": {
+    "status":"unknown","answer":null,
+    "web_answer":{"headline":"Usually quiet","summary":"The published pattern describes quieter mornings.","source_name":"Demo market guide","retrieved_at":"2026-12-13T12:00:00Z","verified":false,"truth_label":"not_verified"}
+  }
+}

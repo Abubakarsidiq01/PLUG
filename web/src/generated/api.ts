@@ -1122,10 +1122,257 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a public place condition without starting outreach */
+        get: operations["getNow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live-checks/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List approved public places for the pilot */
+        get: operations["listLivePlaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask eligible nearby Scouts a structured question
+         * @description Allow four new checks per requester in a rolling hour across all places and topics. Count stopped and closed checks. Replay identical retries before checking the cap. Reads and rejected attempts do not count. Return 429 with Retry-After in seconds until the oldest counted check reaches one hour.
+         */
+        post: operations["createLiveCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live-checks/{check_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                check_id: string;
+            };
+            cookie?: never;
+        };
+        /** Read your check with freshness recalculated */
+        get: operations["getLiveCheck"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/live-checks/{check_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                check_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop inviting and answering for this check */
+        post: operations["stopLiveCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scout/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the signed-in member's availability deadline */
+        get: operations["getScoutAvailability"];
+        /** Opt in or opt out and invalidate pending invitations */
+        put: operations["setScoutPreference"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scout/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Show your active invitations */
+        get: operations["listScoutTasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scout/tasks/{task_id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit one structured observation or skip */
+        post: operations["answerScoutTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Read-only public place matches. Zero choices means a branch cannot be distinguished safely. */
+        LiveContext: {
+            topic: components["schemas"]["NowTopic"];
+            places: {
+                place_id: components["schemas"]["Place"]["place_id"];
+                name: string;
+            }[];
+        };
+        /** @enum {string} */
+        NowTopic: "busy" | "line" | "open" | "parking";
+        LiveCheckCreate: {
+            place_id: components["schemas"]["Place"]["place_id"];
+            topic: components["schemas"]["NowTopic"];
+        };
+        ScoutPreference: {
+            enabled: boolean;
+            initials?: string;
+            latitude?: number;
+            longitude?: number;
+        };
+        ScoutNotification: {
+            task_id: string;
+        };
+        ScoutTask: {
+            task_id: string;
+            place_id: components["schemas"]["Place"]["place_id"];
+            place_name: string;
+            topic: components["schemas"]["NowTopic"];
+            /** Format: date-time */
+            expires_at: string;
+        };
+        ScoutReply: {
+            topic: components["schemas"]["NowTopic"];
+            option: string;
+        } & ({
+            /** @constant */
+            topic?: "busy";
+            /** @enum {unknown} */
+            option?: "quiet" | "moderate" | "busy" | "skip";
+        } | {
+            /** @constant */
+            topic?: "line";
+            /** @enum {unknown} */
+            option?: "none" | "1-5" | "6-10" | "11-15" | "16-30" | "31+" | "skip";
+        } | {
+            /** @constant */
+            topic?: "open";
+            /** @enum {unknown} */
+            option?: "open" | "closed" | "skip";
+        } | {
+            /** @constant */
+            topic?: "parking";
+            /** @enum {unknown} */
+            option?: "easy" | "limited" | "full" | "skip";
+        });
+        /** @description Internal projection of an eligible human report. The server supplies both timestamps. */
+        PlaceObservation: {
+            place_id: components["schemas"]["Place"]["place_id"];
+            reply: components["schemas"]["ScoutReply"] & unknown;
+            /** Format: date-time */
+            observed_at: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        ScoutReceipt: {
+            task_id: string;
+            /** @enum {unknown} */
+            outcome: "accepted" | "skipped";
+            credits_awarded: number;
+        };
+        HumanReport: components["schemas"]["PlaceAnswer"] & {
+            /** @enum {unknown} */
+            truth_label?: "confirmed" | "recent" | "estimated";
+            sources?: unknown[];
+        };
+        WebFallback: {
+            headline: components["schemas"]["WebAnswer"]["headline"];
+            summary: components["schemas"]["WebAnswer"]["summary"];
+            source_name: components["schemas"]["WebAnswer"]["source_name"];
+            /** Format: date-time */
+            retrieved_at: string;
+            /** @constant */
+            truth_label: "not_verified";
+            /** @constant */
+            verified: false;
+        };
+        NowResult: {
+            /** @enum {unknown} */
+            status: "answered" | "unknown";
+            answer: null | components["schemas"]["HumanReport"];
+            web_answer: null | components["schemas"]["WebFallback"];
+        };
+        LiveCheck: {
+            check_id: string;
+            place_id: components["schemas"]["Place"]["place_id"];
+            topic: components["schemas"]["NowTopic"];
+            /** @enum {unknown} */
+            status: "asking" | "closed" | "stopped";
+            progress: components["schemas"]["PlaceQuestion"]["progress"];
+            /** Format: date-time */
+            expires_at: string;
+            result: null | components["schemas"]["NowResult"];
+        };
         HealthResponse: {
             /** @constant */
             status: "UP";
@@ -1378,8 +1625,9 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
-        /** @description A question about a public place (manual v4 §12A). Phase 2 classifies and records it; the people-nearby pipeline is Phase 4, so until it exists the server answers status unknown with real zero counts, answer null and web_answer null. Unknown is a designed state, never hidden. */
+        /** @description A question about a public place. A unique approved place may include existing human evidence without inviting anyone. Progress only counts outreach from this question. Multiple matches require explicit selection before reading a branch or starting outreach. */
         PlaceQuestion: {
+            live_context?: components["schemas"]["LiveContext"];
             question_id: string;
             text: string;
             /** @description The public place as the person named it. Null when none was named. */
@@ -1421,6 +1669,8 @@ export interface components {
             retrieved_at: string;
             /** @constant */
             truth_label: "not_verified";
+            /** @constant */
+            verified: false;
         };
         SkillTag: {
             tag: components["schemas"]["Category"];
@@ -4061,6 +4311,269 @@ export interface operations {
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    getNow: {
+        parameters: {
+            query: {
+                place_id: components["schemas"]["Place"]["place_id"];
+                topic: components["schemas"]["NowTopic"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current answer or Unknown */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NowResult"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listLivePlaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Public names and opaque identifiers only */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        places: {
+                            place_id: components["schemas"]["Place"]["place_id"];
+                            name: string;
+                        }[];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    createLiveCheck: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated, stable across every retry of the same logical action (a UUID works). Stored per account with a hash of the body: the same key and body return the original response unchanged; the same key with a different body is 409 conflict with details[0].code = idempotency_key_reused; a duplicate arriving while the first is still running is 409 with request_in_progress. Missing or malformed is 400 with details[0].field = Idempotency-Key. Keys are kept for 24 hours (manual.docx §19.2). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveCheckCreate"];
+            };
+        };
+        responses: {
+            /** @description Check and latest result */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveCheck"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["RestrictedIntent"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getLiveCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                check_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Check and latest result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveCheck"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    stopLiveCheck: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated, stable across every retry of the same logical action (a UUID works). Stored per account with a hash of the body: the same key and body return the original response unchanged; the same key with a different body is 409 conflict with details[0].code = idempotency_key_reused; a duplicate arriving while the first is still running is 409 with request_in_progress. Missing or malformed is 400 with details[0].field = Idempotency-Key. Keys are kept for 24 hours (manual.docx §19.2). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                check_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Check and latest result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveCheck"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getScoutAvailability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Null when off or expired */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: date-time */
+                        available_until: string | null;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    setScoutPreference: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScoutPreference"];
+            };
+        };
+        responses: {
+            /** @description Saved preference */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        enabled: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listScoutTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Only unexpired assignments for this member */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        tasks: components["schemas"]["ScoutTask"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    answerScoutTask: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated, stable across every retry of the same logical action (a UUID works). Stored per account with a hash of the body: the same key and body return the original response unchanged; the same key with a different body is 409 conflict with details[0].code = idempotency_key_reused; a duplicate arriving while the first is still running is 409 with request_in_progress. Missing or malformed is 400 with details[0].field = Idempotency-Key. Keys are kept for 24 hours (manual.docx §19.2). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScoutReply"];
+            };
+        };
+        responses: {
+            /** @description The same receipt is returned on replay */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScoutReceipt"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
         };
     };
 }

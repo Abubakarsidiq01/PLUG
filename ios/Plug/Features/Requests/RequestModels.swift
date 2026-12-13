@@ -138,6 +138,21 @@ struct ServiceRequest: Decodable, Equatable {
         }
     }
 
+    /// Polling can finish a booking while VoiceOver focus remains elsewhere on the page.
+    func bookingAnnouncement(after previous: Reservation?) -> String? {
+        guard let previous, previous.status == .pending, let reservation,
+              reservation.reservationId == previous.reservationId else { return nil }
+        switch reservation.status {
+        case .confirmed:
+            return "Your provider confirmed the booking."
+        case .released, .timedOut:
+            return isRecovering ? "Nothing was booked. You can choose another offer."
+                : "The provider didn’t confirm. Nothing was booked."
+        case .canceled: return "Booking canceled."
+        case .pending: return nil
+        }
+    }
+
     /// The provider released the reservation or let it lapse, and other live offers remain.
     var isRecovering: Bool {
         status == .ranked && [.released, .timedOut].contains(reservation?.status)
@@ -293,11 +308,61 @@ struct PlaceQuestion: Decodable, Equatable {
     let webAnswer: WebAnswer?
     let createdAt: Date
     let expiresAt: Date
+    let liveContext: LiveContext?
+    /// Never infer a new truth label locally. Hide the server's value once it expires.
+    func currentAnswer(at now: Date) -> PlaceAnswer? {
+        guard status == .answered, let answer, answer.expiresAt > now else { return nil }
+        return answer
+    }
+
     var isValid: Bool {
-        progress.notified >= 0 && progress.opened >= 0 && progress.answered >= 0
-            && progress.opened <= progress.notified && progress.answered <= progress.notified
-            && (status == .answered) == (answer != nil) && expiresAt > createdAt
-            && (webAnswer?.truthLabel ?? .notVerified) == .notVerified
+        guard progress.notified >= 0, progress.opened >= 0, progress.answered >= 0,
+              progress.opened <= progress.notified, progress.answered <= progress.notified,
+              (status == .answered) == (answer != nil), expiresAt > createdAt else { return false }
+        if let webAnswer {
+            guard status == .unknown, progress.answered == 0, webAnswer.isValid,
+                  liveContext == nil || liveContext?.places.count == 1
+            else { return false }
+        }
+        if let liveContext {
+            guard liveContext.isValid else { return false }
+            if let answer {
+                guard liveContext.places.count == 1, liveContext.places.first?.name == placeName else { return false }
+                // Earlier public reports do not count as invitations on this Ask.
+                return answer.hasValidEvidence
+            }
+        }
+        guard let answer else { return true }
+        return answer.hasValidEvidence && answer.sources.count <= progress.answered
+    }
+}
+
+/// NOW and Ask share the same web source checks.
+struct NowResult: Decodable, Equatable {
+    enum Status: String, Decodable { case answered, unknown }
+    let status: Status
+    let answer: PlaceAnswer?
+    let webAnswer: WebAnswer?
+
+    func validated() throws -> Self {
+        switch status {
+        case .answered:
+            guard answer?.hasValidEvidence == true, webAnswer == nil else {
+                throw APIError.contractViolation(requestID: nil)
+            }
+        case .unknown:
+            guard answer == nil else { throw APIError.contractViolation(requestID: nil) }
+            if let webAnswer {
+                guard webAnswer.isValid
+                else { throw APIError.contractViolation(requestID: nil) }
+            }
+        }
+        return self
+    }
+
+    func currentAnswer(at now: Date) -> PlaceAnswer? {
+        guard status == .answered, let answer, answer.hasValidEvidence, answer.expiresAt > now else { return nil }
+        return answer
     }
 }
 
@@ -309,6 +374,14 @@ struct PlaceAnswer: Decodable, Equatable {
     let truthLabel: ServiceOffer.TruthLabel
     let sources: [Source]
     let expiresAt: Date
+
+    var hasValidEvidence: Bool {
+        return [.confirmed, .recent, .estimated].contains(truthLabel)
+            && (1...20).contains(sources.count)
+            && sources.allSatisfy {
+                $0.initials.wholeMatch(of: #/[A-Z]{1,3}/#) != nil && $0.answeredAt < expiresAt
+            }
+    }
 }
 
 /// What the web says, behind a dashed outline. Never a human answer.
@@ -317,7 +390,19 @@ struct WebAnswer: Decodable, Equatable {
     let summary: String
     let sourceName: String
     let retrievedAt: Date
+    let verified: Bool?
     let truthLabel: ServiceOffer.TruthLabel
+
+    var isValid: Bool {
+        verified == false && truthLabel == .notVerified
+            && [headline, summary, sourceName].allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    var expiresAt: Date { retrievedAt.addingTimeInterval(86400) }
+
+    func canDisplay(at now: Date) -> Bool {
+        isValid && retrievedAt <= now && now < expiresAt
+    }
 }
 
 // MARK: - Provider capability on the same account (manual v4 §2.3, §12B)

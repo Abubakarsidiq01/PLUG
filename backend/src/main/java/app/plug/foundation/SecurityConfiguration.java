@@ -51,7 +51,10 @@ public class SecurityConfiguration {
             org.springframework.security.config.annotation.web.configurers.AuthorizeHttpRequestsConfigurer<HttpSecurity>
                     .AuthorizationManagerRequestMatcherRegistry auth) {
         if (requestsV2) {
-            auth.requestMatchers(HttpMethod.POST, "/v1/requests", "/v1/requests/*/clarifications", "/v1/requests/*/cancel",
+            auth.requestMatchers("/v1/scout/**").hasAuthority("SCOPE_member")
+                .requestMatchers("/v1/now", "/v1/live-checks", "/v1/live-checks/**")
+                    .hasAnyAuthority("SCOPE_guest", "SCOPE_member")
+                .requestMatchers(HttpMethod.POST, "/v1/requests", "/v1/requests/*/clarifications", "/v1/requests/*/cancel",
                             // P3.S6, P3.S10, P3.S11 and P3.S12: the controller exists only with the provider inbox on; otherwise 404.
                             "/v1/requests/*/select", "/v1/requests/*/offers", "/v1/providers/me/inbox/*/reservation",
                             "/v1/providers/me/inbox/*/decline",
@@ -85,7 +88,19 @@ public class SecurityConfiguration {
                 // for it to manage and POST /v1/auth/logout already ends the one it has.
                 .requestMatchers("/v1/me/sessions", "/v1/me/sessions/*")
                     .hasAuthority("SCOPE_" + PlugPrincipal.SCOPE_MEMBER)
-                .requestMatchers("/v1/admin/**").access(AdminStepUpAuthorization.required());
+                // Only reviewed operations get through to the service-level role checks.
+                // New admin endpoints fall through to denyAll in both security chains.
+                .requestMatchers(HttpMethod.GET, "/v1/admin/staff", "/v1/admin/providers",
+                        "/v1/admin/requests/{requestId}/matches", "/v1/admin/skills",
+                        "/v1/admin/skills/gaps", "/v1/admin/classifications", "/v1/admin/refusals",
+                        "/v1/admin/suppliers", "/v1/admin/suppliers/{supplierId}",
+                        "/v1/admin/opt-outs", "/v1/admin/messages")
+                    .access(AdminStepUpAuthorization.required())
+                .requestMatchers(HttpMethod.POST, "/v1/admin/staff/invites",
+                        "/v1/admin/staff/{userId}/disable", "/v1/admin/providers/{userId}/standing",
+                        "/v1/admin/suppliers", "/v1/admin/suppliers/{supplierId}",
+                        "/v1/admin/suppliers/{supplierId}/verification")
+                    .access(AdminStepUpAuthorization.required());
     }
 
     // Built here rather than registered as a bean on purpose. Spring Boot adds any Filter

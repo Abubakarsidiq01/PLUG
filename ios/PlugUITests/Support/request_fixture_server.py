@@ -60,6 +60,8 @@ class Handler(BaseHTTPRequestHandler):
     inbox_modes = {}
     inbox_faults = {}
     inboxes = {}
+    scout_tasks = {}
+    scout_until = {}
     counter = 0
     lock = threading.Lock()
 
@@ -174,13 +176,48 @@ class Handler(BaseHTTPRequestHandler):
             place["web_answer"] = {"headline": "Usually busy at this hour",
                                    "summary": "Popular-times data says weekday evenings are the busiest. Nobody checked today.",
                                    "source_name": "Synthetic web summary", "retrieved_at": stamp(now - timedelta(minutes=2)),
-                                   "truth_label": "not_verified"}
+                                   "truth_label": "not_verified", "verified": False}
         return {"ask_id": ask_id, "ask_type": "place_question", "request": None, "place_question": place,
                 "clarification": None, "created_at": place["created_at"]}
 
+    def live_check(self, status="asking", code=200):
+        return self.respond({"check_id": "chk_fixture", "place_id": "plc_demo", "topic": "busy",
+            "status": status, "progress": {"notified": 2, "opened": 1, "answered": 0},
+            "expires_at": stamp(datetime.now(timezone.utc) + timedelta(minutes=5)), "result": None}, code)
+
+    def fixture_account(self):
+        if self.path.startswith("/scout-fixture/"):
+            return {"user_id": "usr_scout-fixture", "type": "apple", "scopes": ["member"]}
+        return {"user_id": "usr_ios-fixture", "type": "guest", "scopes": ["guest"]}
+
+    def do_PUT(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or b"{}")
+        if self.path != "/scout-fixture/v1/scout/preferences":
+            return self.respond({}, 404)
+        if body == {"enabled": False}:
+            Handler.scout_until.pop(self.caller(), None)
+            Handler.scout_tasks.pop(self.caller(), None)
+        elif set(body) == {"enabled", "initials", "latitude", "longitude"} and body["enabled"]:
+            Handler.scout_until[self.caller()] = stamp(datetime.now(timezone.utc) + timedelta(minutes=10))
+            Handler.scout_tasks[self.caller()] = [{"task_id": "tsk_demo", "topic": "parking",
+                "place_id": "plc_demo", "place_name": "Market Square",
+                "expires_at": stamp(datetime.now(timezone.utc) + timedelta(minutes=5))}]
+        else:
+            return self.respond({}, 400)
+        return self.respond({"enabled": body["enabled"]})
+
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or b"{}")
-        path = urlparse(self.path).path
+        path = urlparse(self.path).path.removeprefix("/scout-fixture").removeprefix("/closed-fixture")
+        if path == "/v1/scout/tasks/tsk_demo/answer":
+            if body != {"topic": "parking", "option": "easy"} or not self.headers.get("Idempotency-Key"):
+                return self.respond({}, 400)
+            Handler.scout_tasks.pop(self.caller(), None)
+            return self.respond({"task_id": "tsk_demo", "outcome": "accepted", "credits_awarded": 1}, 201)
+        if path == "/v1/live-checks":
+            return self.live_check(code=201)
+        if path == "/v1/live-checks/chk_fixture/stop":
+            return self.live_check("stopped")
         if path == "/v1/auth/phone/start":
             return self.respond(fixture("auth.phone.start", "unavailable"), 503)
         if path == "/v1/auth/logout":
@@ -193,7 +230,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond({"access_token": f"pat_fixture-{guest}", "refresh_token": f"prt_fixture-{guest}",
                 "access_token_expires_at": stamp(now + timedelta(hours=1)),
                 "refresh_token_expires_at": stamp(now + timedelta(days=1)),
-                "account": {"user_id": "usr_ios-fixture", "type": "guest", "scopes": ["guest"]},
+                "account": self.fixture_account(),
                 "consent": {"current_version": "2026-09-01", "accepted_version": "2026-09-01", "accepted_at": stamp(now)}}, 201)
         if path == "/v1/asks":
             text = body["text"]
@@ -206,14 +243,27 @@ class Handler(BaseHTTPRequestHandler):
                 result["ask_id"] = ask_id
                 Handler.asks[ask_id] = {"text": text, "result": result, "polls": 0}
                 return self.respond(result, 201)
-            if "answered place" in mode:
+            if mode == "is parking easy at market square right now?":
+                result = self.place_ask(ask_id, text, "unknown")
+                result["place_question"].update(place_name="Market Square", web_answer=None,
+                    progress={"notified": 0, "opened": 0, "answered": 0},
+                    live_context={"topic": "parking", "places": [
+                        {"place_id": "plc_north", "name": "Market Square · North"},
+                        {"place_id": "plc_south", "name": "Market Square · South"}]})
+                Handler.asks[ask_id] = {"text": text, "result": result, "polls": 0}
+                return self.respond(result, 201)
+            short_answer = mode == "how long is the line at walmart on ben white?"
+            if "answered place" in mode or short_answer or mode == "how long is the line at market square?":
                 result = fixture("asks.get", "answered")
                 result["ask_id"] = ask_id
                 place = result["place_question"]
                 now = datetime.now(timezone.utc)
                 place.update(text=text, created_at=stamp(now - timedelta(minutes=1)),
                              expires_at=stamp(now + timedelta(minutes=9)))
-                place["answer"]["expires_at"] = stamp(now + timedelta(minutes=5))
+                if mode == "how long is the line at market square?":
+                    place["place_name"] = "Market Square"
+                lifetime = 12 if short_answer else 300
+                place["answer"]["expires_at"] = stamp(now + timedelta(seconds=lifetime))
                 for index, source in enumerate(place["answer"]["sources"]):
                     source["answered_at"] = stamp(now - timedelta(minutes=index + 1))
                 Handler.asks[ask_id] = {"text": text, "result": result, "polls": 0}
@@ -298,10 +348,29 @@ class Handler(BaseHTTPRequestHandler):
         self.respond({}, 404)
 
     def do_GET(self):
-        path = urlparse(self.path).path
+        path = urlparse(self.path).path.removeprefix("/scout-fixture").removeprefix("/closed-fixture")
+        if path == "/v1/scout/preferences":
+            return self.respond({"available_until": Handler.scout_until.get(self.caller())})
+        if path == "/v1/scout/tasks":
+            return self.respond({"tasks": Handler.scout_tasks.get(self.caller(), [])})
+        if path == "/v1/live-checks/places":
+            return self.respond({"places": [{"place_id": "plc_demo", "name": "Market Square"}]})
+        if path == "/v1/now":
+            return self.respond({"status": "unknown", "answer": None, "web_answer": None})
+        if path == "/v1/live-checks/chk_fixture":
+            if self.path.startswith("/closed-fixture/"):
+                now = datetime.now(timezone.utc)
+                return self.respond({"check_id": "chk_fixture", "place_id": "plc_demo", "topic": "busy",
+                    "status": "closed", "progress": {"notified": 2, "opened": 1, "answered": 0},
+                    "expires_at": stamp(now - timedelta(seconds=1)), "result": {"status": "unknown",
+                    "answer": None, "web_answer": {"headline": "Usually quiet in the afternoon",
+                    "summary": "This is a published pattern, not a live crowd count.",
+                    "source_name": "Synthetic market guide", "retrieved_at": stamp(now - timedelta(minutes=4)),
+                    "truth_label": "not_verified", "verified": False}}})
+            return self.live_check()
         if path == "/v1/me":
             return self.respond({
-                "account": {"user_id": "usr_ios-fixture", "type": "guest", "scopes": ["guest"]},
+                "account": self.fixture_account(),
                 "consent": {"current_version": "2026-09-01", "accepted_version": "2026-09-01",
                             "accepted_at": stamp(datetime.now(timezone.utc))}})
         if path == "/health":

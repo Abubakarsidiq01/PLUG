@@ -1,0 +1,240 @@
+[
+  {
+    "role": "provider",
+    "request_id": "req_ef935c3a-f406-4b47-9bb1-7dddb168ccda",
+    "method": "POST",
+    "path": "/v1/auth/guest",
+    "status": 201
+  },
+  {
+    "role": "provider",
+    "request_id": "req_dc76ea66-2fd3-494a-a5d3-c97d70d7dce0",
+    "method": "GET",
+    "path": "/v1/providers/me",
+    "status": 404
+  },
+  {
+    "role": "provider",
+    "request_id": "req_e9f818c5-673a-4d5d-9eb8-9d66e2198f80",
+    "method": "POST",
+    "path": "/v1/providers/skills/propose",
+    "status": 200
+  },
+  {
+    "role": "provider",
+    "request_id": "req_16e18f97-168c-4ab3-9531-b84553f09c1f",
+    "method": "POST",
+    "path": "/v1/providers/skills",
+    "status": 200
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-6f6f7287-3e87-498c-b09d-e031c5f0122e",
+    "method": "POST",
+    "path": "/v1/auth/guest",
+    "status": 201
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-bd957353-072c-4af6-a984-222fafad1db6",
+    "method": "POST",
+    "path": "/v1/requests",
+    "status": 201
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-cde58d6d-12ef-448a-bee4-22ed3915aaa0",
+    "method": "GET",
+    "path": "/v1/requests/{request_id}",
+    "status": 200
+  },
+  {
+    "role": "provider",
+    "request_id": "req_fc86dd7b-049e-4058-bebc-bb7504076edd",
+    "method": "GET",
+    "path": "/v1/providers/me/inbox",
+    "status": 200
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-e843f88d-4188-4990-b510-9dbf395c69f4",
+    "method": "GET",
+    "path": "/v1/requests/{request_id}",
+    "status": 200
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-2ff14e6e-a3b1-49a6-8fe6-fd6b0d262070",
+    "method": "GET",
+    "path": "/v1/requests/{request_id}",
+    "status": 200
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-217b2b5a-bb37-46df-84b1-56cb19cc9384",
+    "method": "GET",
+    "path": "/v1/requests/{request_id}",
+    "status": 200
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-75c8b9ba-4791-4d16-b3e0-33f662ebdfc6",
+    "method": "GET",
+    "path": "/v1/requests/{request_id}",
+    "status": 200
+  },
+  {
+    "role": "provider",
+    "request_id": "req_fd35355b-11d3-4ee3-a51d-5031b1d114cb",
+    "method": "GET",
+    "path": "/v1/providers/me/inbox",
+    "status": 200
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-799208d8-f9fc-43f9-8be5-d0ef7a7d0daf",
+    "method": "GET",
+    "path": "/v1/requests/{request_id}",
+    "status": 200
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-65560384-23da-4766-9c6d-5b0ef4df1f11",
+    "method": "GET",
+    "path": "/v1/requests/{request_id}",
+    "status": 200
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-a314cb61-4d50-46ad-933b-f04156924bdd",
+    "method": "GET",
+    "path": "/v1/requests/{request_id}",
+    "status": 200
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-1d931270-7732-4855-b99f-80bb28df85ea",
+    "method": "GET",
+    "path": "/v1/requests/{request_id}",
+    "status": 200
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-09b03580-ab9f-4ca7-99ce-68581a687f69",
+    "method": "GET",
+    "path": "/v1/requests/{request_id}",
+    "status": 200
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-66ad2ed0-b041-4463-bc52-ec7834100641",
+    "method": "GET",
+    "path": "/v1/requests/{request_id}",
+    "status": 200
+  },
+  {
+    "role": "provider",
+    "request_id": "req_4c85c6ee-bdf5-47ac-a862-cc990f114869",
+    "method": "POST",
+    "path": "/v1/requests/{request_id}/offers",
+    "status": 201
+  },
+  {
+    "role": "provider",
+    "request_id": "req_0d181f42-cebf-421c-8fcb-c7bac9af969d",
+    "method": "GET",
+    "path": "/v1/providers/me/inbox",
+    "status": 200
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-cb81d19a-f255-49c1-b743-11f18d8cc401",
+    "method": "GET",
+    "path": "/v1/requests/{request_id}",
+    "status": 200
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-63c274a4-eb47-408a-886b-6aea1bcfc0d6",
+    "method": "GET",
+    "path": "/v1/requests/{request_id}/offers",
+    "status": 200
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-ba836ff6-b11b-485a-9bea-aea0da05ac66",
+    "method": "POST",
+    "path": "/v1/requests/{request_id}/select",
+    "status": 200
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-51c2c664-a867-4d54-894f-a3cc17af17a8",
+    "method": "GET",
+    "path": "/v1/requests/{request_id}",
+    "status": 200
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-33e36673-39ef-4952-bc49-a32601265ec5",
+    "method": "GET",
+    "path": "/v1/requests/{request_id}",
+    "status": 200
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-daa787a9-16e4-4459-9d5c-4e7f1c7ca449",
+    "method": "GET",
+    "path": "/v1/requests/{request_id}",
+    "status": 200
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-43d21eee-c9e2-4137-ae8d-498186106335",
+    "method": "GET",
+    "path": "/v1/requests/{request_id}",
+    "status": 200
+  },
+  {
+    "role": "provider",
+    "request_id": "req_cbbe4540-3798-456c-b93c-803391e287db",
+    "method": "GET",
+    "path": "/v1/providers/me/inbox",
+    "status": 200
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-0dd24feb-600e-45ae-ba92-a612d3e63706",
+    "method": "GET",
+    "path": "/v1/requests/{request_id}",
+    "status": 200
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-aad4c121-75aa-4b1d-b412-8540b221ac95",
+    "method": "GET",
+    "path": "/v1/requests/{request_id}",
+    "status": 200
+  },
+  {
+    "role": "provider",
+    "request_id": "req_f79bb9b9-fd3a-4fc0-a3fe-7516a53962a2",
+    "method": "POST",
+    "path": "/v1/providers/me/inbox/{match_id}/reservation",
+    "status": 200
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-aa03eb33-da8a-4a82-b5ae-86721e5c9ff4",
+    "method": "GET",
+    "path": "/v1/requests/{request_id}",
+    "status": 200
+  },
+  {
+    "role": "customer",
+    "request_id": "p3-fa2692e1-7976-4b2f-b7f3-8f24e9487545",
+    "method": "POST",
+    "path": "/v1/auth/logout",
+    "status": 204
+  }
+]

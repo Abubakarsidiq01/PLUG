@@ -79,6 +79,8 @@ private struct LaunchSplash: View {
 /// person sees the welcome screen; a signed-in one sees the product. Keeping that decision
 /// in one place is what stops a screen from being reachable without a session later.
 struct RootView: View {
+    @State private var scoutLink: ScoutLink?
+    @StateObject private var scoutLocation = RequestLocationModel()
     @State private var hasRestored = false
     @State private var provider: ProviderProfile?
     @State private var selectedTab = "Ask"
@@ -96,6 +98,20 @@ struct RootView: View {
             switch model.state {
             case .signedIn(let session):
                 signedIn(session)
+                    .sheet(item: $scoutLink) { link in
+                        NavigationStack {
+                            if !session.account.isGuest {
+                                ScoutView(service: RequestService(client: client, sessions: model.sessions,
+                                                                  userId: session.account.userId),
+                                          location: scoutLocation, requestedTask: link.id)
+                                    .id(session.account.userId)
+                                    .toolbar { Button("Done") { scoutLink = nil } }
+                            } else {
+                                Text("Sign in to your Scout account to open this question.")
+                                    .padding().toolbar { Button("Done") { scoutLink = nil } }
+                            }
+                        }
+                    }
             default:
                 WelcomeView(model: model, environment: environment)
                     // Reset while signed out, so every sign-in starts on Ask and nothing changes
@@ -107,6 +123,12 @@ struct RootView: View {
         // Every colour is a fixed palette value; the app is drawn light whatever the system says.
         .preferredColorScheme(.light)
         .onAppear {
+            if environment.liveChecksEnabled {
+                notificationDelegate.onOpenScout = { link in
+                    selectedTab = "Ask"
+                    scoutLink = link
+                }
+            }
             notificationDelegate.onOpenInbox = { selectedTab = "Inbox" }
         }
         .onChange(of: provider) { _, updated in
@@ -145,7 +167,8 @@ struct RootView: View {
             .plugTab("Ask")
             if environment.requestsEnabled, let provider {
                 InboxView(service: requests, profile: provider, onChange: { self.provider = $0 },
-                          onLoaded: { inbox in localAlerts.markSeen(inbox.items, for: session.account.userId) })
+                          isSelected: selectedTab == "Inbox",
+                          onVisible: { items in localAlerts.markSeen(items, for: session.account.userId) })
                     .id(session.account.userId)
                     .plugTab("Inbox")
             }

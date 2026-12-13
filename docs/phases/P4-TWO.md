@@ -1,45 +1,23 @@
-# P4 · Person Two (Windows) — NOW answers, Live Checks, Scout and credits
+# P4 · Verification, web and admin checklist for place questions and Live Checks
 
-> **Before you start:** read `PROJECT_STATE.json` at the repository root.
-> If `current_phase` is not `P4`, you are in the wrong file.
-> If `owner` is not `person_two`, check `next_actions` — there may
-> still be an entry assigned to you further down the list.
+[Person One](../OWNERSHIP.md) owns the full phase. The local pilot is built. [Phase 5 contract work](P5-ONE.md) has started. The owner deferred [physical iPhone checks](../FINAL_DEVICE_CHECKS.md) until the end of development. G3 and G4 remain open. Follow [the main checklist](P4-ONE.md) for step identifiers and [the additional checklist](P4-TWO.md) for supporting work.
 
-| | |
-|---|---|
-| **Phase** | P4 — NOW answers, Live Checks, Scout and credits |
-| **Gate** | G4 |
-| **Duration** | ~2 weeks |
-| **You own** | public web, admin console, contracts, fixtures, QA, security testing |
-| **Your directories** | `/web, /tests, /fixtures, /design` |
-| **You never** | Xcode, SwiftUI builds, Keychain implementation, TestFlight, Apple signing, APNs certificates, production database access, or any change to /backend, /ios, /infra, /db |
-| **Manual section** | §27.5 |
-| **Other lane** | `docs/phases/P4-ONE.md` |
-
-**Outcome this phase must reach**
-One test phone requests a current condition; another answers it with one tap; the truth label is correct; and one answer produces at most one reward.
-
-**Why it matters**
-NOW is the feature most capable of becoming something it should not be. Every constraint here — structured answers, approved public places, hidden requester identity, notification caps — is what keeps a real-time utility from becoming a surveillance tool.
-
-Everything in this file runs on Windows. If a task here appears to need a Mac, it has been written wrong — raise it rather than working around it.
+Manual v4 §27.5 defines G4. One iPhone asks about an approved public place. Another opted-in device answers a structured question. The requester sees the answer with sources and age. When no one replies, show Unknown before any separate, dashed, unverified web result. A valid response earns at most one reward.
 
 ---
 
 ## 0. Before any code — the contract
 
-This phase does not start with code. It starts with a fifteen-minute session
-with the other person, which produces one merged pull request in `/contracts`
-covering:
+Person One prepares a contract pull request with examples and regression tests covering the following items.
 
 - Observation and evidence schema, place identifiers
 - Live Check states, structured answer options, freshness windows
 - Scout eligibility, notification payload, credit rules
 - `GET /v1/now` and the Live Check creation and status endpoints
+- Reuse existing place IDs, `PlaceQuestion`, `PlaceAnswer` and `WebAnswer`. Resolve the manual’s explicit `verified: false` requirement alongside the existing `truth_label: not_verified` in the contract PR.
+- Specify contributor initials and answer ages without disclosing requester identity, exact coordinates or account identifiers.
 
-Nothing below this line begins until that pull request has merged with both
-approvals. If you find yourself writing an endpoint that is not in the contract,
-stop and open a contract pull request instead.
+Merge the contract through the existing review and CI process before implementing changes. Keep branch protections in place.
 
 ---
 
@@ -61,28 +39,25 @@ documentation is part of the work.
 
 ## 2. Your steps
 
-Each line is one state token. Do them in order, update `PROJECT_STATE.json` as
-you go, and open one pull request per step or per small group of related steps.
+Use fixtures and privacy cases to validate the iOS contract first. Schedule admin and browser work after iOS.
 
-- [ ] **P4.S1** — Build the NOW Monitor admin views: active live checks, observations, source, freshness, conflicts and expired evidence.
-- [ ] **P4.S2** — Create fixtures for Confirmed, Recent, Estimated and Unknown for every V1 question type.
-- [ ] **P4.S3** — Build Bruno tests for `GET /v1/now`, live-check creation and status, duplicate answers and reward idempotency.
-- [ ] **P4.S4** — Run manual ground-truth comparison during beta rehearsals and document every mismatch.
-- [ ] **P4.S5** — Review the Scout copy in Figma for privacy, structured answers, and the absence of any unrestricted surveillance prompt.
-- [ ] **P4.S6** — Create the abuse test cases: private-person tracking, stalking-shaped questions, spam live checks and reward farming.
+- [ ] **Supporting check 1** — Build the NOW Monitor admin views: active live checks, observations, source, freshness, conflicts and expired evidence.
+- [ ] **Supporting check 2** — Create fixtures for Confirmed, Recent, Estimated and Unknown for every V1 question type.
+- [ ] **Supporting check 3** — Build Bruno tests for `GET /v1/now`, live-check creation and status, duplicate answers and reward idempotency.
+- [ ] **Supporting check 4** — Run manual ground-truth comparison during beta rehearsals and document every mismatch.
+- [ ] **Supporting check 5** — Review the Scout copy in Figma for privacy, structured answers, and the absence of any unrestricted surveillance prompt.
+- [ ] **Supporting check 6** — Create the abuse test cases: private-person tracking, stalking-shaped questions, spam live checks and reward farming.
 
 ---
 
-## 3. When you work with the other person
+## 3. Owner checkpoints
 
 1. The contract session for observation, freshness and credit rules.
 2. The design checkpoint for Scout copy and the structured answer options — the privacy boundary lives in this copy.
 3. The connected checkpoint, a two-phone Live Check.
-4. The abuse review, which is Person Two's to lead.
+4. Run the abuse suite and record the results.
 
-Outside these moments, work asynchronously. The fixtures in `/fixtures` are the
-shared truth while the lanes are split — not a screenshot, not a message, not a
-verbal description.
+Keep client and server checks aligned with the fixtures in `/fixtures`.
 
 ---
 
@@ -149,21 +124,18 @@ Store everything under `evidence/P4/`:
 1. Run the audit prompt from §8.4 of the manual against your surface.
 2. Fix or formally except every critical and high finding. An exception needs an
    owner, a mitigation and an expiry date.
-3. Run the connected checkpoint with the other person. Both of you, at the same
-   time, against real staging.
-4. Append the `G4` entry to `gate_log` in `PROJECT_STATE.json`, with both
-   signatures, the evidence path and any known limitation.
-5. Set `current_phase` to the next phase and rewrite `next_actions`.
+3. Use separate requester and responder sessions on staging. Record the two device outcomes and server request IDs.
+4. Person One reviews the evidence and records the G4 decision, limitations and evidence paths in `PROJECT_STATE.json`.
+5. When only hardware checks remain, carry the open gate into [final device checks](../FINAL_DEVICE_CHECKS.md), advance development and update `next_actions`. Record gate completion only after verification.
 6. Book the next phase's contract session before you close the laptop.
 
-**Watch:** Person Two cannot change answer options unilaterally — the options are the schema. A new option is a contract change, a migration and a fixture update.
+**Watch:** A new option is a contract change, a migration and a fixture update.
 
 ---
 
 ## 9. Contributor handoff
 
 Read `PROJECT_STATE.json` and confirm the current phase, step, owner and next
-accepted task before making changes. Coordinate changes to another engineer's
-paths. Propose contract changes before adding fields, endpoints, enums or error
+accepted task before making changes. Propose contract changes before adding fields, endpoints, enums or error
 codes. Record verification, outstanding work and assumptions in the PR.
 Follow [the contributor workflow](../CONTRIBUTOR_WORKFLOW.md).

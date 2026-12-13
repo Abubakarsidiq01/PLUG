@@ -5,7 +5,7 @@ Effective December 12, 2026, Person One (@Abubakarsidiq01) owns PLUG end to end.
 ## Delivery order
 
 1. Prioritize the iOS customer and provider flows, including the backend and contracts they need.
-2. Verify those flows on devices and staging, including accessibility, privacy, failure recovery and authorization.
+2. Verify flows in the simulator and against the backend throughout development. Run [physical iPhone verification](FINAL_DEVICE_CHECKS.md) across phases at the end, before release.
 3. Resume the website and admin console after the app work. Keep the existing web and Windows checks running.
 
 ## Review and release

@@ -14,6 +14,14 @@ struct AppEnvironment {
         return ["YES", "TRUE", "1"].contains(value?.uppercased() ?? "")
     }
 
+    var liveChecksEnabled: Bool {
+        #if DEBUG
+        return requestsEnabled && ProcessInfo.processInfo.environment["PLUG_LIVE_CHECKS_ENABLED"] == "YES"
+        #else
+        return false
+        #endif
+    }
+
     static let local = AppEnvironment(baseURL: URL(string: "http://127.0.0.1:8080"))
 
     static var configured: AppEnvironment {

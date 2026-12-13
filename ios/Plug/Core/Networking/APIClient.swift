@@ -60,6 +60,7 @@ struct APIClient {
 
     private func request(for endpoint: Endpoint) throws -> URLRequest {
         var built = try request(method: endpoint.method, path: endpoint.path)
+        if !endpoint.queryItems.isEmpty { built.url?.append(queryItems: endpoint.queryItems) }
         if let body = endpoint.body {
             built.httpBody = body
             built.setValue("application/json", forHTTPHeaderField: "Content-Type")

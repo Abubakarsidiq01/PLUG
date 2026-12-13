@@ -11,6 +11,21 @@ import org.springframework.mock.web.MockHttpServletResponse;
 
 class CorrelationFilterTest {
     @Test
+    void bookingRoutesExposeOnlyTheirTemplates() throws Exception {
+        assertRoute("/v1/providers/me/inbox", "/v1/providers/me/inbox");
+        assertRoute("/v1/requests/req_private/select", "/v1/requests/{request_id}/select");
+        assertRoute("/v1/providers/me/inbox/mat_private/reservation", "/v1/providers/me/inbox/{match_id}/reservation");
+        assertRoute("/v1/providers/me/inbox/mat_private/decline", "/v1/providers/me/inbox/{match_id}/decline");
+        assertRoute("/v1/providers/me/inbox/mat_private/unknown", "unmapped");
+    }
+
+    private void assertRoute(String path, String expected) throws Exception {
+        var request = new MockHttpServletRequest("POST", path);
+        new CorrelationFilter().doFilter(request, new MockHttpServletResponse(),
+                (req, res) -> assertEquals("POST " + expected, MDC.get("route")));
+    }
+
+    @Test
     void unknownPathsAreRedactedThroughoutTheRequest() throws Exception {
         var request = new MockHttpServletRequest("GET", "/private/customer-phone-number");
         request.addHeader("X-Request-Id", "invalid\r\nidentifier");

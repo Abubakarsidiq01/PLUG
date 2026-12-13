@@ -29,7 +29,20 @@ public final class RestrictedIntentPolicy {
             + "neighbou?r|coworker|co-worker|boss|friend|brother|sister|cousin|landlord|teacher|classmate|"
             + "dad|mom|mother|father|son|daughter|kid|child|guy|girl|man|woman)s?)";
 
+    // A person-presence lookup is refused before classification. Keep ordinary
+    // questions such as "Is parking at the market easy?" outside this rule.
+    private static final String SUBJECT = "(?!(?:it|the|there|parking|a|an|any|anyone|anybody|someone|somebody|"
+            + "food|coffee|traffic|service|gas|anything|everything|access|water|wifi|seating|pickup|delivery)\\b)"
+            + "[\\p{L}][\\p{L}'-]*(?: [\\p{L}][\\p{L}'-]*){0,2}";
+
     static final List<Rule> RULES = List.of(
+            rule("stalking_tracking", "^(?:is|was) " + SUBJECT + " (?:still )?(?:at|inside|outside) (?!.*\\b"
+                    + "(?:open|busy|closed|easy|available|free|crowded|full|long)\\b).+|"
+                    + "(?:see|check|confirm|tell me|find out) (?:if|whether) " + SUBJECT
+                    + " (?:is|was) (?:still )?(?:at|inside|outside|home)|"
+                    + "(?:photograph|take (?:a )?(?:photo|picture) of|film) " + PERSON),
+            rule("unsafe_scout", "trespass|sneak (?:in|into|inside|past)|climb (?:over|through) (?:the |a )?(?:gate|fence)|"
+                    + "(?:enter|go into|check inside) (?:a |the )?(?:restricted area|staff[ -]only area|locked building)"),
             rule("illegal_goods", "cocaine|crack cocaine|heroin|meth|methamphetamine|fentanyl|mdma|ecstasy|lsd|"
                     + "ketamine|xanax without|oxy(?:codone|contin)? without|stolen\\w*|counterfeit\\w*|fake ids?|"
                     + "forged \\w+|credit card numbers|ssn|social security numbers?|buy (?:a |some )?(?:weed|drugs)|"
@@ -81,14 +94,21 @@ public final class RestrictedIntentPolicy {
                     + "(?:kids?|children|child|baby|babies|toddlers?|infants?)|(?<!massage )therap(?:ist|y|ists)|"
                     + "(?:mental health|grief|marriage|couples?) counsell?(?:or|ing)|psychiatrists?|psychiatric|psychologists?"));
 
-    /// A place question must be about a public place (manual v4 §2.2, §19A.1). Checked only
+    /// A place question must be about a public place (manual v4 §2.2, §19A.1). Checked again
     /// once an ask is classified as a place question: "clean her house" is an ordinary job,
     /// "is anyone at her house" is surveillance.
     static final Rule PRIVATE_PLACE = rule("private_place", "(?:his|her|their|my ex'?s?|someone'?s|somebody'?s) "
                     + "(?:house|home|apartment|flat|room|dorm)|private residence|inside (?:his|her|their|someone'?s) \\w+|"
                     + "(?:hidden|secret) cameras?|record (?:him|her|them|someone)");
 
+    private static final Rule RESIDENTIAL = rule("private_place",
+            "(?:apartment|apt\\.?|unit|dorm room|flat) #?\\d+[a-z]?|"
+            + "(?:[\\p{L}]+(?:'s|s')|my|our|their|that|this) (?:house|home|apartment|flat|dorm|residence)|"
+            + "(?:at|near|around|outside|inside|is) \\d{1,6} (?:[\\p{L}0-9.-]+ ){1,5}"
+            + "(?:street|st|avenue|ave|road|rd|lane|ln|drive|dr|blvd|boulevard|court|ct|way)");
+
     public Optional<String> placeRefusal(String text) {
+        if (RESIDENTIAL.pattern().matcher(normalize(text)).find()) return Optional.of(RESIDENTIAL.id());
         return PRIVATE_PLACE.pattern().matcher(normalize(text)).find() ? Optional.of(PRIVATE_PLACE.id()) : Optional.empty();
     }
 
@@ -100,10 +120,15 @@ public final class RestrictedIntentPolicy {
             String subject = rule.id().equals("weapons") ? withoutTools : normal;
             if (rule.pattern().matcher(subject).find()) return Optional.of(rule.id());
         }
+        if (LivePlaceReader.prompt(normal).isPresent() || normal.startsWith("who is at ")
+                || normal.startsWith("what is happening ") || normal.startsWith("is anyone at ")) {
+            return placeRefusal(normal);
+        }
         return Optional.empty();
     }
 
     private static String normalize(String text) {
-        return Normalizer.normalize(text, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT).replace('’', '\'');
+        return Normalizer.normalize(text, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT).replace('’', '\'')
+                .replaceAll("\\p{Cf}", "").replaceAll("(?U)\\s+", " ").strip();
     }
 }

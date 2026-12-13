@@ -274,7 +274,33 @@ final class LocalMatchAlertCoordinator {
     }
 }
 
+struct ScoutLink: Identifiable, Equatable, Sendable {
+    static let category = "scout_task"
+    let id: String
+
+    init?(category: String, payload: [AnyHashable: Any]) {
+        guard category == Self.category,
+              payload.keys.allSatisfy({ ($0 as? String) == "aps" || ($0 as? String) == "task_id" }),
+              let task = payload["task_id"] as? String,
+              task.wholeMatch(of: #/tsk_[a-zA-Z0-9-]{1,60}/#) != nil else { return nil }
+        id = task
+    }
+}
+
 final class LocalNotificationDelegate: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
+    @MainActor private var pendingScout: ScoutLink?
+    @MainActor var onOpenScout: ((ScoutLink) -> Void)? {
+        didSet {
+            if let pendingScout, let onOpenScout {
+                self.pendingScout = nil
+                onOpenScout(pendingScout)
+            }
+        }
+    }
+    @MainActor func openScout(_ link: ScoutLink) {
+        if let onOpenScout { onOpenScout(link) } else { pendingScout = link }
+    }
+
     var onOpenInbox: (@MainActor () -> Void)?
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,
@@ -286,6 +312,9 @@ final class LocalNotificationDelegate: NSObject, UNUserNotificationCenterDelegat
                                 didReceive response: UNNotificationResponse) async {
         if response.notification.request.content.categoryIdentifier == LocalMatchAlertCoordinator.categoryIdentifier {
             await onOpenInbox?()
+        } else if let link = ScoutLink(category: response.notification.request.content.categoryIdentifier,
+                                       payload: response.notification.request.content.userInfo) {
+            await openScout(link)
         }
     }
 }

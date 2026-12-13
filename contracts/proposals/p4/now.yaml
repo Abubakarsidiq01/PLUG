@@ -1,0 +1,315 @@
+# Owner-approved OpenAPI 3.1 additions. Resolve refs against contracts/openapi.yaml plus this fragment.
+paths:
+  /v1/now:
+    get:
+      operationId: getNow
+      summary: Read a public place condition without starting outreach
+      security: &session [{ plugSession: [] }]
+      parameters:
+        - { in: query, name: place_id, required: true, schema: &place { $ref: '#/components/schemas/Place/properties/place_id' } }
+        - { in: query, name: topic, required: true, schema: &topic { $ref: '#/components/schemas/NowTopic' } }
+      responses:
+        '200': &result
+          description: Current answer or Unknown
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NowResult' }
+        '400': &invalid { $ref: '#/components/responses/ValidationFailed' }
+        '401': &auth { $ref: '#/components/responses/Unauthenticated' }
+        '403': &denied { $ref: '#/components/responses/Forbidden' }
+        '404': &missing { $ref: '#/components/responses/NotFound' }
+        '429': &limit { $ref: '#/components/responses/RateLimited' }
+  /v1/live-checks/places:
+    get:
+      operationId: listLivePlaces
+      summary: List approved public places for the pilot
+      security: *session
+      responses:
+        '200':
+          description: Public names and opaque identifiers only
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [places]
+                properties:
+                  places:
+                    type: array
+                    maxItems: 50
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [place_id, name]
+                      properties:
+                        place_id: *place
+                        name: { type: string, minLength: 1, maxLength: 120 }
+        '401': *auth
+        '403': *denied
+        '429': *limit
+  /v1/live-checks:
+    post:
+      operationId: createLiveCheck
+      x-requester-limit: { maximum: 4, rolling_seconds: 3600 }
+      description: >
+        Allow four new checks per requester in a rolling hour across all places and topics.
+        Count stopped and closed checks. Replay identical retries before checking the cap.
+        Reads and rejected attempts do not count. Return 429 with Retry-After in seconds
+        until the oldest counted check reaches one hour.
+      summary: Ask eligible nearby Scouts a structured question
+      security: *session
+      parameters: &key [{ $ref: '#/components/parameters/IdempotencyKeyHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LiveCheckCreate' }
+      responses:
+        '201': &check
+          description: Check and latest result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LiveCheck' }
+        '400': *invalid
+        '401': *auth
+        '403': *denied
+        '404': *missing
+        '409': &conflict { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/RestrictedIntent' }
+        '429': *limit
+  /v1/live-checks/{check_id}:
+    parameters: &checkId
+      - { name: check_id, in: path, required: true, schema: &checkType { type: string, pattern: '^chk_[A-Za-z0-9-]{1,60}$' } }
+    get:
+      operationId: getLiveCheck
+      summary: Read your check with freshness recalculated
+      security: *session
+      responses: &readCheck
+        '200': *check
+        '401': *auth
+        '403': *denied
+        '404': *missing
+        '429': *limit
+  /v1/live-checks/{check_id}/stop:
+    parameters: *checkId
+    post:
+      operationId: stopLiveCheck
+      summary: Stop inviting and answering for this check
+      security: *session
+      parameters: *key
+      responses:
+        '200': *check
+        '400': *invalid
+        '401': *auth
+        '403': *denied
+        '404': *missing
+        '409': *conflict
+        '429': *limit
+  /v1/scout/preferences:
+    get:
+      operationId: getScoutAvailability
+      summary: Read the signed-in member's availability deadline
+      security: *session
+      responses:
+        '200':
+          description: Null when off or expired
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [available_until]
+                properties:
+                  available_until: { type: [string, 'null'], format: date-time }
+        '401': *auth
+        '403': *denied
+        '429': *limit
+    put:
+      operationId: setScoutPreference
+      summary: Opt in or opt out and invalidate pending invitations
+      security: *session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScoutPreference' }
+      responses:
+        '200':
+          description: Saved preference
+          content: { application/json: { schema: { type: object, additionalProperties: false, required: [enabled], properties: { enabled: { type: boolean } } } } }
+        '400': *invalid
+        '401': *auth
+        '403': *denied
+        '429': *limit
+  /v1/scout/tasks:
+    get:
+      operationId: listScoutTasks
+      summary: Show your active invitations
+      security: *session
+      responses:
+        '200':
+          description: Only unexpired assignments for this member
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [tasks]
+                properties:
+                  tasks: { type: array, maxItems: 6, items: { $ref: '#/components/schemas/ScoutTask' } }
+        '401': *auth
+        '403': *denied
+        '429': *limit
+  /v1/scout/tasks/{task_id}/answer:
+    post:
+      operationId: answerScoutTask
+      summary: Submit one structured observation or skip
+      security: *session
+      parameters:
+        - { name: task_id, in: path, required: true, schema: &taskType { type: string, pattern: '^tsk_[A-Za-z0-9-]{1,60}$' } }
+        - { $ref: '#/components/parameters/IdempotencyKeyHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScoutReply' }
+      responses:
+        '201':
+          description: The same receipt is returned on replay
+          content: { application/json: { schema: { $ref: '#/components/schemas/ScoutReceipt' } } }
+        '400': *invalid
+        '401': *auth
+        '403': *denied
+        '404': *missing
+        '409': *conflict
+        '429': *limit
+components:
+  schemas:
+    LiveContext:
+      description: Read-only public place matches. Zero choices means a branch cannot be distinguished safely.
+      type: object
+      additionalProperties: false
+      required: [topic, places]
+      properties:
+        topic: *topic
+        places:
+          type: array
+          maxItems: 10
+          uniqueItems: true
+          items:
+            type: object
+            additionalProperties: false
+            required: [place_id, name]
+            properties:
+              place_id: *place
+              name: { type: string, minLength: 1, maxLength: 120 }
+    NowTopic: { type: string, enum: [busy, line, open, parking] }
+    LiveCheckCreate:
+      type: object
+      additionalProperties: false
+      required: [place_id, topic]
+      properties: { place_id: *place, topic: *topic }
+    ScoutPreference:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+        initials: { type: string, pattern: '^[A-Z]{1,3}$' }
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+      if: { properties: { enabled: { const: true } } }
+      then: { required: [initials, latitude, longitude] }
+      else: { maxProperties: 1 }
+    ScoutNotification:
+      type: object
+      additionalProperties: false
+      required: [task_id]
+      properties: { task_id: *taskType }
+    ScoutTask:
+      type: object
+      additionalProperties: false
+      required: [task_id, place_id, place_name, topic, expires_at]
+      properties:
+        task_id: *taskType
+        place_id: *place
+        place_name: { type: string, minLength: 1, maxLength: 120 }
+        topic: *topic
+        expires_at: &date { type: string, format: date-time }
+    ScoutReply:
+      type: object
+      required: [topic, option]
+      additionalProperties: false
+      properties: { topic: *topic, option: { type: string } }
+      oneOf:
+        - properties: { topic: { const: busy }, option: { enum: [quiet, moderate, busy, skip] } }
+        - properties: { topic: { const: line }, option: { enum: [none, '1-5', '6-10', '11-15', '16-30', '31+', skip] } }
+        - properties: { topic: { const: open }, option: { enum: [open, closed, skip] } }
+        - properties: { topic: { const: parking }, option: { enum: [easy, limited, full, skip] } }
+    PlaceObservation:
+      description: Internal projection of an eligible human report. The server supplies both timestamps.
+      type: object
+      additionalProperties: false
+      required: [place_id, reply, observed_at, expires_at]
+      properties:
+        place_id: *place
+        reply:
+          allOf:
+            - { $ref: '#/components/schemas/ScoutReply' }
+            - not: { properties: { option: { const: skip } } }
+        observed_at: *date
+        expires_at: *date
+    ScoutReceipt:
+      type: object
+      additionalProperties: false
+      required: [task_id, outcome, credits_awarded]
+      properties:
+        task_id: *taskType
+        outcome: { enum: [accepted, skipped] }
+        credits_awarded: { type: integer, minimum: 0, maximum: 1 }
+      if: { properties: { outcome: { const: skipped } } }
+      then: { properties: { credits_awarded: { const: 0 } } }
+    HumanReport:
+      allOf:
+        - { $ref: '#/components/schemas/PlaceAnswer' }
+        - type: object
+          properties:
+            truth_label: { enum: [confirmed, recent, estimated] }
+            sources: { type: array, minItems: 1 }
+    WebFallback:
+      type: object
+      additionalProperties: false
+      required: [headline, summary, source_name, retrieved_at, truth_label, verified]
+      properties:
+        headline: { $ref: '#/components/schemas/WebAnswer/properties/headline' }
+        summary: { $ref: '#/components/schemas/WebAnswer/properties/summary' }
+        source_name: { $ref: '#/components/schemas/WebAnswer/properties/source_name' }
+        retrieved_at: *date
+        truth_label: { const: not_verified }
+        verified: { const: false }
+    NowResult:
+      type: object
+      additionalProperties: false
+      required: [status, answer, web_answer]
+      properties:
+        status: { enum: [answered, unknown] }
+        answer: { oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/HumanReport' }] }
+        web_answer: { oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/WebFallback' }] }
+      if: { properties: { status: { const: answered } } }
+      then: { properties: { answer: { type: object }, web_answer: { type: 'null' } } }
+      else: { properties: { answer: { type: 'null' } } }
+    LiveCheck:
+      type: object
+      additionalProperties: false
+      required: [check_id, place_id, topic, status, progress, expires_at, result]
+      properties:
+        check_id: *checkType
+        place_id: *place
+        topic: *topic
+        status: { enum: [asking, closed, stopped] }
+        progress: { $ref: '#/components/schemas/PlaceQuestion/properties/progress' }
+        expires_at: *date
+        result: { oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/NowResult' }] }
+      if: { properties: { status: { const: closed } } }
+      then: { properties: { result: { type: object } } }
+      else: { properties: { result: { type: 'null' } } }

@@ -20,11 +20,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/// POST /v1/asks: one field, two kinds of ask (manual v4 §12A, P2.S10). The policy runs first,
-/// then the server classifies. A service ask becomes a Request through exactly the code
-/// POST /v1/requests uses. A place question is recorded; the people-nearby pipeline is
-/// Phase 4, so until it exists the answer is an honest Unknown with real zero counts. An ask
-/// that cannot be classified safely gets one question, never a guess.
+/// Ask applies policy before classification. Service asks reuse the request pipeline.
+/// Approved place matches can read existing evidence but never trigger outreach.
 public class AskService {
     /// How long a place question stays open before it is Unknown.
     static final Duration PLACE_WINDOW = Duration.ofMinutes(10);
@@ -36,9 +33,11 @@ public class AskService {
     private final IntentAdapter intent;
     private final RestrictedIntentPolicy policy;
     private final RequestService requests;
+    private final LivePlaceReader livePlaces;
 
     public AskService(JdbcTemplate jdbc, PlatformTransactionManager manager, ObjectMapper mapper, Clock clock,
-            IntentAdapter intent, RestrictedIntentPolicy policy, RequestService requests) {
+            IntentAdapter intent, RestrictedIntentPolicy policy, RequestService requests, boolean liveChecks, PlaceWebFeed webFeed) {
+        this.livePlaces = liveChecks ? new LivePlaceReader(jdbc, webFeed) : null;
         this.jdbc = jdbc;
         this.transaction = new TransactionTemplate(manager);
         this.mapper = mapper;
@@ -166,10 +165,27 @@ public class AskService {
     }
 
     private PlaceQuestion place(String id) {
-        return jdbc.queryForObject("SELECT * FROM place_questions WHERE id=?", (rs, n) -> new PlaceQuestion(rs.getString("id"),
-                rs.getString("text"), rs.getString("place_name"), rs.getString("status"),
-                new PlaceProgress(rs.getInt("notified"), rs.getInt("opened"), rs.getInt("answered")), null, null,
-                rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("expires_at").toInstant()), id);
+        return jdbc.queryForObject("SELECT * FROM place_questions WHERE id=?", (rs, n) -> {
+            String text = rs.getString("text");
+            String name = rs.getString("place_name");
+            var context = livePlaces == null ? null : livePlaces.match(text).orElse(null);
+            LiveCheckPolicy.Answer answer = null;
+            PlaceWebFeed.WebAnswer web = null;
+            Instant now = clock.instant();
+            Instant deadline = rs.getTimestamp("expires_at").toInstant();
+            if (context != null && context.places().size() == 1) {
+                var selected = context.places().getFirst();
+                name = selected.name();
+                var evidence = livePlaces.evidence(selected.placeId(), context.topic(), now,
+                        !deadline.isAfter(now) && rs.getInt("answered") == 0 && "unknown".equals(rs.getString("status")));
+                answer = evidence.answer();
+                web = evidence.webAnswer();
+            }
+            // Progress counts only outreach from this Ask, never earlier public reports.
+            return new PlaceQuestion(rs.getString("id"), text, name, answer == null ? rs.getString("status") : "answered",
+                    new PlaceProgress(rs.getInt("notified"), rs.getInt("opened"), rs.getInt("answered")), answer, web,
+                    rs.getTimestamp("created_at").toInstant(), deadline, context);
+        }, id);
     }
 
     private void lockOwned(PlugPrincipal caller, String id) {

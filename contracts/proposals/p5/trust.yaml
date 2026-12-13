@@ -1,0 +1,138 @@
+# Design draft. No route is enabled by this file.
+phase: P5.S1
+manual: ['12C', '19.10', '27.6']
+reputation:
+  weights: { customer_rating: 40, completion: 25, reliability: 15, responsiveness: 10, standing: 10 }
+  minimum_jobs: 3
+  minimum_skill_jobs: 5
+  proposed_rating_half_life_days: 90
+  badge:
+    minimum_jobs: 25
+    distinct_customers: 15
+    minimum_score: 92
+    continuous_days: 60
+    clean_days: 90
+    requires: [verified_document, confirmed_phone]
+    remove_below: 85
+    remove_on_upheld_dispute: true
+    reearn_days: 60
+# All paths are under /v1. Roles are checked server-side in addition to object ownership.
+operations:
+  - { method: POST, path: '/requests/{request_id}/rating', roles: [customer], input: Rating, output: RatingReceipt }
+  - { method: POST, path: '/ratings/{rating_id}/disputes', roles: [provider], input: Reason, output: CaseReceipt }
+  - { method: POST, path: /reports, roles: [customer, provider], input: Report, output: CaseReceipt }
+  - { method: PUT, path: '/me/blocks/{interaction_id}', roles: [customer, provider], input: Block, output: Block }
+  - { method: GET, path: /me/notifications, roles: [customer, provider], output: Preferences }
+  - { method: PUT, path: /me/notifications, roles: [customer, provider], input: Preferences, output: Preferences }
+  - { method: DELETE, path: /me, roles: [customer, provider], input: DeleteConfirmation, step_up: true, output: DeletionReceipt }
+  - { method: GET, path: '/admin/audit/{event_id}', roles: [owner], output: AuditEvent }
+  - { method: POST, path: '/admin/cases/{case_id}/decision', roles: [owner], step_up: true, input: Decision, output: AuditEvent }
+  - { method: POST, path: '/admin/suppliers/{supplier_id}/suspension', roles: [owner], step_up: true, input: Suspension, output: AuditEvent }
+  - { method: POST, path: '/admin/requests/{request_id}/recovery', roles: [owner], step_up: true, input: Recovery, output: AuditEvent }
+  - { method: GET, path: '/admin/flags/{flag}', roles: [staff, owner], output: Flag }
+  - { method: PUT, path: '/admin/flags/{flag}', roles: [owner], step_up: true, input: FlagChange, output: AuditEvent }
+schemas:
+  Rating:
+    type: object
+    additionalProperties: false
+    required: [score]
+    properties:
+      score: { type: integer, minimum: 0, maximum: 100 }
+      review: { type: string, minLength: 1, maxLength: 1000, pattern: '\S' }
+  RatingReceipt:
+    type: object
+    additionalProperties: false
+    required: [rating_id, status]
+    properties:
+      rating_id: &id { type: string, pattern: '^[a-z]+_[A-Za-z0-9-]{1,60}$' }
+      status: { enum: [submitted, held, published, overturned] }
+  Reason:
+    type: object
+    additionalProperties: false
+    required: [reason]
+    properties:
+      reason: &reason { type: string, minLength: 1, maxLength: 500, pattern: '\S' }
+  Report:
+    type: object
+    additionalProperties: false
+    required: [subject, reference_id, category]
+    properties:
+      subject: { enum: [interaction, profile, review, scout_task] }
+      reference_id: *id
+      category: { enum: [unsafe, harassment, fraud, privacy, other] }
+      detail: *reason
+  CaseReceipt:
+    type: object
+    additionalProperties: false
+    required: [case_id, status]
+    properties:
+      case_id: *id
+      status: { enum: [received, reviewing, resolved] }
+  Block:
+    type: object
+    additionalProperties: false
+    required: [blocked]
+    properties: { blocked: { type: boolean } }
+  Preferences:
+    type: object
+    additionalProperties: false
+    required: [request_updates, provider_matches, scout_tasks]
+    properties:
+      request_updates: { type: boolean }
+      provider_matches: { type: boolean }
+      scout_tasks: { type: boolean }
+  DeleteConfirmation:
+    type: object
+    additionalProperties: false
+    required: [confirm]
+    properties: { confirm: { const: DELETE } }
+  DeletionReceipt:
+    type: object
+    additionalProperties: false
+    required: [revoked_at, deletion_id]
+    properties:
+      revoked_at: &date { type: string, format: date-time }
+      deletion_id: *id
+  Decision:
+    type: object
+    additionalProperties: false
+    required: [outcome, reason, revision]
+    properties:
+      outcome: { enum: [uphold, overturn, dismiss] }
+      reason: *reason
+      revision: &revision { type: integer, minimum: 1 }
+  Suspension:
+    type: object
+    additionalProperties: false
+    required: [suspended, reason, revision]
+    properties: { suspended: { type: boolean }, reason: *reason, revision: *revision }
+  Recovery:
+    type: object
+    additionalProperties: false
+    required: [action, reason, revision]
+    properties: { action: { enum: [retry_routing, cancel] }, reason: *reason, revision: *revision }
+  Flag:
+    type: object
+    additionalProperties: false
+    required: [enabled, revision]
+    properties: { enabled: { type: boolean }, revision: *revision }
+  FlagChange:
+    type: object
+    additionalProperties: false
+    required: [enabled, reason, revision]
+    properties: { enabled: { type: boolean }, reason: *reason, revision: *revision }
+  AuditEvent:
+    type: object
+    additionalProperties: false
+    required: [event_id, actor_id, role, action, resource_id, request_id, reason, before, after, recorded_at]
+    properties:
+      event_id: *id
+      actor_id: *id
+      role: { enum: [owner, staff, system] }
+      action: { enum: [case_decision, suspension, recovery, flag_change, badge_grant, badge_removal, score_change] }
+      resource_id: *id
+      request_id: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+      reason: *reason
+      before: &state { type: string, pattern: '^[a-z0-9_]{1,48}$' }
+      after: *state
+      recorded_at: *date

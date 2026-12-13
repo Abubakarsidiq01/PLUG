@@ -224,18 +224,164 @@ final class RequestScreenshotTests: XCTestCase {
         }
     }
 
+    func testScoutQuestionAndCredit() {
+        let app = launch(largest: false, live: true, scout: true)
+        // Only the loopback fixture issues a synthetic member session at this entry point.
+        enterGuest(app)
+        let place = app.buttons["ask-example-place"]
+        reveal(place, in: app)
+        place.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["kbg-search"].waitForExistence(timeout: 20))
+        allowLocation(unless: { app.buttons["kbg-place-0"].exists || app.buttons["kbg-use-location"].exists })
+        for title in ["open-live-checks", "open-scout"] {
+            let button = app.buttons[title]
+            XCTAssertTrue(button.waitForExistence(timeout: 10))
+            reveal(button, in: app)
+            button.tap()
+        }
+        let field = app.textFields["scout-initials"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("AB")
+        field.typeText("\n")
+        let join = app.buttons["Be a Scout for 10 minutes"]
+        XCTAssertTrue(join.waitForExistence(timeout: 10))
+        reveal(join, in: app)
+        capture("live-scout")
+        join.tap()
+        let answer = app.buttons["Easy"]
+        XCTAssertTrue(answer.waitForExistence(timeout: 10))
+        capture("live-task")
+        answer.tap()
+        let notice = app.staticTexts["scout-notice"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 10))
+        XCTAssertEqual(notice.label, "Answer sent. You earned 1 credit.")
+        capture("live-credit")
+        app.buttons["Turn off Scout"].tap()
+        let off = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Scout is off.'"), object: notice)
+        XCTAssertEqual(XCTWaiter().wait(for: [off], timeout: 10), .completed)
+    }
+
+    func testAskDisambiguatesBeforeLiveCheck() throws {
+        let app = launch(largest: false, live: true)
+        enterGuest(app)
+        try submit(app, text: "Is parking easy at Market Square right now?")
+        let south = app.buttons["ask-live-plc_south"]
+        XCTAssertTrue(south.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["ask-live-plc_north"].exists)
+        XCTAssertFalse(app.buttons["Start Live Check"].exists)
+        reveal(south, in: app)
+        capture("live-branches")
+        south.tap()
+        XCTAssertTrue(app.buttons["Start Live Check"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Market Square · South"].exists)
+        XCTAssertTrue(app.staticTexts["Is parking easy?"].exists)
+        XCTAssertFalse(app.buttons["Stop Live Check"].exists)
+        capture("live-branch-review")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(south.waitForExistence(timeout: 10))
+    }
+
+    func testLiveCheckUnknownBeforeWeb() {
+        let app = launch(largest: false, live: true, closed: true)
+        enterGuest(app)
+        let place = app.buttons["ask-example-place"]
+        reveal(place, in: app)
+        place.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["kbg-search"].waitForExistence(timeout: 20))
+        allowLocation(unless: { app.buttons["kbg-place-0"].exists || app.buttons["kbg-use-location"].exists })
+        let headline = app.staticTexts["Usually quiet in the afternoon"]
+        for title in ["open-live-checks", "See current answer", "Start Live Check"] {
+            let button = app.buttons[title].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 12))
+            XCTAssertFalse(headline.exists)
+            reveal(button, in: app)
+            button.tap()
+        }
+        XCTAssertTrue(headline.waitForExistence(timeout: 20))
+        XCTAssertLessThan(app.staticTexts["Unknown"].frame.maxY, headline.frame.minY)
+        XCTAssertTrue(app.staticTexts["From the web"].exists)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Not verified'")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Synthetic market guide'")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["Who answered"].exists)
+        capture("live-web")
+        let refresh = app.buttons["Refresh answer"]
+        reveal(refresh, in: app)
+        refresh.tap()
+        XCTAssertTrue(headline.waitForExistence(timeout: 5))
+    }
+
+    func testLiveCheckStartAndStop() {
+        let app = launch(largest: false, live: true)
+        enterGuest(app)
+        let place = app.buttons["ask-example-place"]
+        reveal(place, in: app)
+        place.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["kbg-search"].waitForExistence(timeout: 20))
+        allowLocation(unless: { app.buttons["kbg-place-0"].exists || app.buttons["kbg-use-location"].exists })
+        for title in ["open-live-checks", "See current answer", "Start Live Check", "Stop Live Check"] {
+            let button = app.buttons[title].firstMatch
+            guard button.waitForExistence(timeout: 12) else { XCTFail("Missing " + title); return }
+            reveal(button, in: app)
+            if title == "Start Live Check" { capture("live-ready") }
+            if title == "Stop Live Check" {
+                capture("live-asking")
+                app.navigationBars.buttons.element(boundBy: 0).tap()
+                let reopen = app.buttons["open-live-checks"]
+                XCTAssertTrue(reopen.waitForExistence(timeout: 8))
+                reopen.tap()
+                XCTAssertTrue(button.waitForExistence(timeout: 8))
+            }
+            button.tap()
+        }
+        XCTAssertTrue(app.staticTexts["live-notice"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["live-notice"].label, "Live Check stopped.")
+    }
+
+    func testPlaceExpiryAndUnverifiedFallback() throws {
+        let app = launch(largest: false)
+        enterGuest(app)
+        try submit(app, text: "How long is the line at Walmart on Ben White?")
+        let value = app.staticTexts["12–15 min"]
+        XCTAssertTrue(value.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Who answered"].exists)
+        capture("place-current")
+        XCTAssertTrue(app.staticTexts["Answer expired"].waitForExistence(timeout: 18))
+        XCTAssertFalse(value.exists)
+        XCTAssertFalse(app.staticTexts["Who answered"].exists)
+        capture("place-expired")
+        openDetails(app, expecting: "What happens next", name: "place-expired-details")
+        askAgain(app)
+        try submit(app, text: "How busy is Walmart on Ben White?")
+        XCTAssertTrue(app.staticTexts["No answers"].waitForExistence(timeout: 25))
+        let web = app.staticTexts["Usually busy at this hour"]
+        reveal(web, in: app)
+        let badge = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Not verified'")).firstMatch
+        XCTAssertTrue(badge.exists)
+        XCTAssertTrue(app.staticTexts["From the web"].exists)
+        XCTAssertFalse(app.staticTexts["Who answered"].exists)
+        capture("place-unverified")
+    }
+
     func testAnsweredPlaceEvidence() throws {
         for largest in [false, true] {
             let suffix = largest ? "largest" : "default"
             let app = launch(largest: largest)
             enterGuest(app)
-            try submit(app, text: "How busy is the demo place? answered place")
+            try submit(app, text: "How long is the line at Market Square?")
             XCTAssertTrue(app.staticTexts["12–15 min"].waitForExistence(timeout: 20))
             capture("place-answered-\(suffix)")
             let sources = app.staticTexts["Who answered"]
             reveal(sources, in: app)
             XCTAssertTrue(app.staticTexts["Who answered"].exists)
-            capture("place-sources-\(suffix)", onlyIfChanged: true)
+            let counting = app.descendants(matching: .any)["place-counting-details"].firstMatch
+            XCTAssertTrue(counting.waitForExistence(timeout: 8))
+            reveal(counting, in: app)
+            counting.tap()
+            let explanation = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Each person counts once'")).firstMatch
+            XCTAssertTrue(explanation.waitForExistence(timeout: 8))
+            reveal(explanation, in: app)
+            capture("place-sources-\(suffix)")
             openDetails(app, expecting: "What happens next", name: "place-answered-details-\(suffix)")
         }
     }
@@ -295,7 +441,7 @@ final class RequestScreenshotTests: XCTestCase {
             let upgrade = app.buttons["Create account or sign in"]
             reveal(upgrade, in: app)
             upgrade.tap()
-            XCTAssertTrue(app.buttons["I have an account"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 20))
             enterGuest(app)
             // Signing in resets the app to Ask once the session loads; open Profile after that.
             let profileTitle = app.staticTexts["Your corner of PLUG"]
@@ -304,7 +450,7 @@ final class RequestScreenshotTests: XCTestCase {
             let signOut = app.buttons["Sign out"]
             reveal(signOut, in: app)
             signOut.tap()
-            XCTAssertTrue(app.buttons["Get started"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 20))
         }
     }
 
@@ -321,6 +467,67 @@ final class RequestScreenshotTests: XCTestCase {
             reveal(confirmed, in: app, upward: false)
             capture("booking-confirmed-\(suffix)")
         }
+    }
+
+    #if targetEnvironment(simulator)
+    private func localBookingApp(latitude: Double) throws -> XCUIApplication {
+        guard ProcessInfo.processInfo.environment["PLUG_P3_LOCAL_BOOKING"] == "YES" else {
+            throw XCTSkip("Requires the isolated P3 API and an independent local account")
+        }
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: latitude, longitude: -101))
+        let app = XCUIApplication()
+        app.launchArguments = ["-plug-ui-test-reset"]
+        app.launchEnvironment["PLUG_API_URL"] = "http://127.0.0.1:18089"
+        app.launchEnvironment["PLUG_REQUESTS_V2_ENABLED"] = "YES"
+        app.launch()
+        enterGuest(app)
+        return app
+    }
+
+    func testLocalProviderConfirmsIndependentCustomer() throws {
+        let app = try localBookingApp(latitude: 47)
+        let offer = app.buttons["offer-service"]
+        reveal(offer, in: app)
+        offer.tap()
+        finishProviderSetup(app, description: "Barber", skill: "Barber")
+        app.buttons["navigation-inbox"].tap()
+        let open = app.buttons["inbox-item-open"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 40))
+        capture("inbox-open-local")
+        open.tap()
+        try sendOffer(app, suffix: "local")
+        swipeBack(app)
+        XCTAssertTrue(app.buttons["inbox-item-selected"].firstMatch.waitForExistence(timeout: 40))
+        try confirmChosen(app, suffix: "local")
+    }
+
+    func testLocalCustomerBooksWithIndependentProvider() throws {
+        let app = try localBookingApp(latitude: 44)
+        try choose(app, text: "Barber under $35 in 30 minutes", name: "local", suffix: "default")
+        let confirmed = app.descendants(matching: .any)["booking-confirmed"].firstMatch
+        XCTAssertTrue(confirmed.waitForExistence(timeout: 45))
+        reveal(confirmed, in: app, upward: false)
+        let price = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS 'Price' AND label CONTAINS '30'")).firstMatch
+        XCTAssertTrue(price.waitForExistence(timeout: 5))
+        let starts = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Starts'")).firstMatch
+        XCTAssertTrue(starts.exists)
+        capture("booking-confirmed-local")
+    }
+    #endif
+
+    func testBookingAccessibilityAudit() throws {
+        let app = launch(largest: false)
+        enterGuest(app)
+        try choose(app, text: "book barber", name: "audit", suffix: "default", offerIndex: 1)
+        let reference = app.descendants(matching: .any)["booking-ref"].firstMatch
+        XCTAssertTrue(reference.waitForExistence(timeout: 5))
+        XCTAssertTrue(reference.label.contains("K 7 Q M"), "VoiceOver should read each reference character")
+        try audit(app, "booking-pending")
+        let confirmed = app.descendants(matching: .any)["booking-confirmed"].firstMatch
+        XCTAssertTrue(confirmed.waitForExistence(timeout: 45))
+        reveal(confirmed, in: app, upward: false)
+        try audit(app, "booking-confirmed")
     }
 
     /// P3.S7 alternate-offer recovery: the provider released it, and the other offer is offered again.
@@ -528,7 +735,7 @@ final class RequestScreenshotTests: XCTestCase {
         finishProviderSetup(app, description: description)
     }
 
-    private func finishProviderSetup(_ app: XCUIApplication, description: String) {
+    private func finishProviderSetup(_ app: XCUIApplication, description: String, skill: String = "Braids") {
         let describe = app.descendants(matching: .any).matching(identifier: "provider-description").firstMatch
         XCTAssertTrue(describe.waitForExistence(timeout: 20))
         describe.tap()
@@ -537,7 +744,7 @@ final class RequestScreenshotTests: XCTestCase {
         let find = app.buttons["Find my skills"]
         reveal(find, in: app)
         find.tap()
-        XCTAssertTrue(app.buttons["Braids"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons[skill].waitForExistence(timeout: 20))
         // The full walkthrough has already acquired a location when submitting an ask.
         let located = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS 'Current approximate location'")).firstMatch
@@ -720,7 +927,7 @@ final class RequestScreenshotTests: XCTestCase {
         capture("cached-error-\(suffix)")
     }
 
-    private func launch(largest: Bool) -> XCUIApplication {
+    private func launch(largest: Bool, live: Bool = false, scout: Bool = false, closed: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-plug-ui-test-reset"]
         if largest { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
@@ -730,13 +937,16 @@ final class RequestScreenshotTests: XCTestCase {
         if let custom = ProcessInfo.processInfo.environment["PLUG_FIXTURE_URL"], URL(string: custom)?.host == "127.0.0.1" {
             api = custom
         }
+        if scout { api += "/scout-fixture" }
+        if closed { api += "/closed-fixture" }
+        if live { app.launchEnvironment["PLUG_LIVE_CHECKS_ENABLED"] = "YES" }
         app.launchEnvironment["PLUG_API_URL"] = api
         app.launchEnvironment["PLUG_REQUESTS_V2_ENABLED"] = "YES"
         app.launch()
         return app
     }
     private func enterGuest(_ app: XCUIApplication) {
-        XCTAssertTrue(app.buttons["Get started"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 20))
         let guest = app.buttons["Continue as guest"]
         reveal(guest, in: app)
         guest.tap()
@@ -878,7 +1088,8 @@ final class RequestScreenshotTests: XCTestCase {
         if onlyIfChanged && shot.pngRepresentation == lastCapture { return }
         lastCapture = shot.pngRepresentation
         let attachment = XCTAttachment(screenshot: shot)
-        attachment.name = "synthetic-p2-\(name).png"
+        let prefix = (name.hasPrefix("place-") || name.hasPrefix("live-")) ? "synthetic-p4" : name.contains("-local") ? "local-p3" : "synthetic-p2"
+        attachment.name = "\(prefix)-\(name).png"
         attachment.lifetime = .keepAlways
         add(attachment)
     }

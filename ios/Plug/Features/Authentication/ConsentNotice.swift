@@ -21,7 +21,7 @@ struct ConsentNotice: View {
 
     private var documentLinks: some View {
         Group {
-            documentButton("Terms", .terms)
+            documentButton("Terms of Service", .terms)
             documentButton("Privacy Policy", .privacy)
             documentButton("Help", .help)
         }

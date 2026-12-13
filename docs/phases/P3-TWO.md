@@ -16,15 +16,13 @@ A matched provider receives the request in their own inbox, sends a real offer w
 **Why it matters**
 Phase 3 was already the supplier phase. It now carries two channels instead of one. It also touches real people's phones. Every control here — consent, fan-out caps, STOP handling, signature verification, idempotency — exists because getting it wrong means texting a real business that never agreed to hear from you.
 
-Everything in this file runs on Windows. If a task here appears to need a Mac, it has been written wrong — raise it rather than working around it.
+Retain Windows coverage alongside the iOS checks.
 
 ---
 
 ## 0. Before any code — the contract
 
-This phase does not start with code. It starts with a fifteen-minute session
-with the other person, which produces one merged pull request in `/contracts`
-covering:
+Person One prepares a contract pull request with examples and regression tests covering the following items.
 
 - Supplier profile, consent, service-area and verification-status schemas
 - Outbound message templates and the inbound command grammar
@@ -35,9 +33,7 @@ covering:
 - Offer schema shared by the SMS and in-app paths
 - Trust-score v1 fields on the provider resource
 
-Nothing below this line begins until that pull request has merged with both
-approvals. If you find yourself writing an endpoint that is not in the contract,
-stop and open a contract pull request instead.
+Merge the contract through the existing review and CI process before implementing changes. Keep branch protections in place.
 
 ---
 
@@ -85,16 +81,14 @@ you go, and open one pull request per step or per small group of related steps.
 
 ---
 
-## 3. When you work with the other person
+## 3. Owner checkpoints
 
 1. The contract session for supplier, message and offer schemas.
-2. The design checkpoint for supplier SMS copy — this is Person Two's authored surface and it reaches real businesses.
+2. Review SMS copy and parser fixtures together. Keep live SMS off until funded and approved.
 3. The connected checkpoint, with a real opted-in test phone.
 4. Supplier onboarding operations, throughout the phase.
 
-Outside these moments, work asynchronously. The fixtures in `/fixtures` are the
-shared truth while the lanes are split — not a screenshot, not a message, not a
-verbal description.
+Keep client and server checks aligned with the fixtures in `/fixtures`.
 
 ---
 
@@ -166,11 +160,9 @@ Store everything under `evidence/P3/`:
 1. Run the audit prompt from §8.4 of the manual against your surface.
 2. Fix or formally except every critical and high finding. An exception needs an
    owner, a mitigation and an expiry date.
-3. Run the connected checkpoint with the other person. Both of you, at the same
-   time, against real staging.
-4. Append the `G3` entry to `gate_log` in `PROJECT_STATE.json`, with both
-   signatures, the evidence path and any known limitation.
-5. Set `current_phase` to the next phase and rewrite `next_actions`.
+3. Use separate customer and provider sessions on staging. Record the two device outcomes and server request IDs.
+4. Person One reviews the evidence and records the G3 decision, limitations and evidence paths in `PROJECT_STATE.json`.
+5. Only after the gate passes, set `current_phase` to the next phase and rewrite `next_actions`.
 6. Book the next phase's contract session before you close the laptop.
 
 **Watch:** SMS copy changes can break parsing. Copy and parser are one artefact: they change together, in one pull request, with the regression fixtures updated.
@@ -180,7 +172,6 @@ Store everything under `evidence/P3/`:
 ## 9. Contributor handoff
 
 Read `PROJECT_STATE.json` and confirm the current phase, step, owner and next
-accepted task before making changes. Coordinate changes to another engineer's
-paths. Propose contract changes before adding fields, endpoints, enums or error
+accepted task before making changes. Propose contract changes before adding fields, endpoints, enums or error
 codes. Record verification, outstanding work and assumptions in the PR.
 Follow [the contributor workflow](../CONTRIBUTOR_WORKFLOW.md).

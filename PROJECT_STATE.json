@@ -1,22 +1,22 @@
 {
   "schema_version": "plug-state/1",
   "product": "PLUG",
-  "updated_at": "2026-12-12T21:35:28+00:00",
+  "updated_at": "2026-12-13T20:50:50+00:00",
   "updated_by": "person_one (sole owner, iOS first)",
   "completed_phases": [
     "P0",
     "P1",
     "P2"
   ],
-  "current_phase": "P3",
-  "current_step": "P3-connected-checkpoint",
-  "current_step_title": "Verify iOS customer and provider flows on staging and collect G3 evidence",
-  "manual_section": "27.4",
-  "readme": "docs/phases/P3-ONE.md",
+  "current_phase": "P5",
+  "current_step": "P5.S1",
+  "current_step_title": "Draft iOS trust, account controls, moderation and audit contracts",
+  "manual_section": "27.6",
+  "readme": "docs/phases/P5-ONE.md",
   "owner": "person_one",
   "blocked_on": null,
   "last_gate_passed": "G2",
-  "next_gate": "G3",
+  "next_gate": "G5",
   "gate_log": [
     {
       "gate": "G0",
@@ -135,8 +135,10 @@
     "GET /v1/admin/requests/{request_id}/matches": "frozen@0.7.0 (merged in PR #46); 0.7.4 (branch p3.s15-one-fanout-caps, merged in PR #65): cap const 14, contacted maximum 14, wave times described; route not built (P3-TWO.S9); 0.7.5 (P3.S8, branch p3.s8-one-rolling-security, merged in PR #69): 429 RateLimited declared",
     "GET /v1/admin/providers": "frozen@0.7.0 (merged in PR #46); 0.7.3 (branch p3.s13-one-trust-score, merged in PR #62): no schema change; v1 score rules documented, examples and fixtures corrected; implemented in P3.S13/P3.S14; 0.7.5 (P3.S8, branch p3.s8-one-rolling-security, merged in PR #69): 429 RateLimited declared",
     "POST /v1/admin/providers/{user_id}/standing": "frozen@0.7.0 (merged in PR #46); 0.7.3 (branch p3.s13-one-trust-score, merged in PR #62): no schema change; v1 score rules documented, examples and fixtures corrected; implemented in P3.S13/P3.S14; 0.7.5 (P3.S8, branch p3.s8-one-rolling-security, merged in PR #69): 429 RateLimited declared",
-    "contracts/openapi.yaml": "0.7.8 (owner decision 2026-11-30, approved 2026-12-10, PR #77): no new route, field, enum value or error code; listMessages 404 and 429 declared, the stop_confirm/pause_confirm/help send-time exemption (once per template per number per 24 h), status 204 wording, the webhook base URL and carrier-code revocation from any state; previous 0.7.7 (owner decision 2026-11-24, P3.S2, PR #73): no new route, field, enum value or error code; 404 (supplier_messaging off) on the opt-in, supplier list, supplier create and opt-out routes, 429 RateLimited on the six admin supplier and opt-out routes, licence_required named on SupplierProfile.skill_tags; previous 0.7.6 (PR #71): wording only, selectOffer replay rule and the return-to-ranked expiry rule; previous 0.7.5 (P3.S8, PR #69): 429 RateLimited on GET /v1/providers/me, GET /v1/admin/providers, POST /v1/admin/providers/{user_id}/standing, GET /v1/admin/requests/{request_id}/matches",
-    "contracts/messages": "frozen@0.7.0 (merged in PR #46; templates.v1, grammar.v1, cases.v1). Wording is still Person One's draft: Person One reviews the wording and regression fixtures before live delivery. 0.7.8 (P3.S9, PR #77): grammar.md states the send-time exemption for stop_confirm, pause_confirm and help"
+    "contracts/openapi.yaml": "0.8.0 approved locally for Phase 4, pending merge. Previous version 0.7.8 (owner decision 2026-11-30, approved 2026-12-10, PR #77): no new route, field, enum value or error code; listMessages 404 and 429 declared, the stop_confirm/pause_confirm/help send-time exemption (once per template per number per 24 h), status 204 wording, the webhook base URL and carrier-code revocation from any state; previous 0.7.7 (owner decision 2026-11-24, P3.S2, PR #73): no new route, field, enum value or error code; 404 (supplier_messaging off) on the opt-in, supplier list, supplier create and opt-out routes, 429 RateLimited on the six admin supplier and opt-out routes, licence_required named on SupplierProfile.skill_tags; previous 0.7.6 (PR #71): wording only, selectOffer replay rule and the return-to-ranked expiry rule; previous 0.7.5 (P3.S8, PR #69): 429 RateLimited on GET /v1/providers/me, GET /v1/admin/providers, POST /v1/admin/providers/{user_id}/standing, GET /v1/admin/requests/{request_id}/matches",
+    "contracts/messages": "frozen@0.7.0 (merged in PR #46; templates.v1, grammar.v1, cases.v1). Wording is still Person One's draft: Person One reviews the wording and regression fixtures before live delivery. 0.7.8 (P3.S9, PR #77): grammar.md states the send-time exemption for stop_confirm, pause_confirm and help",
+    "contracts/proposals/p4/now.yaml": "Owner approved the original proposal with four new Live Checks per requester per rolling hour. Local 0.8.0 includes pilot directory and Scout availability changes pending required CI and merge.",
+    "contracts/proposals/p5/trust.yaml": "Local proposal. No production routes, destructive actions or scoring changes."
   },
   "feature_flags": {
     "identity": "staging_only",
@@ -144,17 +146,46 @@
     "requests_v2": "off",
     "intent_provider": "claude when ANTHROPIC_API_KEY is set; built-in rules otherwise",
     "provider_mode": "behind requests_v2",
-    "place_questions": "behind requests_v2 (answers are Unknown until Phase 4)",
-    "web_fallback": "off",
+    "place_questions": "With requests_v2 and live_checks enabled, supported Ask prompts read existing evidence for an approved place. Contacting Scouts requires explicit confirmation.",
+    "web_fallback": "Disabled without an approved PLUG_PLACE_WEB_FEED_URL and Live Checks. Local synthetic tests only.",
     "supplier_messaging": "off (Phase 3 SMS routes; no text leaves PLUG while off)",
-    "provider_inbox": "off (Phase 3 in-app inbox, offers and reservations)"
+    "provider_inbox": "off (Phase 3 in-app inbox, offers and reservations)",
+    "live_checks": "Disabled by default. Local pilot only with requests_v2 and PLUG_LIVE_CHECKS_ENABLED. Debug iOS requires YES."
   },
   "next_actions": [
+    {
+      "id": "P5.S1",
+      "owner": "person_one",
+      "manual_section": "27.6",
+      "task": "Complete the contract review for profile, account controls, trust, ratings and audited recovery. Keep P3 and P4 gates open.",
+      "acceptance": "Versioned score responses, moderation and retention rules, role and challenge checks, examples and required integration CI."
+    },
+    {
+      "id": "P4.S1",
+      "owner": "person_one",
+      "manual_section": "27.5",
+      "task": "Run required PR checks and merge the owner-approved 0.8.0 contract. Preserve the four-check rolling limit.",
+      "acceptance": "Validate examples and negative cases, then freeze the approved contract through the existing review process."
+    },
+    {
+      "id": "P4.S6",
+      "owner": "person_one",
+      "manual_section": "27.5",
+      "task": "Finish remote task delivery once the Apple Developer Program team is available. Continue on-device task refresh independently.",
+      "acceptance": "Task IDs only. Verify assignment, expiry and consent before delivery. Keep G4 two-phone verification on the final checklist."
+    },
+    {
+      "id": "P4.S9",
+      "owner": "person_one",
+      "manual_section": "27.5",
+      "task": "Ask integration verified locally. Complete catalog, retention and abuse review before rollout. Keep unverified web results separate from human evidence.",
+      "acceptance": "Never start outreach without an explicit tap. Preserve Unknown for unsupported places or conflicting evidence."
+    },
     {
       "id": "P3-connected-checkpoint",
       "owner": "person_one",
       "manual_section": "27.4",
-      "task": "Person One runs separate asker and provider sessions on staging. Capture iOS device, VoiceOver, recovery and correlated log evidence under evidence/P3. Keep live SMS off while unfunded.",
+      "task": "Carry forward for final verification. Person One runs separate asker and provider sessions on staging. Capture iOS device, VoiceOver, recovery and correlated log evidence under evidence/P3. Keep live SMS off while unfunded.",
       "acceptance": "Person One reviews the P3 evidence and records the G3 decision under docs/OWNERSHIP.md. Document exceptions and retain every technical check."
     },
     {
@@ -357,9 +388,8 @@
     "P3.S12/P3.S13: a decline is still accepted after respond_by while the request is open, but it now counts as silence for responsiveness (owner rule: silence is no reply by respond_by). The inbox still shows it as declined.",
     "P3.S14: the matching re-check under the candidate lock (standing and accepting) has no deterministic race test; it is covered by reading and by the suspended-is-not-matched test.",
     "P3.S15: the combined ceiling of 14 counts only request_matches today. SMS outreach (P3.S4 SMS, P3.S9) must count its contacts in MatchService.contacted() and record wave, or SMS and in-app together can exceed 14.",
-    "P3-ui-know-before-fixes: the Know before you go parking question (\"Is parking easy at <place> right now?\") matches neither the server's place rule nor a skill, so when the Claude classifier fails it comes back unclear (the one question offers the place option); not reworded in this change.",
     "P3-ui-know-before-fixes: the send check (RequestModel.textError) rejects the zero-width joiner U+200D as a control character, so any ask containing a joined emoji such as a family emoji cannot be sent.",
-    "P3.S16/P3.S7 iOS: the inbox and booking screens are tested only against the synthetic fixture server; they have not run against a live backend or on a physical device, and part of their copy is drafted and waits for the owner's review.",
+    "P3.S16/P3.S7 iOS: local PostGIS verified the customer and provider UIs in separate simulator runs with independent API accounts. Physical iPhone, VoiceOver, staging and copy review remain open. Selected offer terms are retained in memory only.",
     "P3.S8: admin provider limits are per staff user id in process memory (FixedWindowLimiter), like every other limit; Phase 2 routes rely on the per-address limit only, which runs before authentication, so unauthenticated calls spend an address's budget.",
     "Owner decision 2026-11-24: SMS is built against a simulator, so nothing proves real carrier delivery, STOP handling by Twilio Advanced Opt-Out or real webhook timing until Twilio is funded; local alerts depend on iOS background refresh timing and do not wake the app instantly.",
     "Supplier opt-outs (GET /v1/admin/opt-outs) read the P3.S3 suppression list (sms_suppressions, any number), plus suppliers revoked or still paused before P3.S3 whose number has no suppression row.",
@@ -381,6 +411,18 @@
     "production": "not-yet-provisioned"
   },
   "latest_validation": {
+    "p3_ios_local_booking": {
+      "date": "2026-12-13",
+      "environment": "iOS simulator and local Spring Boot with disposable PostGIS, supplier messaging disabled",
+      "evidence": "evidence/P3/local/README.md",
+      "local_selection_request_id": "req_2c71ef6b-2b5d-4fe4-86d5-30c8cb837138",
+      "local_confirmation_request_id": "p3-3da3fa5d-4a1a-41fd-a628-aee31e45a8b4",
+      "provider_run_selection_request_id": "p3-ba836ff6-b11b-485a-9bea-aea0da05ac66",
+      "provider_run_confirmation_request_id": "req_f79bb9b9-fd3a-4fc0-a3fe-7516a53962a2",
+      "accessibility": "evidence/P3/a11y/README.md",
+      "results": "96 iOS tests, customer and provider booking UIs, booking accessibility audit and 2 backend correlation tests passed. Dynamic Type exceptions recorded.",
+      "remaining": "G3 requires staging, physical device and VoiceOver evidence, owner review and a decision on deferred live SMS."
+    },
     "date": "2026-09-23",
     "report": "docs/testing/phase-1-hardening-2026-09-23.md",
     "device_steps": "docs/runbooks/p1-gate-completion.md",
@@ -866,6 +908,39 @@
       "report": "docs/testing/phase2-device-evidence-2026-10-04.md",
       "fixes": "hidden system tab bar hit-testing, content behind custom bar, bar over keyboard, sign-in tab bounce, Ask field Clear button",
       "status": "local evidence; G2 not signed"
+    },
+    "p4_place_answers": {
+      "date": "2026-12-13",
+      "environment": "iOS simulator, local API and disposable PostGIS. Synthetic UI fixtures.",
+      "results": "100 iOS tests including all four place prompts against the API, 1 expiry and fallback UI test, 109 backend tests and 634 contract tests passed. No skips.",
+      "evidence": "evidence/P4/ios/README.md",
+      "pending": "Live Check matching, credit issuance and final physical verification"
+    },
+    "p4_rules": {
+      "date": "2026-12-13",
+      "local": "634 contract tests, 6 backend policy tests and web typecheck passed. Simulator unit suite passed 98, skipped 3 live API tests.",
+      "pending": "Historical policy-only run. See p4_local_pilot for integration results."
+    },
+    "p4_local_pilot": {
+      "date": "2026-12-13",
+      "environment": "iOS Simulator, Spring Boot and disposable PostGIS. Dedicated synthetic UI fixtures.",
+      "evidence": "evidence/P4/ios/README.md",
+      "results": "103 iOS tests, 635 contract tests, 115 backend tests, four database tests and the concurrent admission script passed. Simulator coverage includes requester recovery and Scout opt-in, answer, receipt and opt-out.",
+      "pending": "Contract review and merge, APNs entitlement and delivery, web source integration, full abuse review, physical verification. No deployment."
+    },
+    "p4_ask_directory": {
+      "date": "2026-12-13",
+      "environment": "iOS Simulator and local pilot. No external notifications.",
+      "results": "104 iOS tests, 115 backend tests, 10 backend contract tests, 16 database tests and 636 schema tests passed. Web typecheck and both Java style checks passed.",
+      "evidence": "evidence/P4/ios/README.md",
+      "pending": "External CI, contract merge, APNs, full abuse review, final device checks."
+    },
+    "p4_web_and_safety": {
+      "date": "2026-12-13",
+      "environment": "Local API and disposable PostGIS, simulator, synthetic web source. External feed off.",
+      "results": "105 iOS tests and three UI scenarios passed. 118 backend tests, 10 backend contract tests, 18 database tests and 640 schema tests including P5 draft checks passed.",
+      "evidence": "evidence/P4/ios/README.md",
+      "pending": "G4 remains open. Required CI, catalog review, live data source, APNs, admin NOW monitor, full abuse review and final two-phone verification."
     }
   },
   "implementation_authorization": {
@@ -880,6 +955,13 @@
     "gate": "G2 remains unsigned until its actual evidence and approvals exist."
   },
   "decisions": {
+    "final-device-verification": {
+      "date": "2026-12-13",
+      "accepted_by": "owner",
+      "title": "Continue to Phase 4 now. Run physical iPhone checks together after development.",
+      "checklist": "docs/FINAL_DEVICE_CHECKS.md",
+      "open_gate": "G3 remains unsigned. Carry staging, device, VoiceOver and live SMS decisions forward."
+    },
     "ADR-009": {
       "date": "2026-10-01",
       "title": "Any lawful service, Claude extraction, nearby-business discovery",

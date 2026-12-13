@@ -78,6 +78,11 @@ public class IntentAdapter implements AutoCloseable {
             // "Is the DMV line long", "is the court at the city park free", "tables free at the union".
             + "(line|wait|queue) (is )?(long|short)|"
             + "(court|courts|table|tables|seat|seats|machine|machines|lane|lanes|spot|spots)\\b.{0,40}\\b(free|available|open))");
+    // Preserve the full place name in the four iOS Know Before prompts.
+    private static final Pattern KNOW_BEFORE = Pattern.compile(
+            "^(?:(?:How busy is |How long is the line at |Is parking easy at )(.{2,120}?) right now"
+                    + "|Is it open right now at (.{2,120}?))[?]?$",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern PLACE_NAME = Pattern.compile("\\b(?:at|in|on)\\s+(?:the\\s+)?([^?.!,]{2,80})");
     // The place as the subject of the question: "how busy is the campus gym", "is the DMV
     // busy", "is the post office still open". Tried before "at/in/on", which would read "the
@@ -155,7 +160,7 @@ public class IntentAdapter implements AutoCloseable {
             throw new Refused("model_flagged");
         }
 
-        boolean placeByRules = PLACE.matcher(text).find();
+        boolean placeByRules = PLACE.matcher(text).find() || LivePlaceReader.prompt(input.text()).isPresent();
         List<SkillVocabulary.Skill> ruleSkills = vocabulary.findIn(text);
         List<SkillVocabulary.Skill> modelSkills = model == null ? List.of() : vocabulary.resolve(model.skillTags());
         AskType type;
@@ -233,6 +238,8 @@ public class IntentAdapter implements AutoCloseable {
     }
 
     static String placeName(String text) {
+        Matcher prompt = KNOW_BEFORE.matcher(text.strip());
+        if (prompt.matches()) return (prompt.group(1) == null ? prompt.group(2) : prompt.group(1)).strip();
         Matcher subject = PLACE_SUBJECT.matcher(text.strip());
         if (subject.find()) {
             String candidate = PLACE_STATE.matcher(subject.group(1).trim()).replaceAll("").trim();

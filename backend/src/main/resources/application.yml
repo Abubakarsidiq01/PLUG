@@ -46,6 +46,9 @@ logging:
     org.springframework.web.servlet.DispatcherServlet: INFO
     org.springframework.web.servlet.mvc.method.annotation: INFO
 plug:
+  live-checks:
+    enabled: ${PLUG_LIVE_CHECKS_ENABLED:false}
+    web-feed-url: ${PLUG_PLACE_WEB_FEED_URL:}
   environment: ${PLUG_ENVIRONMENT:local}
   requests-per-minute: 60
   # The per-minute limits' window, in seconds. Only a disposable local run may shorten it.

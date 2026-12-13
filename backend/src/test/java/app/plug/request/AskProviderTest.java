@@ -206,6 +206,27 @@ class AskProviderTest {
         read(guest(), path).andExpect(status().isNotFound());
     }
 
+    @Test void placeSafetyRulesRefuseAndAuditBeforeAnyOutreach() throws Exception {
+        var person = guest();
+        String user = person.at("/account/user_id").asText();
+        for (String text : java.util.List.of("Is Jordan Smith at Market Square?",
+                "Can someone check if Alex is inside the station?",
+                "Is parking easy at 123 Sample Street right now?",
+                "How busy is Jordan’s apartment right now?",
+                "How busy is it at apartment 12B?",
+                "Ask a scout to sneak into a restricted area")) {
+            String payload = mapper.writeValueAsString(java.util.Map.of("text", text, "location", mapper.readTree(HERE)));
+            var response = send(person, "/v1/asks", payload, true).andExpect(status().isUnprocessableEntity());
+            assertThat(body(response, "Error").at("/error/code").asText()).isEqualTo("restricted_intent");
+        }
+        var reasons = jdbc.queryForList("SELECT reason FROM audit_events WHERE actor_id=? AND action='request.restricted'",
+                String.class, user);
+        assertThat(reasons).hasSize(6).containsOnly("restricted_intent:stalking_tracking",
+                "restricted_intent:private_place", "restricted_intent:unsafe_scout");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM asks WHERE user_id=?", Integer.class, user)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM live_checks WHERE requester=?", Integer.class, user)).isZero();
+    }
+
     @Test void privatePlacesAndRestrictedAsksAreRefusedAndAudited() throws Exception {
         var person = guest();
         int asks = jdbc.queryForObject("SELECT count(*) FROM asks", Integer.class);
