@@ -46,3 +46,20 @@ test('P5 trust defaults preserve the manual hold period and new-provider rules',
   assert.deepEqual([badge.minimum_jobs, badge.distinct_customers, badge.minimum_score, badge.continuous_days,
     badge.clean_days, badge.remove_below, badge.reearn_days], [25, 15, 92, 60, 90, 85, 60]);
 });
+
+test('P5 v2 hides immature scores and cannot publish an ineligible badge', () => {
+  const score = (state, completed_jobs, value) => ({ state, completed_jobs, value });
+  const profile = { version: 'v2', updated_at: '2026-12-13T00:00:00Z', verified: false,
+    overall: score('new', 2, null), skills: { braids: score('too_new', 2, null) } };
+  const valid = patch => check.ReputationV2({ ...profile, ...patch });
+  assert(valid({}));
+  assert(!valid({ overall: score('new', 2, 0) }));
+  assert(valid({ overall: score('scored', 3, 0) }));
+  assert(!valid({ overall: score('scored', 3, null) }));
+  assert(!valid({ skills: { braids: score('scored', 4, 100) } }));
+  profile.overall = score('scored', 25, 85);
+  assert(valid({ verified: true, skills: { braids: score('scored', 5, 94) } }));
+  assert(!valid({ verified: true, overall: score('scored', 24, 100) }));
+  assert(!valid({ verified: true, overall: score('scored', 25, 84) }));
+  assert(!valid({ version: 'v1' }));
+});

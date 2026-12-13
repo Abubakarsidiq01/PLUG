@@ -1059,3 +1059,21 @@ private final class StubRequests: RequestServing {
         try await XCTUnwrap(onAnswerReservation)(matchId, answer)
     }
 }
+
+extension RequestTests {
+    func testReputationKeepsNewSkillsSeparateAndRejectsInvalidBadges() throws {
+        func read(_ text: String) throws -> ReputationV2 {
+            try PlugJSON.decoder.decode(ReputationV2.self, from: Data(text.utf8)).validated()
+        }
+        let sample = """
+        {"version":"v2","updated_at":"2026-12-13T00:00:00Z","verified":true,
+         "overall":{"state":"scored","completed_jobs":25,"value":85},
+         "skills":{"hair_care":{"state":"too_new","completed_jobs":4,"value":null}}}
+        """
+        XCTAssertEqual(try read(sample).skills["hair_care"]?.state, .tooNew)
+        for (from, to) in [("85", "84"), ("25", "24"), ("too_new", "new"),
+                           ("null", "0"), ("v2", "v1"), (#","value":null"#, "")] {
+            XCTAssertThrowsError(try read(sample.replacingOccurrences(of: from, with: to)))
+        }
+    }
+}

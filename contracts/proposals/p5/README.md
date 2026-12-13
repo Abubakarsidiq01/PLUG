@@ -22,4 +22,25 @@ Only the requester may rate a completed job, once. The optional written review i
 
 Use the manual weights in the draft. The proposed rating weight for a job aged d days is 2 raised to the power of −d/90. Preserve null components and normalize over available weights. Show New below three completed jobs and Too new for a skill below five. No paid placement or verification. Evaluate thresholds from unrounded scores. Require all badge conditions together. Losing eligibility before the first grant resets the continuous hold. After removal the full hold starts over.
 
-Before merge, resolve retention durations, review moderation, the step-up challenge protocol, low-history weighting, abuse thresholds, the versioned score response and the migration from the current staff permissions. Run `npm run test:contracts` for the local schema checks.
+Before enabling the new routes, resolve retention durations, review moderation, the step-up challenge protocol, low-history weighting, abuse thresholds and the migration from the current staff permissions. Run `npm run test:contracts` for the local schema checks.
+
+### Versioned provider preview
+
+The proposed provider-only read at `GET /v1/me/reputation/v2` returns a snapshot for the authenticated provider. An example follows.
+
+```json
+{
+  "version": "v2",
+  "overall": {"state": "scored", "completed_jobs": 25, "value": 93},
+  "skills": {
+    "braids": {"state": "scored", "completed_jobs": 21, "value": 95},
+    "hair_care": {"state": "too_new", "completed_jobs": 4, "value": null}
+  },
+  "verified": true,
+  "updated_at": "2026-12-13T00:00:00Z"
+}
+```
+
+Return explicit nulls for immature scores. Aggregate each skill independently. No skill can have more completions than the overall total. An empty skill map is valid. The server evaluates eligibility before rounding to the nearest integer for display. Clients may reject inconsistent badges but cannot award one.
+
+The isolated Java calculator proposes half weight for customers without independent history, a 90-day rating half-life and a conservative reset on identity loss or a confirmed no-show. It expects distinct, adjudicated jobs and the most recent upheld dispute or confirmed no-show. Reevaluate on changes and time boundaries, storing the start of continuous eligibility. Hold a suspicious score at the last approved snapshot for review. The storage, review queue, audit integration, scheduling and route are pending. V1 remains in use.

@@ -18,6 +18,7 @@ reputation:
     reearn_days: 60
 # All paths are under /v1. Roles are checked server-side in addition to object ownership.
 operations:
+  - { method: GET, path: /me/reputation/v2, roles: [provider], output: ReputationV2 }
   - { method: POST, path: '/requests/{request_id}/rating', roles: [customer], input: Rating, output: RatingReceipt }
   - { method: POST, path: '/ratings/{rating_id}/disputes', roles: [provider], input: Reason, output: CaseReceipt }
   - { method: POST, path: /reports, roles: [customer, provider], input: Report, output: CaseReceipt }
@@ -136,3 +137,44 @@ schemas:
       before: &state { type: string, pattern: '^[a-z0-9_]{1,48}$' }
       after: *state
       recorded_at: *date
+  ReputationV2:
+    type: object
+    additionalProperties: false
+    required: [version, overall, skills, verified, updated_at]
+    properties:
+      version: { const: v2 }
+      updated_at: *date
+      verified: { type: boolean }
+      overall:
+        type: object
+        additionalProperties: false
+        required: [state, completed_jobs, value]
+        properties:
+          state: { enum: [new, scored] }
+          completed_jobs: { type: integer, minimum: 0 }
+          value: &score { type: [integer, 'null'], minimum: 0, maximum: 100 }
+        if: { properties: { completed_jobs: { type: integer, maximum: 2 } } }
+        then: { properties: { state: { const: new }, value: { type: 'null' } } }
+        else: { properties: { state: { const: scored }, value: { type: integer } } }
+      skills:
+        type: object
+        propertyNames: { pattern: '^[a-z0-9_-]{1,80}$' }
+        additionalProperties:
+          type: object
+          additionalProperties: false
+          required: [state, completed_jobs, value]
+          properties:
+            state: { enum: [too_new, scored] }
+            completed_jobs: { type: integer, minimum: 0 }
+            value: *score
+          if: { properties: { completed_jobs: { type: integer, maximum: 4 } } }
+          then: { properties: { state: { const: too_new }, value: { type: 'null' } } }
+          else: { properties: { state: { const: scored }, value: { type: integer } } }
+    if: { properties: { verified: { const: true } } }
+    then:
+      properties:
+        overall:
+          type: object
+          properties:
+            completed_jobs: { type: integer, minimum: 25 }
+            value: { type: integer, minimum: 85 }
