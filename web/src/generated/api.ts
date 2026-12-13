@@ -1343,7 +1343,7 @@ export interface components {
         HumanReport: components["schemas"]["PlaceAnswer"] & {
             /** @enum {unknown} */
             truth_label?: "confirmed" | "recent" | "estimated";
-            sources?: components["schemas"]["PlaceAnswer"]["sources"]["items"][];
+            sources?: components["schemas"]["PlaceSource"][];
         };
         WebFallback: {
             headline: components["schemas"]["WebAnswer"]["headline"];
@@ -1646,17 +1646,18 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
         };
+        PlaceSource: {
+            initials: string;
+            /** Format: date-time */
+            answered_at: string;
+        };
         /** @description Synthesised only from what respondents said (Phase 4). The value is the headline. */
         PlaceAnswer: {
             /** @example 12–15 min */
             value: string;
             summary: string;
             truth_label: components["schemas"]["TruthLabel"];
-            sources: {
-                initials: string;
-                /** Format: date-time */
-                answered_at: string;
-            }[];
+            sources: components["schemas"]["PlaceSource"][];
             /** Format: date-time */
             expires_at: string;
         };
