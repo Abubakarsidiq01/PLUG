@@ -1343,7 +1343,7 @@ export interface components {
         HumanReport: components["schemas"]["PlaceAnswer"] & {
             /** @enum {unknown} */
             truth_label?: "confirmed" | "recent" | "estimated";
-            sources?: unknown[];
+            sources?: components["schemas"]["PlaceAnswer"]["sources"]["items"][];
         };
         WebFallback: {
             headline: components["schemas"]["WebAnswer"]["headline"];

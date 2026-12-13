@@ -275,7 +275,7 @@ components:
         - type: object
           properties:
             truth_label: { enum: [confirmed, recent, estimated] }
-            sources: { type: array, minItems: 1 }
+            sources: { type: array, minItems: 1, items: { $ref: '#/components/schemas/PlaceAnswer/properties/sources/items' } }
     WebFallback:
       type: object
       additionalProperties: false
