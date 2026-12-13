@@ -17,13 +17,13 @@ struct AskView: View {
     @State private var showValidation = false
     @State private var offeringService = false
     @State private var offerOrder = OfferOrder.suggested
+    @State private var liveSelection: LiveSelection?
     @State private var selectedOffer: ServiceOffer?
     @State private var toast: String?
     @State private var confirmingCancel = false
     private enum OfferOrder: String, CaseIterable { case suggested = "For you", price = "Lowest price", distance = "Closest" }
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var clearGlyph: CGFloat = PlugTokens.Layout.iconSmall
-    @ScaledMetric(relativeTo: .footnote) private var sourceMark: CGFloat = PlugTokens.Space.s8 + 4
     @ScaledMetric(relativeTo: .body) private var thumbnailSize: CGFloat = 60
     /// Thumbnails grow with the text a little, never past 88pt.
     private var thumbnail: CGFloat { min(thumbnailSize, 88) }
@@ -86,7 +86,7 @@ struct AskView: View {
             .sheet(item: $sheet, onDismiss: sendPendingAsk) { shown in
                 switch shown {
                 case .knowBefore:
-                    KnowBeforeSheet(location: location) { pendingAsk = $0 }
+                    KnowBeforeSheet(location: location, liveService: service as? RequestService) { pendingAsk = $0 }
                 case .examples(let title, let asks):
                     ExampleAskSheet(title: title, asks: asks) { pendingAsk = $0 }
                 }
@@ -463,6 +463,14 @@ struct AskView: View {
 
     private var answerScreen: some View {
         answerChrome(answerScroll)
+            .sheet(item: $liveSelection, onDismiss: { Task { await model.refresh() } }) { selection in
+                if let live = service as? RequestService {
+                    NavigationStack {
+                        LiveChecksView(service: live, location: location, selection: selection)
+                            .toolbar { Button("Done") { liveSelection = nil } }
+                    }
+                }
+            }
             .sheet(item: $selectedOffer) { offer in
                 OfferDetailView(offer: offer, cached: model.isCached,
                                 choice: model.request?.status == .ranked && offer.source != .seed
@@ -476,6 +484,11 @@ struct AskView: View {
                     .presentationDragIndicator(.visible)
                     .presentationBackground(PlugTokens.Color.paper)
                     .presentationCornerRadius(PlugShape.sheet)
+            }
+            .onChange(of: model.request?.reservation) { previous, _ in
+                guard scenePhase == .active, !model.isCached,
+                      let message = model.request?.bookingAnnouncement(after: previous) else { return }
+                AccessibilityNotification.Announcement(message).post()
             }
             // Chosen: the sheet gives way to the pending reservation the server returned.
             .onChange(of: model.request?.status) { _, status in
@@ -493,7 +506,9 @@ struct AskView: View {
                         if let question = model.askQuestion {
                             questionCard(question)
                         } else if let place = model.placeQuestion {
-                            placeAnswer(place)
+                            PlaceAnswerClock(deadline: place.answer?.expiresAt ?? place.webAnswer?.expiresAt) { now in
+                                placeAnswer(place, now: now)
+                            }
                         } else if let request = model.request {
                             serviceAnswer(request)
                         }
@@ -667,7 +682,7 @@ struct AskView: View {
     /// The reservation, pending or confirmed. "Booked" appears only when the server says confirmed.
     private func bookingCard(_ reservation: Reservation) -> some View {
         let offer = model.offers.first { $0.offerId == reservation.offerId }
-        let name = offer?.businessName ?? "the provider"
+        let name = offer?.business?.name ?? offer?.place?.name ?? "the provider"
         let confirmed = reservation.status == .confirmed
         return VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
             if confirmed {
@@ -809,43 +824,44 @@ struct AskView: View {
     }
 
     /// A place question: the human answer, the designed Unknown, and the web answer below them.
-    @ViewBuilder private func placeAnswer(_ place: PlaceQuestion) -> some View {
+    @ViewBuilder private func placeAnswer(_ place: PlaceQuestion, now: Date) -> some View {
         if place.status == .asking {
             EmptyView()
-        } else if place.status == .answered, let answer = place.answer {
+        } else if let answer = place.currentAnswer(at: now) {
             VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
                 Text(place.placeName ?? "From nearby").plugText(.title3)
                 ResultHeadline(value: answer.value, label: answer.truthLabel)
                 Text(answer.summary).plugText(.body).foregroundStyle(PlugTokens.Color.ink900)
-                if !answer.sources.isEmpty {
-                    VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
-                        PlugDivider()
-                        Text("Who answered").plugText(.label).foregroundStyle(PlugTokens.Color.ink600)
-                        PlugFlowLayout(spacing: PlugTokens.Space.s4) {
-                            ForEach(Array(answer.sources.enumerated()), id: \.offset) { _, source in
-                                // Each source is a person, so their initials sit in a circle.
-                                HStack(spacing: PlugTokens.Space.s2) {
-                                    Text(source.initials).plugText(.label).foregroundStyle(PlugTokens.Color.paper)
-                                        .frame(minWidth: sourceMark, minHeight: sourceMark)
-                                        .background(PlugTokens.Color.ink900, in: Circle())
-                                    caption(source.answeredAt.formatted(.relative(presentation: .named)))
-                                }
-                                .accessibilityElement(children: .combine)
-                            }
-                        }
-                    }
-                    .accessibilityIdentifier("place-answer-sources")
-                }
+                PlaceSources(answer: answer)
                 caption("This answer stops being current at \(answer.expiresAt.formatted(date: .omitted, time: .shortened)).")
             }
             .plugCard()
         } else {
-            nobody("No answers", place.progress.notified == 0
-                   ? "Nobody near this place is answering questions on PLUG yet, so no one could check."
-                   : "No one nearby was able to check.", place.progress.notified,
-                   subject: place.placeName)
+            let expired = place.status == .answered
+            let message = place.liveContext?.places.count == 0 ? "Add a neighbourhood or landmark to identify the branch."
+                : (place.liveContext?.places.count ?? 0) > 1 ? "Choose a branch to see current answers."
+                : place.liveContext != nil ? "No current report. You can invite Scouts nearby to check."
+                : expired ? "The last answer expired. Ask again for a fresh check."
+                : place.progress.answered > 0 ? "The replies didn’t establish a current answer."
+                : "No one nearby could check this time."
+            let ambiguous = place.liveContext.map { $0.places.count != 1 } ?? false
+            PlugNotice(title: ambiguous ? "Which location?" : expired ? "Answer expired" : "No answers",
+                       unknown: true, subject: place.placeName, message: message,
+                       detail: place.liveContext != nil ? "No one has been contacted for this ask."
+                           : "\(place.progress.notified) notified · \(place.progress.answered) answered")
+                .accessibilityIdentifier("request-unknown")
+            if let web = place.webAnswer, web.canDisplay(at: now) { WebAnswerCard(answer: web) }
         }
-        if let web = place.webAnswer { WebAnswerCard(answer: web) }
+        if let context = place.liveContext, let live = service as? RequestService,
+           live.client.environment.liveChecksEnabled {
+            ForEach(context.places, id: \.placeId) { branch in
+                Button(context.places.count == 1 ? "Review Live Check" : branch.name) {
+                    liveSelection = LiveSelection(place: branch, topic: context.topic)
+                }
+                .buttonStyle(PlugButtonStyle(kind: context.places.count == 1 ? .primary : .outline))
+                .accessibilityIdentifier("ask-live-" + branch.placeId)
+            }
+        }
     }
 
     private func nobody(_ title: String, _ detail: String, _ notified: Int, subject: String? = nil) -> some View {
@@ -885,8 +901,11 @@ struct AskView: View {
                 }
         } else if model.placeQuestion?.status != .asking {
             // While the one question is open, answering it is the task; starting over is secondary.
+            let hasLiveChoice = (model.placeQuestion?.liveContext?.places.count ?? 0) > 0
+                && (service as? RequestService)?.client.environment.liveChecksEnabled == true
             Button("Ask something else") { model.startAgain(); showValidation = false }
-                .buttonStyle(FlowActionStyle(primary: model.askQuestion == nil && model.request?.clarification == nil))
+                .buttonStyle(FlowActionStyle(primary: model.askQuestion == nil && model.request?.clarification == nil
+                    && !hasLiveChoice))
                 .disabled(model.isWorking)
         }
     }
@@ -988,7 +1007,7 @@ private struct ResultHeadline: View {
                 HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
                     title.fixedSize(horizontal: true, vertical: false)
                     Spacer(minLength: 0)
-                    TruthBadge(label: label, large: true)
+                    TruthBadge(label: label, large: true).accessibilityLabel(label.title)
                 }
                 stacked
             }
@@ -997,11 +1016,46 @@ private struct ResultHeadline: View {
     private var stacked: some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
             title.fixedSize(horizontal: false, vertical: true)
-            TruthBadge(label: label, large: true)
+            TruthBadge(label: label, large: true).accessibilityLabel(label.title)
         }
     }
     private var title: some View {
         Text(value).plugDisplay(size, weight: 500).monospacedDigit().foregroundStyle(color)
+    }
+}
+
+struct PlaceSources: View {
+    let answer: PlaceAnswer
+    @ScaledMetric(relativeTo: .footnote) private var sourceMark: CGFloat = PlugTokens.Space.s8 + 4
+
+    var body: some View {
+        if !answer.sources.isEmpty {
+            VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
+                PlugDivider()
+                Text("Who answered").plugText(.label).foregroundStyle(PlugTokens.Color.ink600)
+                PlugFlowLayout(spacing: PlugTokens.Space.s4) {
+                    ForEach(Array(answer.sources.enumerated()), id: \.offset) { _, source in
+                        // Each source is a person, so their initials sit in a circle.
+                        HStack(spacing: PlugTokens.Space.s2) {
+                            Text(source.initials).plugText(.label).foregroundStyle(PlugTokens.Color.paper)
+                                .frame(minWidth: sourceMark, minHeight: sourceMark)
+                                .background(PlugTokens.Color.ink900, in: Circle())
+                            Text(source.answeredAt.formatted(.relative(presentation: .numeric)))
+                                .plugText(.caption).foregroundStyle(PlugTokens.Color.ink600)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+            .accessibilityIdentifier("place-answer-sources")
+        }
+        DisclosureGroup("How replies were counted") {
+            Text("Each person counts once. Only their latest unexpired reply counts. If current reports disagree, the answer stays Unknown.")
+                .plugText(.bodySmall).frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true).padding(.vertical, 8)
+        }
+        .frame(minHeight: 44)
+        .accessibilityIdentifier("place-counting-details")
     }
 }
 
@@ -1024,9 +1078,9 @@ struct WebAnswerCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             PlugDivider()
             Text("Where this came from").plugText(.label).foregroundStyle(PlugTokens.Color.ink600)
-            Text("\(answer.sourceName), read \(answer.retrievedAt.formatted(.relative(presentation: .named)))")
+            Text("\(answer.sourceName), retrieved \(answer.retrievedAt.formatted(.relative(presentation: .numeric)))")
                 .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink900)
-            caption("No person checked this. It is a pattern, not what is happening now.")
+            caption("No person checked this. Conditions may have changed.")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(PlugTokens.Space.s6 - 4)
@@ -1544,28 +1598,55 @@ struct RequestDetails: View {
     }
 }
 
+/// Update source ages each minute and hide expired evidence even when offline.
+struct PlaceAnswerClock<Content: View>: View {
+    let deadline: Date?
+    @ViewBuilder let content: (Date) -> Content
+    @Environment(\.scenePhase) private var phase
+    @State private var lastTick = Date.distantPast
+
+    var body: some View {
+        content(max(lastTick, Date.now))
+            .task(id: phase == .active ? deadline : nil) {
+                guard phase == .active, let deadline else { return }
+                while !Task.isCancelled {
+                    lastTick = Date.now
+                    guard lastTick < deadline else { return }
+                    do { try await Task.sleep(for: .seconds(min(60, deadline.timeIntervalSince(lastTick)))) }
+                    catch { return }
+                }
+            }
+    }
+}
+
 /// A place question: who was asked, what came back and how long it holds.
 struct PlaceDetails: View {
     let place: PlaceQuestion
 
     var body: some View {
+        PlaceAnswerClock(deadline: place.answer?.expiresAt ?? place.webAnswer?.expiresAt) { now in
+            details(now: now)
+        }
+    }
+
+    private func details(now: Date) -> some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s8) {
             DetailsArt(art: "IllPlaces", title: place.placeName ?? "Your question",
                        line: "Answered by people nearby, never by PLUG itself.")
-            detailSection("So far") { DetailTimeline(steps: steps) }
-            if let web = place.webAnswer {
+            detailSection("So far") { DetailTimeline(steps: steps(at: now)) }
+            if let web = place.webAnswer, web.canDisplay(at: now) {
                 detailSection("From the web") {
                     HStack { TruthBadge(label: .notVerified); Spacer(minLength: 0) }
                     caption("\(web.sourceName), read \(web.retrievedAt.formatted(.relative(presentation: .named))). No person checked this.")
                 }
             }
             detailSection("What happens next") {
-                Text(next).plugText(.body).fixedSize(horizontal: false, vertical: true)
+                Text(next(at: now)).plugText(.body).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
-    private var steps: [DetailTimeline.Step] {
+    private func steps(at now: Date) -> [DetailTimeline.Step] {
         let progress = place.progress
         var steps = [DetailTimeline.Step(title: "Asked", value: moment(place.createdAt)),
                      .init(title: "People nearby",
@@ -1576,21 +1657,25 @@ struct PlaceDetails: View {
         case .asking:
             steps.append(.init(title: "Question open until", value: moment(place.expiresAt), done: false))
         case .answered:
-            if let answer = place.answer {
+            if let answer = place.currentAnswer(at: now) {
                 steps.append(.init(title: "Answer", value: answer.value))
-                steps.append(.init(title: "Current until", value: moment(answer.expiresAt), done: answer.expiresAt <= Date()))
+                steps.append(.init(title: "Current until", value: moment(answer.expiresAt), done: false))
+            } else {
+                steps.append(.init(title: "Answer", value: "Unknown. The last answer expired."))
             }
         case .unknown:
-            steps.append(.init(title: "Answer", value: "Unknown. No one nearby could check."))
+            steps.append(.init(title: "Answer", value: "Unknown. There is no current answer."))
         }
         return steps
     }
 
-    private var next: String {
+    private func next(at now: Date) -> String {
         switch place.status {
         case .asking: return "People nearby can see your question and answer it. Answers show up on your ask."
-        case .answered: return "After the time above, this answer is no longer current. Ask again for a fresh one."
-        case .unknown: return "Nobody could check this time. You can ask again later."
+        case .answered:
+            return place.currentAnswer(at: now) == nil ? "Ask again for a fresh check."
+                : "This answer is current until the time above."
+        case .unknown: return "You can ask again later."
         }
     }
 }

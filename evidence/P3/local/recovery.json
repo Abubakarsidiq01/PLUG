@@ -1,0 +1,207 @@
+{
+  "environment": "local PostGIS, synthetic guests, SMS off",
+  "time": "2026-12-12T23:19:09.124Z",
+  "checks": [
+    "matched",
+    "offered",
+    "ranked",
+    "pending after reload",
+    "released",
+    "alternate selected",
+    "provider confirmed",
+    "customer confirmed",
+    "sessions revoked"
+  ],
+  "correlated": 27,
+  "trace": [
+    {
+      "role": "customer",
+      "method": "POST",
+      "route": "/auth/guest",
+      "status": 201,
+      "requestId": "p3-6fc4b1d6-cb66-430a-8f8d-a1c06db7d204"
+    },
+    {
+      "role": "provider",
+      "method": "POST",
+      "route": "/auth/guest",
+      "status": 201,
+      "requestId": "p3-09308d2a-4370-4ce7-9260-29a0e7a541a0"
+    },
+    {
+      "role": "alternate",
+      "method": "POST",
+      "route": "/auth/guest",
+      "status": 201,
+      "requestId": "p3-0621f632-5415-4734-9359-98d06920ce3b"
+    },
+    {
+      "role": "provider",
+      "method": "POST",
+      "route": "/providers/skills",
+      "status": 200,
+      "requestId": "p3-0a3acb92-6825-4df0-9706-fb35fa0ab0e3"
+    },
+    {
+      "role": "alternate",
+      "method": "POST",
+      "route": "/providers/skills",
+      "status": 200,
+      "requestId": "p3-7e56bf32-605e-4411-8777-49c9a9680513"
+    },
+    {
+      "role": "customer",
+      "method": "POST",
+      "route": "/requests",
+      "status": 201,
+      "requestId": "p3-3df97231-943d-4cf5-a188-a9565e76f3b3"
+    },
+    {
+      "role": "provider",
+      "method": "GET",
+      "route": "/providers/me/inbox",
+      "status": 200,
+      "requestId": "p3-5b99d4cf-d985-48d8-9713-d56557c0235d"
+    },
+    {
+      "role": "provider",
+      "method": "GET",
+      "route": "/providers/me/inbox",
+      "status": 200,
+      "requestId": "p3-2a34ed11-a360-469b-a361-b142acce9c51"
+    },
+    {
+      "role": "provider",
+      "method": "POST",
+      "route": "/requests/:id/offers",
+      "status": 201,
+      "requestId": "p3-6eff4f74-4c4b-4e1a-8709-2907b51685c0"
+    },
+    {
+      "role": "alternate",
+      "method": "GET",
+      "route": "/providers/me/inbox",
+      "status": 200,
+      "requestId": "p3-88942312-0144-46fb-b562-960ea4c385d3"
+    },
+    {
+      "role": "alternate",
+      "method": "POST",
+      "route": "/requests/:id/offers",
+      "status": 201,
+      "requestId": "p3-bc795ad3-5506-44b7-a6b5-5c614e9b392c"
+    },
+    {
+      "role": "customer",
+      "method": "GET",
+      "route": "/requests/:id",
+      "status": 200,
+      "requestId": "p3-14faeed7-8b4c-4375-ba30-17efb6680033"
+    },
+    {
+      "role": "customer",
+      "method": "GET",
+      "route": "/requests/:id",
+      "status": 200,
+      "requestId": "p3-7cedb17f-3d59-49c6-ab6e-14d114b41d11"
+    },
+    {
+      "role": "customer",
+      "method": "GET",
+      "route": "/requests/:id",
+      "status": 200,
+      "requestId": "p3-c8e9c6cf-7a01-4fdc-a05d-90cfe0050bbb"
+    },
+    {
+      "role": "customer",
+      "method": "GET",
+      "route": "/requests/:id/offers",
+      "status": 200,
+      "requestId": "p3-9f964b72-a0cc-4480-b1c5-611ed288f07b"
+    },
+    {
+      "role": "customer",
+      "method": "POST",
+      "route": "/requests/:id/select",
+      "status": 200,
+      "requestId": "p3-1fffb166-0e98-4d8e-bbf2-d95d79693ca7"
+    },
+    {
+      "role": "customer",
+      "method": "GET",
+      "route": "/requests/:id",
+      "status": 200,
+      "requestId": "p3-5b0dc37d-3652-4486-a6b1-69319295748f"
+    },
+    {
+      "role": "provider",
+      "method": "POST",
+      "route": "/providers/me/inbox/:id/reservation",
+      "status": 200,
+      "requestId": "p3-96d17a5d-6054-4b1c-8225-05d27f8bfe17"
+    },
+    {
+      "role": "customer",
+      "method": "GET",
+      "route": "/requests/:id",
+      "status": 200,
+      "requestId": "p3-76656b75-6057-482d-a345-c091fab27af6"
+    },
+    {
+      "role": "customer",
+      "method": "GET",
+      "route": "/requests/:id/offers",
+      "status": 200,
+      "requestId": "p3-c416aec5-5c58-4837-8756-81ddf9c8c343"
+    },
+    {
+      "role": "customer",
+      "method": "POST",
+      "route": "/requests/:id/select",
+      "status": 200,
+      "requestId": "p3-c920c956-fb28-406f-ba1f-bb35016f947f"
+    },
+    {
+      "role": "customer",
+      "method": "GET",
+      "route": "/requests/:id",
+      "status": 200,
+      "requestId": "p3-bb1997a2-881e-4058-ac35-8415955a938b"
+    },
+    {
+      "role": "alternate",
+      "method": "POST",
+      "route": "/providers/me/inbox/:id/reservation",
+      "status": 200,
+      "requestId": "p3-6b73838c-9737-4ec6-b3dd-1732bb33765d"
+    },
+    {
+      "role": "customer",
+      "method": "GET",
+      "route": "/requests/:id",
+      "status": 200,
+      "requestId": "p3-0ada56f9-1262-469c-afa4-981a938019e7"
+    },
+    {
+      "role": "customer",
+      "method": "POST",
+      "route": "/auth/logout",
+      "status": 204,
+      "requestId": "p3-6a129e7f-86d7-4142-b988-a6b377e0abbe"
+    },
+    {
+      "role": "provider",
+      "method": "POST",
+      "route": "/auth/logout",
+      "status": 204,
+      "requestId": "p3-ab35934c-d19a-48ba-90c4-80888a186428"
+    },
+    {
+      "role": "alternate",
+      "method": "POST",
+      "route": "/auth/logout",
+      "status": 204,
+      "requestId": "p3-370e5c84-0060-4ce4-8fc0-0fc9d2eadcc2"
+    }
+  ]
+}

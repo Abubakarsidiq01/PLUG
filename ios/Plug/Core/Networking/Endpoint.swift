@@ -8,6 +8,7 @@ struct Endpoint {
     let path: String
     let body: Data?
     let accessToken: String?
+    var queryItems: [URLQueryItem] = []
     var idempotencyKey: String? = nil
     var maximumResponseBytes: Int = 16_384
 

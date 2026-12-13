@@ -8,7 +8,7 @@ Activity links back to Ask. Provider profiles also get an Inbox tab.
 
 ## Sign in with Apple
 
-The Apple option is hidden until configured. Before enabling it, provision the app identifier with Sign in with Apple, add the corresponding entitlement in `Plug/Resources/Plug.entitlements`, verify signing and set `PLUG_APPLE_SIGN_IN_ENABLED = YES`. Test the resulting login on a physical device.
+Until configured, the Apple button explains availability and offers Google. Email uses the address as a Google sign-in hint. Only a verified provider session completes authentication. Before enabling it, provision the app identifier with Sign in with Apple, add the corresponding entitlement in `Plug/Resources/Plug.entitlements`, verify signing and set `PLUG_APPLE_SIGN_IN_ENABLED = YES`. Test the resulting login on a physical device.
 
 Simulator builds sign ad hoc and need nothing from the portal:
 

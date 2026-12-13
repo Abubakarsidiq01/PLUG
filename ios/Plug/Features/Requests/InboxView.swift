@@ -14,13 +14,11 @@ final class InboxModel: ObservableObject {
     /// Inline composer errors from the server's 400 details.
     @Published private(set) var fieldErrors: [OfferDraft.Field: String] = [:]
     private let service: RequestServing
-    private let onLoaded: (@MainActor (ProviderInbox) -> Void)?
     /// One key per offer: a retry of the same offer after a lost response replays it.
     private var offerAttempt: (matchId: String, body: ProviderOfferCreate, key: String)?
 
-    init(service: RequestServing, onLoaded: (@MainActor (ProviderInbox) -> Void)? = nil) {
+    init(service: RequestServing) {
         self.service = service
-        self.onLoaded = onLoaded
     }
 
     func item(_ matchId: String) -> InboxItem? { items.first { $0.matchId == matchId } }
@@ -32,19 +30,31 @@ final class InboxModel: ObservableObject {
         await reload()
     }
 
+    // Stop on failure so a timed refresh cannot erase the retry message or hammer a rate limit.
+    func followChanges(wait: () async throws -> Void = { try await Task.sleep(for: .seconds(15)) }) async {
+        while availability == .available, errorMessage == nil, !Task.isCancelled {
+            do { try await wait() } catch { return }
+            guard !Task.isCancelled, availability == .available, errorMessage == nil else { return }
+            await load()
+        }
+    }
+
     private func reload() async {
         do {
-            if let inbox = try await service.inbox() {
+            let snapshot = try await service.inbox()
+            guard !Task.isCancelled else { return }
+            if let inbox = snapshot {
                 items = inbox.items
                 notificationsPerHour = inbox.notificationsPerHour
                 availability = .available
-                onLoaded?(inbox)
             } else {
                 items = []
                 notificationsPerHour = nil
                 availability = .unavailable
             }
             errorMessage = nil
+        } catch where Task.isCancelled {
+            return
         } catch let api as APIError where api.code == "not_found" {
             // inbox() already maps its 404 to nil; this only keeps message(for:) from reloading again.
             errorMessage = "We could not load your inbox."
@@ -154,18 +164,33 @@ struct InboxView: View {
     @StateObject private var location = RequestLocationModel()
     @StateObject private var inbox: InboxModel
     @State private var editing = false
+    @State private var path: [String] = []
+    let isSelected: Bool
+    let onVisible: ([InboxItem]) -> Void
     @Environment(\.scenePhase) private var scenePhase
 
     init(service: RequestServing, profile: ProviderProfile, onChange: @escaping (ProviderProfile) -> Void,
-         onLoaded: (@MainActor (ProviderInbox) -> Void)? = nil) {
+         isSelected: Bool, onVisible: @escaping ([InboxItem]) -> Void) {
+        self.isSelected = isSelected
+        self.onVisible = onVisible
         self.service = service
         self.profile = profile
         self.onChange = onChange
-        _inbox = StateObject(wrappedValue: InboxModel(service: service, onLoaded: onLoaded))
+        _inbox = StateObject(wrappedValue: InboxModel(service: service))
+    }
+
+    private var active: Bool { isSelected && scenePhase == .active }
+    private var listVisible: Bool { active && path.isEmpty && !editing }
+
+    private var followsChanges: Bool {
+        guard active, !editing, inbox.availability == .available, inbox.errorMessage == nil else { return false }
+        // Never interrupt the composer or a confirmation action.
+        if let match = path.last { return inbox.item(match)?.status == .offered }
+        return profile.accepting || inbox.items.contains { $0.status == .offered }
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
                     VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
@@ -209,8 +234,14 @@ struct InboxView: View {
                 }
             }
         }
-        .task { await inbox.load() }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await inbox.load() } } }
+        .task(id: active) { if active { await inbox.load() } }
+        .task(id: followsChanges) { if followsChanges { await inbox.followChanges() } }
+        .onChange(of: listVisible) { _, visible in
+            if visible { onVisible(inbox.items) }
+        }
+        .onChange(of: inbox.items) { _, items in
+            if listVisible { onVisible(items) }
+        }
     }
 
     private var emptyLine: String {

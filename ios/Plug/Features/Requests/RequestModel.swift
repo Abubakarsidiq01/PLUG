@@ -228,7 +228,11 @@ final class RequestModel: ObservableObject {
         request = result
         refreshedAt = now()
         isCached = !active
-        if [.chooseOffer, .showResult, .awaitSupplierConfirmation].contains(result.nextAction)
+        // The offers endpoint lists only open offers. The accepted terms still belong
+        // to this reservation, even after the offer stops being available for selection.
+        if let booking = result.reservation, [.pending, .confirmed].contains(booking.status) {
+            offers = offers.filter { $0.offerId == booking.offerId }
+        } else if [.chooseOffer, .showResult].contains(result.nextAction)
             || (result.nextAction == .waitForOffers && result.progress.offersReady > 0) {
             let received = try await service.offers(result.requestId).validated(for: result.requestId)
             guard revision == token else { return }

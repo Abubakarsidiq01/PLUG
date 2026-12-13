@@ -49,11 +49,17 @@ public class CorrelationFilter extends OncePerRequestFilter {
     }
 
     private String safeResourcePath(String path) {
+        if (path.matches("/v1/live-checks/[^/]+/stop")) return "/v1/live-checks/{check_id}/stop";
+        if (path.matches("/v1/live-checks/[^/]+")) return "/v1/live-checks/{check_id}";
+        if (path.matches("/v1/scout/tasks/[^/]+/answer")) return "/v1/scout/tasks/{task_id}/answer";
         if (path.matches("/v1/requests/[^/]+")) return "/v1/requests/{request_id}";
         if (path.matches("/v1/asks/[^/]+")) return "/v1/asks/{ask_id}";
         if (path.matches("/v1/asks/[^/]+/clarifications")) return "/v1/asks/{ask_id}/clarifications";
-        for (String suffix : java.util.List.of("offers", "clarifications", "cancel")) {
+        for (String suffix : java.util.List.of("offers", "clarifications", "cancel", "select")) {
             if (path.matches("/v1/requests/[^/]+/" + suffix)) return "/v1/requests/{request_id}/" + suffix;
+        }
+        for (String suffix : java.util.List.of("decline", "reservation")) {
+            if (path.matches("/v1/providers/me/inbox/[^/]+/" + suffix)) return "/v1/providers/me/inbox/{match_id}/" + suffix;
         }
         if (path.matches("/v1/admin/staff/[^/]+/disable")) return "/v1/admin/staff/{user_id}/disable";
         if (path.matches("/v1/admin/requests/[^/]+/matches")) return "/v1/admin/requests/{request_id}/matches";
@@ -74,7 +80,8 @@ public class CorrelationFilter extends OncePerRequestFilter {
                     "/actuator/health/readiness", "/actuator/health/liveness",
                     "/v1/auth/apple", "/v1/auth/google", "/v1/auth/phone/start", "/v1/auth/phone/verify",
                     "/v1/auth/guest", "/v1/auth/refresh", "/v1/auth/logout",
-                    "/v1/me", "/v1/me/consent", "/v1/me/sessions",
+                    "/v1/providers/me/inbox", "/v1/me/devices", "/v1/me", "/v1/me/consent", "/v1/me/sessions",
+                    "/v1/now", "/v1/live-checks", "/v1/scout/preferences", "/v1/scout/tasks",
                     "/v1/asks", "/v1/providers/skills", "/v1/providers/skills/propose", "/v1/providers/me",
                     "/v1/admin/skills", "/v1/admin/skills/gaps", "/v1/admin/classifications", "/v1/admin/refusals",
                     "/v1/staff/login", "/v1/staff/login/verify", "/v1/staff/invites/accept",

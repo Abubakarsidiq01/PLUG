@@ -1,0 +1,7 @@
+accepted | booking-confirmed | Dynamic Type font sizes are partially unsupported | 48 '5:57 AM'
+accepted | booking-confirmed | Dynamic Type font sizes are partially unsupported | 48 'Booked with A provider nearby'
+accepted | booking-confirmed | Dynamic Type font sizes are partially unsupported | 48 'Confirmed at'
+accepted | booking-confirmed | Dynamic Type font sizes are unsupported | 48 'Activity'
+accepted | booking-confirmed | Dynamic Type font sizes are partially unsupported | 48 'book barber'
+accepted | booking-confirmed | Dynamic Type font sizes are unsupported | 48 'Ask'
+accepted | booking-confirmed | Dynamic Type font sizes are unsupported | 48 'Profile'

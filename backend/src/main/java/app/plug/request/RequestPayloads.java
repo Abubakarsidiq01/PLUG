@@ -121,7 +121,8 @@ public final class RequestPayloads {
     public record PlaceProgress(int notified, int opened, int answered) {}
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record PlaceQuestion(String questionId, String text, String placeName, String status, PlaceProgress progress,
-            Object answer, Object webAnswer, Instant createdAt, Instant expiresAt) {
+            LiveCheckPolicy.Answer answer, PlaceWebFeed.WebAnswer webAnswer, Instant createdAt, Instant expiresAt,
+            @JsonInclude(JsonInclude.Include.NON_NULL) LivePlaceReader.Context liveContext) {
         @Override public String toString() { return "PlaceQuestion[redacted]"; }
     }
     @JsonInclude(JsonInclude.Include.NON_NULL)

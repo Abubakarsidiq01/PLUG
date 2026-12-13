@@ -7,6 +7,22 @@ final class RequestTests: XCTestCase {
 
     override func tearDown() { TestTransport.handler = nil; super.tearDown() }
 
+    func testNowEvidenceAndExplicitWebFlag() throws {
+        func read(_ json: String) throws -> NowResult {
+            try PlugJSON.decoder.decode(NowResult.self, from: Data(json.utf8)).validated()
+        }
+        let human = #"{"status":"answered","web_answer":null,"answer":{"value":"6–10 min","summary":"Two people reported a wait of 6 to 10 minutes.","truth_label":"confirmed","expires_at":"2026-12-13T12:03:30Z","sources":[{"initials":"AB","answered_at":"2026-12-13T12:01:00Z"},{"initials":"CD","answered_at":"2026-12-13T12:01:30Z"}]}}"#
+        let web = #"{"status":"unknown","answer":null,"web_answer":{"headline":"Usually quiet","summary":"The published pattern describes quieter mornings.","source_name":"Demo market guide","retrieved_at":"2026-12-13T12:00:00Z","verified":false,"truth_label":"not_verified"}}"#
+        let result = try read(human)
+        let expiry = try XCTUnwrap(result.answer?.expiresAt)
+        XCTAssertEqual(result.currentAnswer(at: expiry.addingTimeInterval(-1))?.value, "6–10 min")
+        XCTAssertNil(result.currentAnswer(at: expiry))
+        XCTAssertEqual(try read(web).webAnswer?.verified, false)
+        XCTAssertThrowsError(try read(web.replacingOccurrences(of: "false", with: "true")))
+        XCTAssertThrowsError(try read(web.replacingOccurrences(of: #""verified":false,"#, with: "")))
+        XCTAssertThrowsError(try read(human.replacingOccurrences(of: "confirmed", with: "not_verified")))
+    }
+
     func testEverySharedRequestFixtureDecodesAndSatisfiesStateInvariants() throws {
         var checked = 0
         for folder in ["requests.create", "requests.get", "requests.clarify", "requests.cancel", "requests.offers"] {
@@ -48,6 +64,59 @@ final class RequestTests: XCTestCase {
         XCTAssertEqual(checked, 9)
     }
 
+    func testExistingLiveEvidenceNeedsOneUnambiguousApprovedPlace() throws {
+        var json = try object("asks.get", "answered")
+        var place = try XCTUnwrap(json["place_question"] as? [String: Any])
+        let name = try XCTUnwrap(place["place_name"] as? String)
+        let branch = ["place_id": "plc_demo", "name": name]
+        func decode(_ matches: [[String: String]]) throws -> AskResult {
+            place["live_context"] = ["topic": "line", "places": matches]
+            place["progress"] = ["answered": 0, "notified": 0, "opened": 0]
+            json["place_question"] = place
+            return try PlugJSON.decoder.decode(AskResult.self, from: JSONSerialization.data(withJSONObject: json)).validated()
+        }
+        XCTAssertEqual(try decode([branch]).placeQuestion?.answer?.sources.count, 3)
+        XCTAssertThrowsError(try decode([]))
+        XCTAssertThrowsError(try decode([branch, branch]))
+        XCTAssertThrowsError(try decode([["place_id": "plc_other", "name": "Other"]]))
+        XCTAssertThrowsError(try decode([["place_id": "../bad", "name": name]]))
+    }
+
+    func testPlaceAnswerExpiresAtTheServerDeadline() throws {
+        let result = try PlugJSON.decoder.decode(AskResult.self, from: fixture("asks.get", "answered")).validated()
+        let place = try XCTUnwrap(result.placeQuestion)
+        let deadline = try XCTUnwrap(place.answer?.expiresAt)
+        XCTAssertEqual(place.currentAnswer(at: deadline.addingTimeInterval(-1))?.truthLabel, .confirmed)
+        XCTAssertNil(place.currentAnswer(at: deadline))
+        XCTAssertNil(place.currentAnswer(at: deadline.addingTimeInterval(1)))
+    }
+
+    func testOnlySupportedHumanReportsCanBeShown() throws {
+        var json = try object("asks.get", "answered")
+        var place = try XCTUnwrap(json["place_question"] as? [String: Any])
+        let original = try XCTUnwrap(place["answer"] as? [String: Any])
+        for (key, invalid) in [("truth_label", "not_verified" as Any), ("truth_label", "unknown"), ("sources", [] as [Any])] {
+            var answer = original
+            answer[key] = invalid
+            place["answer"] = answer
+            json["place_question"] = place
+            let result = try PlugJSON.decoder.decode(AskResult.self, from: JSONSerialization.data(withJSONObject: json))
+            XCTAssertThrowsError(try result.validated())
+        }
+    }
+
+    func testWebReportHasAClosedDisplayWindowAndRequiresFalse() throws {
+        let fetched = Date(timeIntervalSince1970: 1797150000)
+        for flag: Bool? in [nil, true, false] {
+            let web = WebAnswer(headline: "Garage", summary: "Published guide", sourceName: "Guide",
+                                retrievedAt: fetched, verified: flag, truthLabel: .notVerified)
+            XCTAssertFalse(web.canDisplay(at: fetched.addingTimeInterval(-1)))
+            XCTAssertEqual(web.canDisplay(at: fetched), flag == false)
+            XCTAssertEqual(web.canDisplay(at: fetched.addingTimeInterval(86399)), flag == false)
+            XCTAssertFalse(web.canDisplay(at: fetched.addingTimeInterval(86400)))
+        }
+    }
+
     func testWebAnswerCannotBePromotedAboveNotVerified() throws {
         var json = try object("asks.create", "place-question")
         var place = try XCTUnwrap(json["place_question"] as? [String: Any])
@@ -56,6 +125,24 @@ final class RequestTests: XCTestCase {
         json["place_question"] = place
         let result = try PlugJSON.decoder.decode(AskResult.self, from: JSONSerialization.data(withJSONObject: json))
         XCTAssertThrowsError(try result.validated())
+    }
+
+    func testWebVerificationFlagAndSourceCannotOverrideUnknown() throws {
+        var json = try object("asks.create", "place-question")
+        var place = try XCTUnwrap(json["place_question"] as? [String: Any])
+        for (verified, source, status) in [(true, "Guide", "unknown"), (false, " ", "unknown"),
+                                           (false, "Guide", "asking"), (false, "Guide", "unknown")] {
+            place["status"] = status
+            place["web_answer"] = ["headline": "Quiet", "summary": "Pattern", "source_name": source,
+                                   "verified": verified, "retrieved_at": "2026-05-01T12:00:00Z", "truth_label": "not_verified"]
+            json["place_question"] = place
+            let result = try PlugJSON.decoder.decode(AskResult.self, from: JSONSerialization.data(withJSONObject: json))
+            if !verified && source == "Guide" && status == "unknown" {
+                XCTAssertNoThrow(try result.validated())
+            } else {
+                XCTAssertThrowsError(try result.validated())
+            }
+        }
     }
 
     func testDeviceFixGoesStaleAfterTenMinutesButATypedAddressDoesNot() {
@@ -442,6 +529,19 @@ final class RequestTests: XCTestCase {
 
     // MARK: P3.S7 booking (contract 0.7.0 select and reservation)
 
+    func testBookingAnnouncementsOnlyDescribeChangesToThePendingBooking() throws {
+        let pending = try resource("requests.get", "reservation-pending").validated()
+        let confirmed = try resource("requests.get", "confirmed").validated()
+        let released = try resource("requests.get", "reservation-released").validated()
+        let expired = try resource("requests.get", "not-confirmed").validated()
+        XCTAssertNil(confirmed.bookingAnnouncement(after: nil))
+        XCTAssertNil(pending.bookingAnnouncement(after: pending.reservation))
+        XCTAssertNil(confirmed.bookingAnnouncement(after: confirmed.reservation))
+        XCTAssertEqual(confirmed.bookingAnnouncement(after: pending.reservation), "Your provider confirmed the booking.")
+        XCTAssertEqual(released.bookingAnnouncement(after: pending.reservation), "Nothing was booked. You can choose another offer.")
+        XCTAssertEqual(expired.bookingAnnouncement(after: pending.reservation), "The provider didn’t confirm. Nothing was booked.")
+    }
+
     func testReservationFixturesValidateAndMalformedReservationsFailClosed() throws {
         XCTAssertEqual(try resource("requests.get", "reservation-pending").validated().reservation?.status, .pending)
         XCTAssertTrue(try resource("requests.get", "reservation-released").validated().isRecovering)
@@ -579,6 +679,31 @@ final class RequestTests: XCTestCase {
         XCTAssertNil(model.errorMessage)
     }
 
+    func testSelectedTermsSurvivePendingAndConfirmedRefreshes() async throws {
+        let service = StubRequests()
+        let ranked = try resource("requests.get", "success")
+        let pending = try resource("requests.get", "reservation-pending")
+        let confirmed = try resource("requests.get", "confirmed")
+        let choices = try PlugJSON.decoder.decode(ServiceOfferList.self, from: fixture("requests.offers", "sms-and-app"))
+        let chosen = try XCTUnwrap(choices.offers.first { $0.offerId == pending.reservation?.offerId })
+        service.onCreate = { _, _ in ranked }
+        service.onOffers = { _ in choices }
+        service.onSelect = { _, _, _ in pending }
+        let model = RequestModel(service: service)
+        model.setActive(false)
+        model.text = "Barber"
+        await model.submit(location: location)
+        service.onOffers = { id in ServiceOfferList(requestId: id, offers: []) }
+        await model.select(chosen)
+        XCTAssertEqual(model.offers, [chosen])
+        for state in [pending, confirmed] {
+            service.onGet = { _ in state }
+            await model.refresh()
+            XCTAssertEqual(model.request?.status, state.status)
+            XCTAssertEqual(model.offers, [chosen])
+        }
+    }
+
     func testPollingContinuesWhileAwaitingSupplierConfirmation() async throws {
         let service = StubRequests()
         let pending = try resource("requests.get", "reservation-pending")
@@ -682,6 +807,29 @@ final class RequestTests: XCTestCase {
         await model.load()
         XCTAssertEqual(model.availability, .unavailable)
         XCTAssertTrue(model.items.isEmpty)
+    }
+
+    func testForegroundInboxRefreshStopsAfterAnErrorOrDisabledInbox() async throws {
+        let service = StubRequests()
+        let snapshot = try PlugJSON.decoder.decode(ProviderInbox.self, from: fixture("providers.inbox", "success"))
+        var loads = 0
+        service.onInbox = {
+            loads += 1
+            if loads == 1 { return snapshot }
+            if loads == 2 { throw URLError(.notConnectedToInternet) }
+            return nil
+        }
+        let model = InboxModel(service: service)
+        await model.load()
+        await model.followChanges(wait: {})
+        XCTAssertEqual(loads, 2)
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertEqual(model.items, snapshot.items)
+        await model.followChanges { XCTFail("Wait for a manual retry after a failure") }
+        await model.load()
+        XCTAssertEqual(model.availability, .unavailable)
+        await model.followChanges { XCTFail("The inbox is off") }
+        XCTAssertEqual(loads, 3)
     }
 
     func testComposerChecksMirrorTheServer() throws {

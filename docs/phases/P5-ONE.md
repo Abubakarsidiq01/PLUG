@@ -1,86 +1,22 @@
-# P5 · Person One (MacBook) — Trust, safety, profile, notifications and admin
+# Phase 5 · iOS, trust, safety and account controls
 
-> **Before you start:** read `PROJECT_STATE.json` at the repository root.
-> If `current_phase` is not `P5`, you are in the wrong file.
-> If `owner` is not `person_one`, check `next_actions` — there may
-> still be an entry assigned to you further down the list.
+[Person One](../OWNERSHIP.md) owns this work as a single developer. Prioritize the iOS experience and the services it requires. Use [the main checklist](P5-ONE.md) for state tokens and [the supporting checklist](P5-TWO.md) for web and admin work. Run physical iPhone checks during [final verification](../FINAL_DEVICE_CHECKS.md).
 
-| | |
-|---|---|
-| **Phase** | P5 — Trust, safety, profile, notifications and admin |
-| **Gate** | G5 |
-| **Duration** | ~1.5 weeks |
-| **You own** | backend, iOS, infrastructure, production |
-| **Your directories** | `/backend, /ios, /infra, /db` |
-| **You never** | nothing is off-limits, but /web, /tests, /fixtures and /design belong to Person Two — request changes there rather than making them |
-| **Manual section** | §27.6 |
-| **Other lane** | `docs/phases/P5-TWO.md` |
+Manual §27.6 requires working ratings, per-skill scores and a sustained badge. For G5, recover a deliberately broken request through the audited admin UI. Record the actor, reason, before and after states without direct database access.
 
-**Outcome this phase must reach**
-A deliberately broken request is found and recovered through the audited admin path, with actor, reason, before and after recorded, and no direct database access at any point.
+## 0. Contract and existing work
 
-**Why it matters**
-Everything built so far will eventually go wrong in production. This phase is what makes going wrong recoverable by a person who is not the engineer who wrote it.
-
-You are the final technical authority on this phase. If something here conflicts with a decision Person Two made in the web lane, the contract decides — not seniority.
-
----
-
-## Carried in from Phase 1
-
-- **The admin step-up rule is already in place, and only its deny path is
-  tested.** `AdminStepUpAuthorization` guards `/v1/admin/**` and requires both
-  the `admin` scope and a session with `mfa_verified`. Phase 1 grants the admin
-  scope to no account type, so every admin route is currently refused and the
-  allow path has never run. When the admin identity model lands here: grant the
-  scope, set `sessions.mfa_verified` on a completed second factor, and add the
-  tests that prove an admin *can* get in as well as that everybody else cannot.
-- **Account deletion has a service and no screen.**
-  `AccountService.deleteAccount` revokes every session and marks the user
-  deleted, in one transaction. Nothing calls it. G5 requires deletion, so wire
-  the Profile screen to it and capture the evidence.
-- **Consent history is already auditable.** `consents` holds one row per
-  accepted version and `audit_events` refuses UPDATE and DELETE at the database
-  level. The admin console's "which terms did this person agree to, and when"
-  view reads from those two tables — it does not need a new one.
-- **Every admin mutation needs a reason and an immutable audit event.**
-  `AuditLog.record` already takes a reason argument; pass a real one rather than
-  null on anything a support agent does.
-
----
-
-## 0. Before any code — the contract
-
-This phase does not start with code. It starts with a fifteen-minute session
-with the other person, which produces one merged pull request in `/contracts`
-covering:
-
-- RBAC roles and permissions
-- Report, block and suspension schemas
-- Audit event schema
-- Notification preferences, deletion and retention rules
-- Feature-flag read and write endpoints
-
-Nothing below this line begins until that pull request has merged with both
-approvals. If you find yourself writing an endpoint that is not in the contract,
-stop and open a contract pull request instead.
-
----
+Start with the [P5.S1 draft](../../contracts/proposals/p5/README.md). Verify the existing ADR-013 staff roles, MFA, revocation, consent history, audit protections and v1 score logic before extending them. Include report, block, suspension, notification, deletion, retention, flag and recovery operations. Version the score response and define ratings, per-skill thresholds, holds, disputes and badge reset rules. Keep the required pull request and CI checks in place before enabling any new operations.
 
 ## 1. Environment
 
-```bash
-docker compose up -d postgres redis
-./gradlew :backend:flywayMigrate
-./gradlew :backend:bootRun          # http://localhost:8080
-open ios/PLUG.xcodeproj             # scheme: PLUG-Staging
+```sh
+open ios/Plug.xcodeproj
+tools/ios-test.sh unit
+./backend/dev test contractTest
 ```
 
-If any of those commands fails on a clean machine, that is a bug in
-`docs/onboarding/mac.md`, and fixing the
-documentation is part of the work.
-
----
+Use a disposable database for integration tests and the [pilot instructions](../../evidence/P4/ios/README.md) for a local service.
 
 ## 2. Your steps
 
@@ -97,17 +33,17 @@ you go, and open one pull request per step or per small group of related steps.
 - [ ] **P5.S8** — Implement step-up authentication for high-risk admin actions.
 
 ---
+- [ ] **P5.S9** — Accept one rating per completed request from its customer. Support an optional written review.
+- [ ] **P5.S10** — Compute all five server-side score components and recency weights on completion and on schedule.
+- [ ] **P5.S11** — Show per-skill scores only from five completed jobs for that skill.
+- [ ] **P5.S12** — Audit badge grants and removals. Test the full continuous hold and re-earn period.
+- [ ] **P5.S13** — Detect trading rings and unusual velocity. Hold suspect scores for review.
+- [ ] **P5.S14** — Preserve disputed ratings for human review and record decisions.
+- [ ] **P5.S15** — Apply the report, block and suspension workflow to profiles and reviews.
 
-## 3. When you work with the other person
+## 3. Owner checkpoints
 
-1. The contract session for RBAC and audit schemas.
-2. The design checkpoint for the full admin console — this is Person Two's largest surface.
-3. The connected checkpoint, running the recovery scenario together.
-4. The audit review, comparing the console's display against the stored events.
-
-Outside these moments, work asynchronously. The fixtures in `/fixtures` are the
-shared truth while the lanes are split — not a screenshot, not a message, not a
-verbal description.
+Review the API and audit schemas. Verify the admin and mobile designs against the shared fixtures. Use separate authorized and forbidden sessions for recovery and denial tests. Compare the displayed history to the recorded events.
 
 ---
 
@@ -124,10 +60,9 @@ verbal description.
 Verify with:
 
 ```bash
-./gradlew :backend:test :backend:contractTest
-./gradlew :backend:test --tests '*ArchitectureTest'
-xcodebuild test -scheme PLUG-Staging -destination 'platform=iOS Simulator,name=iPhone 15'
-# Then, on a REAL device, run this phase's primary flow before claiming it works.
+./backend/dev test contractTest
+tools/ios-test.sh unit
+tools/ios-test.sh ui
 ```
 
 ---
@@ -171,21 +106,10 @@ Store everything under `evidence/P5/`:
 1. Run the audit prompt from §8.4 of the manual against your surface.
 2. Fix or formally except every critical and high finding. An exception needs an
    owner, a mitigation and an expiry date.
-3. Run the connected checkpoint with the other person. Both of you, at the same
-   time, against real staging.
-4. Append the `G5` entry to `gate_log` in `PROJECT_STATE.json`, with both
-   signatures, the evidence path and any known limitation.
-5. Set `current_phase` to the next phase and rewrite `next_actions`.
-6. Book the next phase's contract session before you close the laptop.
+3. Recover the staging request through the audited UI using separate sessions.
+4. Record outstanding physical checks in the final verification checklist. Keep G5 open until all required evidence exists.
+5. Record the owner's G5 decision, evidence and limitations in PROJECT_STATE.json only when verified. Update next actions as development proceeds.
 
-**Watch:** Admin experience can tempt unsafe shortcuts. A convenient bulk action with no reason field is how an audit trail becomes decorative.
+## 9. Handoff
 
----
-
-## 9. Contributor handoff
-
-Read `PROJECT_STATE.json` and confirm the current phase, step, owner and next
-accepted task before making changes. Coordinate changes to another engineer's
-paths. Propose contract changes before adding fields, endpoints, enums or error
-codes. Record verification, outstanding work and assumptions in the PR.
-Follow [the contributor workflow](../CONTRIBUTOR_WORKFLOW.md).
+Read PROJECT_STATE.json and the current phase checklist. Record verification, limitations and outstanding work in the pull request.

@@ -142,6 +142,7 @@ final class PlaceSearch: ObservableObject {
 /// it through the same ask as the home field. Nothing is placed in the home field.
 struct KnowBeforeSheet: View {
     @ObservedObject var location: RequestLocationModel
+    var liveService: RequestService? = nil
     let onSend: (String) -> Void
     @StateObject private var search = PlaceSearch()
     @State private var query = ""
@@ -160,6 +161,15 @@ struct KnowBeforeSheet: View {
                         .accessibilityAddTraits(.isHeader)
                     Text(KnowBeforeCopy.howItWorks).plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+                if let liveService, liveService.client.environment.liveChecksEnabled {
+                    NavigationLink {
+                        LiveChecksView(service: liveService, location: location)
+                    } label: {
+                        Label("Live Checks & Scout", systemImage: "person.2.wave.2")
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("open-live-checks")
                 }
                 searchField
                 if !trimmedQuery.isEmpty { typedPlace }

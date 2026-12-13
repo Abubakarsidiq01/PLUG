@@ -1,7 +1,6 @@
 # Contract changelog
 
-Every change to `/contracts` gets an entry. Both approvals required on the pull
-request. Format:
+Every change to `/contracts` gets an entry. The sole owner approves contract changes by pull request.
 
 ```
 ### <version> — <date> — additive | BREAKING — <state token>
@@ -10,6 +9,21 @@ Fixtures updated: <paths>
 Migration note: <none | what must happen, in what order>
 Rollback: <what turning the flag off does>
 ```
+
+### Draft — 2026-12-13 — additive — P5.S1
+Propose trust weights, rating inputs, account preferences, moderation and audited recovery in contracts/proposals/p5/trust.yaml.
+Fixtures updated: tests/contracts/p5-trust.test.mjs
+Migration note: Local design draft only. No changes to the active score or account lifecycle.
+Rollback: Remove the proposed schemas and draft tests.
+
+### 0.8.0 — 2026-12-13 — additive — P4.S1
+Define structured observations, place answers, Live Checks, Scout preferences, tasks and credit receipts in contracts/proposals/p4/now.yaml.
+Local pilot additions include the approved place directory and time-limited proximity input and availability reads for Scouts.
+The pilot requires verified=false on WebAnswer and WebFallback, including closed unanswered checks.
+Ask may return live_context with public branch choices and read existing evidence without outreach.
+Fixtures updated: contracts/proposals/p4/examples.json
+Migration note: Owner approved four new Live Checks per rolling hour. Merge and deployment pending.
+Rollback: Withdraw the draft without changing runtime behavior.
 
 ### 0.7.8 — 2026-11-30 — clarification — P3.S9
 Approval: the owner alone (decision 2026-11-30); frozen when the owner approves and merges the

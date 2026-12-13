@@ -171,3 +171,74 @@ struct RequestService: RequestServing {
         return item
     }
 }
+
+extension RequestService {
+    func liveDirectory() async throws -> [LivePlace] {
+        struct Directory: Decodable { let places: [LivePlace] }
+        let endpoint = Endpoint.get("v1/live-checks/places", accessToken: try await token())
+        return try await owned(endpoint, as: Directory.self).places
+    }
+
+    func nowResult(_ place: String, topic: LiveTopic) async throws -> NowResult {
+        var endpoint = Endpoint.get("v1/now", accessToken: try await token())
+        endpoint.queryItems = [.init(name: "place_id", value: place), .init(name: "topic", value: topic.rawValue)]
+        return try await owned(endpoint, as: NowResult.self).validated()
+    }
+
+    func startCheck(_ place: String, topic: LiveTopic, key: String) async throws -> LiveCheck {
+        struct Start: Encodable { let placeId: String; let topic: LiveTopic }
+        var endpoint = try Endpoint.post("v1/live-checks", body: Start(placeId: place, topic: topic), accessToken: await token())
+        endpoint.idempotencyKey = key
+        let check = try await owned(endpoint, as: LiveCheck.self).validated()
+        guard check.placeId == place, check.topic == topic else { throw APIError.contractViolation(requestID: nil) }
+        return check
+    }
+
+    func loadCheck(_ id: String, stopKey: String? = nil) async throws -> LiveCheck {
+        guard id.wholeMatch(of: #/chk_[a-zA-Z0-9-]{1,60}/#) != nil else { throw APIError.contractViolation(requestID: nil) }
+        let path = "v1/live-checks/" + id
+        let access = try await token()
+        var endpoint = stopKey == nil ? Endpoint.get(path, accessToken: access) : Endpoint.post(path + "/stop", accessToken: access)
+        endpoint.idempotencyKey = stopKey
+        let check = try await owned(endpoint, as: LiveCheck.self).validated()
+        guard check.checkId == id else { throw APIError.contractViolation(requestID: nil) }
+        return check
+    }
+
+    func scoutAvailability() async throws -> Date? {
+        struct Availability: Decodable { let availableUntil: Date? }
+        let endpoint = Endpoint.get("v1/scout/preferences", accessToken: try await token())
+        return try await owned(endpoint, as: Availability.self).availableUntil
+    }
+
+    func scoutPreference(_ presence: ScoutPresence) async throws {
+        struct Saved: Decodable { let enabled: Bool }
+        let endpoint = try Endpoint(method: "PUT", path: "v1/scout/preferences",
+                                    body: PlugJSON.encoder.encode(presence), accessToken: await token())
+        guard try await owned(endpoint, as: Saved.self).enabled == presence.enabled else {
+            throw APIError.contractViolation(requestID: nil)
+        }
+    }
+
+    func scoutTasks() async throws -> [ScoutTask] {
+        struct Inbox: Decodable { let tasks: [ScoutTask] }
+        let endpoint = Endpoint.get("v1/scout/tasks", accessToken: try await token())
+        return try await owned(endpoint, as: Inbox.self).tasks
+    }
+
+    func answerScoutTask(_ task: ScoutTask, option: String, key: String) async throws -> Int {
+        struct Reply: Encodable { let topic: LiveTopic; let option: String }
+        struct Receipt: Decodable { let taskId: String; let creditsAwarded: Int; let outcome: String }
+        guard task.taskId.wholeMatch(of: #/tsk_[a-zA-Z0-9-]{1,60}/#) != nil,
+              option == "skip" || task.topic.options.contains(where: { $0.0 == option })
+        else { throw APIError.contractViolation(requestID: nil) }
+        var endpoint = try Endpoint.post("v1/scout/tasks/" + task.taskId + "/answer",
+                                         body: Reply(topic: task.topic, option: option), accessToken: await token())
+        endpoint.idempotencyKey = key
+        let receipt = try await owned(endpoint, as: Receipt.self)
+        guard receipt.taskId == task.taskId, (0...1).contains(receipt.creditsAwarded),
+              option == "skip" ? receipt.outcome == "skipped" && receipt.creditsAwarded == 0 : receipt.outcome == "accepted"
+        else { throw APIError.contractViolation(requestID: nil) }
+        return receipt.creditsAwarded
+    }
+}

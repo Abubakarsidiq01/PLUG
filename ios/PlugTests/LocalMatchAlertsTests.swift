@@ -4,6 +4,19 @@ import UserNotifications
 
 @MainActor
 final class LocalMatchAlertsTests: XCTestCase {
+    func testScoutTapCarriesOnlyAnOpaqueTaskAndSurvivesColdStart() throws {
+        let link = try XCTUnwrap(ScoutLink(category: "scout_task", payload: ["task_id": "tsk_abc", "aps": [:]]))
+        XCTAssertNil(ScoutLink(category: "provider_match", payload: ["task_id": "tsk_abc"]))
+        XCTAssertNil(ScoutLink(category: "scout_task", payload: ["task_id": "tsk_../bad"]))
+        XCTAssertNil(ScoutLink(category: "scout_task", payload: ["task_id": "tsk_abc", "requester": "private"]))
+        let delegate = LocalNotificationDelegate()
+        delegate.openScout(link)
+        var received: [ScoutLink] = []
+        delegate.onOpenScout = { received.append($0) }
+        delegate.onOpenScout = { received.append($0) }
+        XCTAssertEqual(received, [link])
+    }
+
     override func tearDown() {
         TestTransport.handler = nil
         super.tearDown()

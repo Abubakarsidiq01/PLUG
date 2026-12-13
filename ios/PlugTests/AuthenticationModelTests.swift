@@ -147,7 +147,7 @@ final class AuthenticationModelTests: XCTestCase {
     }
 
     func testGoogleRequestsCarryTheSelectedIntent() async throws {
-        for creating in [true, false] {
+        for creating: Bool? in [nil, true, false] {
             TestTransport.handler = { request in
                 let data: Data
                 if let body = request.httpBody { data = body }
@@ -165,7 +165,7 @@ final class AuthenticationModelTests: XCTestCase {
                     data = bytes
                 }
                 let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: String])
-                XCTAssertEqual(payload["intent"], creating ? "sign_up" : "sign_in")
+                XCTAssertEqual(payload["intent"], creating.map { $0 ? "sign_up" : "sign_in" })
                 let response = try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 201,
                     httpVersion: nil, headerFields: ["Content-Type": "application/json"]))
                 return (response, try TestSessions.encoded(TestSessions.make(accessExpiresIn: 900,

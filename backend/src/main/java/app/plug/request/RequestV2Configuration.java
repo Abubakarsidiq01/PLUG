@@ -58,9 +58,15 @@ public class RequestV2Configuration {
         return new MatchService(jdbc, clock.clock(), providerInbox,
                 supplierMessaging && !smsDelivery.equals("off"), mapper);
     }
+    @Bean PlaceWebFeed placeWebFeed(ObjectMapper mapper, Clock clock,
+            @Value("${plug.live-checks.enabled:false}") boolean enabled,
+            @Value("${plug.live-checks.web-feed-url:}") String url) {
+        return new PlaceWebFeed(mapper, clock, enabled ? url : "");
+    }
     @Bean AskService askService(JdbcTemplate jdbc, PlatformTransactionManager manager, ObjectMapper mapper, RequestClock clock,
-            IntentAdapter intent, RestrictedIntentPolicy policy, RequestService requests) {
-        return new AskService(jdbc, manager, mapper, clock.clock(), intent, policy, requests);
+            IntentAdapter intent, RestrictedIntentPolicy policy, RequestService requests, PlaceWebFeed webFeed,
+            @Value("${plug.live-checks.enabled:false}") boolean liveChecks) {
+        return new AskService(jdbc, manager, mapper, clock.clock(), intent, policy, requests, liveChecks, webFeed);
     }
     @Bean ProviderService providerService(JdbcTemplate jdbc, PlatformTransactionManager manager, RequestClock clock,
             IntentAdapter intent, RestrictedIntentPolicy policy, RequestService requests, CustomSkills customSkills) {

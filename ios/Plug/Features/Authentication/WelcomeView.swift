@@ -4,14 +4,22 @@ import GoogleSignIn
 
 /// Separate method selection, verification and recovery; one model owns the session.
 struct WelcomeView: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var model: AuthenticationModel
     let environment: AppEnvironment
 
-    private enum Page: Hashable { case welcome, signIn, signUp, phone, recovery, phoneRecovery, googleRecovery, appleRecovery }
+    private enum Page: Hashable { case welcome, email, phone, recovery, phoneRecovery, googleRecovery, appleRecovery }
     @State private var page: Page = .welcome
-    @State private var creatingAccount = false
+    @AppStorage("lastAuthMethod") private var lastMethod = ""
+    // A guest may explicitly choose an existing account after a link conflict.
+    @State private var existingOnly = false
+    private var accountIntent: Bool? { existingOnly ? false : nil }
+    @State private var email = ""
+    private var emailHint: String { email.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var validEmail: Bool {
+        emailHint.wholeMatch(of: #/[^@\s]+@[^@\s]+\.[^@\s]+/#) != nil
+    }
+    @State private var appleUnavailable = false
     @State private var googlePending = false
     @State private var nonce = SignInNonce()
     @State private var phoneNumber = ""
@@ -20,22 +28,36 @@ struct WelcomeView: View {
         GeometryReader { viewport in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if page == .welcome { header } else { navigation }
+                    if page == .welcome {
+                        header
+                        Spacer(minLength: 20)
+                        Text("Ask for a service or\nask about a place nearby.")
+                            .plugText(.display)
+                            .lineSpacing(3)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: 390)
+                            .padding(.horizontal, 24)
+                            .frame(maxWidth: .infinity)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 24)
+                    } else {
+                        navigation
+                    }
                     VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
                         VStack(alignment: .leading, spacing: PlugTokens.Space.s6) { content }
                             .disabled(googlePending)
-                            .frame(maxWidth: isMethodSelection ? PlugTokens.Layout.authColumn + PlugTokens.Space.s12 : .infinity,
+                            .frame(maxWidth: page == .welcome ? PlugTokens.Layout.authColumn + PlugTokens.Space.s12 : .infinity,
                                    alignment: .leading)
                             .frame(maxWidth: .infinity, alignment: .center)
-                        Spacer(minLength: PlugTokens.Space.s4)
+                        if page != .welcome { Spacer(minLength: PlugTokens.Space.s4) }
                         ConsentNotice(environment: environment)
                     }
-                    .padding(.horizontal, PlugTokens.Space.s4)
-                    .padding(.top, PlugTokens.Space.s8)
-                    .padding(.bottom, PlugTokens.Space.s4)
+                    .padding(.horizontal, 24)
+                    .padding(.top, page == .welcome ? 0 : PlugTokens.Space.s8)
+                    .padding(.bottom, 8)
                     .frame(maxWidth: AuthLayout.contentWidth)
                     .frame(maxWidth: .infinity)
-                    .frame(maxHeight: .infinity, alignment: .top)
                 }
                 .frame(minHeight: viewport.size.height, alignment: .top)
             }
@@ -45,13 +67,21 @@ struct WelcomeView: View {
                                                               removal: .opacity))
         }
         .background(PlugTokens.Color.paper.ignoresSafeArea())
+        .overlay(alignment: .top) {
+            if page == .welcome {
+                GeometryReader { proxy in
+                    PlugTokens.Color.sunk
+                        .frame(height: proxy.safeAreaInsets.top)
+                        .offset(y: -proxy.safeAreaInsets.top)
+                }
+                .allowsHitTesting(false)
+            }
+        }
         .foregroundStyle(PlugTokens.Color.ink900)
         .buttonStyle(AuthActionStyle())
         .preferredColorScheme(.light)
         .animation(.plugSheet(reduceMotion: reduceMotion), value: page)
     }
-
-    private var isMethodSelection: Bool { page == .signIn || page == .signUp }
 
     private var navigation: some View {
         VStack(spacing: 0) {
@@ -79,7 +109,10 @@ struct WelcomeView: View {
     }
 
     private var appleEnabled: Bool {
-        (Bundle.main.object(forInfoDictionaryKey: "PlugAppleSignInEnabled") as? String) == "YES"
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["PLUG_TEST_APPLE_UNAVAILABLE"] == "YES" { return false }
+        #endif
+        return (Bundle.main.object(forInfoDictionaryKey: "PlugAppleSignInEnabled") as? String) == "YES"
     }
 
     private var phoneEnabled: Bool {
@@ -91,34 +124,14 @@ struct WelcomeView: View {
         return (Bundle.main.object(forInfoDictionaryKey: "PlugPhoneSignInEnabled") as? String) == "YES"
     }
 
-    /// The illustrated street across the top on sand (the same art as Home, so the app reads as
-    /// one place), then the logotype, what PLUG does in the serif, and the tested tagline.
     private var header: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            StreetHero()
-                .frame(maxWidth: AuthLayout.contentWidth)
-                .padding(.top, PlugTokens.Space.s12)
-                .frame(maxWidth: .infinity)
-                .background(PlugTokens.Color.sunk.ignoresSafeArea(edges: .top))
-            VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
-                PlugLogotype(size: PlugTokens.Layout.mark).accessibilityAddTraits(.isHeader)
-                    .padding(.bottom, PlugTokens.Space.s2)
-                // What the app does leads; the tested tagline follows as its own text, words unchanged.
-                Text("Ask for a service, or about a place nearby.")
-                    .plugText(.hero)
-                    .foregroundStyle(PlugTokens.Color.ink900)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Real-time truth.\nBetter local decisions.")
-                    .plugText(.body)
-                    .foregroundStyle(PlugTokens.Color.ink600)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, PlugTokens.Space.s6)
-            .padding(.top, PlugTokens.Space.s6)
-            .frame(maxWidth: AuthLayout.contentWidth, alignment: .leading)
-            .frame(maxWidth: .infinity)
-            .plugArrival()
+        VStack(spacing: 12) {
+            PlugLogotype(size: 34)
+            StreetHero().frame(maxWidth: AuthLayout.contentWidth)
         }
+        .padding(.top, 20)
+        .frame(maxWidth: .infinity)
+        .background(PlugTokens.Color.sunk)
     }
 
     @ViewBuilder
@@ -143,7 +156,7 @@ struct WelcomeView: View {
         case .failed(let message, let canRetry):
             StateMessage(title: "That did not work", detail: message, systemImage: "exclamationmark.triangle")
             if canRetry { retryButton }
-            if page != .welcome { backToMethods }
+            backToMethods
         case .offline(let retryPreserved):
             StateMessage(title: "You are offline",
                          detail: retryPreserved
@@ -162,21 +175,18 @@ struct WelcomeView: View {
                          detail: page == .phone ? "Text-message sign-in is unavailable. Choose another method." : message,
                          systemImage: "message")
             selectedPage
-        case .accountExists:
-            StateMessage(title: "You already have an account",
-                         detail: "Sign in with the same method to access your PLUG account.",
-                         systemImage: "person.crop.circle")
-            Button("Sign in") { creatingAccount = false; page = .signIn; model.startOver() }
-                .buttonStyle(AuthActionStyle(primary: true))
-        case .accountNotFound:
-            StateMessage(title: "Create an account first",
-                         detail: "This sign-in method is not connected to a PLUG account yet.",
-                         systemImage: "person.crop.circle")
-            Button("Create account") { creatingAccount = true; page = .signUp; model.startOver() }
-                .buttonStyle(AuthActionStyle(primary: true))
+        case .accountExists, .accountNotFound:
+            StateMessage(title: "Check your account", detail: "Try another sign-in method.", systemImage: "person.crop.circle")
+            backToMethods
         case .accountLinkConflict(let message):
             StateMessage(title: "That account already exists", detail: message, systemImage: "person.badge.key")
-            startOverButton("Choose another way to sign in")
+            Text("Your guest activity will stay separate if you switch accounts.")
+            Button("Use existing account") {
+                existingOnly = true
+                page = .welcome
+                model.startOver()
+            }
+            backToMethods
         case .notificationsDenied:
             // Notifications are declined, not sign-in. The manual path is still open, which
             // is the difference between a permission state and a dead end.
@@ -191,34 +201,30 @@ struct WelcomeView: View {
     private var selectedPage: some View {
         switch page {
         case .welcome:
-            VStack(spacing: PlugTokens.Space.s3) {
-                Button("Get started") { creatingAccount = true; page = .signUp }
-                    .buttonStyle(AuthActionStyle(primary: true))
-                Button("I have an account") { creatingAccount = false; page = .signIn }
-                    .buttonStyle(PlugButtonStyle(kind: .secondary))
-                Button("Continue as guest") { Task { await model.continueAsGuest() } }
-                    .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
-                    .frame(maxWidth: .infinity)
+            VStack(spacing: 12) {
+                if existingOnly {
+                    Text("Choose the method linked to your existing account.").plugText(.body)
+                    Button("Cancel") { existingOnly = false }.buttonStyle(.plain)
+                }
+                providerChoices
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 18) { secondaryActions }
+                    VStack { secondaryActions }
+                }
+                .buttonStyle(.plain)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(PlugTokens.Color.brandGreen)
             }
-        case .signIn, .signUp:
-            VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-                Text(creatingAccount ? "Create your account" : "Welcome back").plugText(.display)
-                Text(creatingAccount ? "Choose how you’d like to create your account." : "Use the method linked to your PLUG account.")
-                    .plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
-            providerChoices
-            if !creatingAccount {
-                Button("Trouble signing in?") { page = .recovery }
-                    .buttonStyle(PlugButtonStyle(kind: .tertiary))
-            }
-            PlugDivider()
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: PlugTokens.Space.s2) { accountSwitch }
-                VStack(spacing: PlugTokens.Space.s1) { accountSwitch }
-            }
-            .frame(maxWidth: .infinity)
+        case .email:
+            Text("Continue with email").plugText(.title)
+            Text("Use an email linked to a Google Account. Google will verify it before you continue.")
+            PlugTextField(title: "Email address", text: $email)
+                .keyboardType(.emailAddress).textContentType(.emailAddress)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button("Verify with Google") { Task { await handleGoogle() } }
+                .buttonStyle(AuthActionStyle(primary: true))
+                .disabled(!validEmail)
+            backToMethods
         case .phone:
             if phoneEnabled {
                 phoneEntry
@@ -230,7 +236,7 @@ struct WelcomeView: View {
             backToMethods
         case .recovery:
             Text("How did you sign in?").plugText(.title)
-            Button("Phone number") { page = .phoneRecovery }
+            if phoneEnabled { Button("Phone number") { page = .phoneRecovery } }
             Button("Google") { page = .googleRecovery }
             Button("Apple") { page = .appleRecovery }
             backToMethods
@@ -260,59 +266,74 @@ struct WelcomeView: View {
         }
     }
 
-    private var accountSwitch: some View {
-        Group {
-            Text(creatingAccount ? "Already have an account?" : "New to PLUG?")
-                .plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
-            Button(creatingAccount ? "Sign in" : "Create account") {
-                creatingAccount.toggle()
-                page = creatingAccount ? .signUp : .signIn
-            }
-            .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
+    @ViewBuilder private var secondaryActions: some View {
+        Button { Task { await model.continueAsGuest() } } label: {
+            Text("Continue as guest").frame(minHeight: 44).contentShape(Rectangle())
         }
-        .fixedSize()
+        .overlay(alignment: .bottom) {
+            if lastMethod == "guest" { lastBadge.offset(y: 10).allowsHitTesting(false) }
+        }
+        Button { page = .recovery } label: {
+            Text("Trouble signing in?").frame(minHeight: 44).contentShape(Rectangle())
+        }
     }
 
     private var backToMethods: some View {
-        Button("Other sign-in methods") { page = creatingAccount ? .signUp : .signIn; model.startOver() }
+        Button("Other sign-in methods") { page = .welcome; model.startOver() }
             .buttonStyle(PlugButtonStyle(kind: .tertiary))
+    }
+
+    private func methodLabel<Icon: View>(_ title: String, @ViewBuilder icon: () -> Icon) -> some View {
+        HStack(spacing: 12) {
+            icon().frame(width: 22, height: 22).accessibilityHidden(true)
+            ZStack(alignment: .leading) {
+                Text("Continue with Google").hidden()
+                Text(title)
+            }
+        }
+        .multilineTextAlignment(.leading)
     }
 
     private var providerChoices: some View {
         VStack(spacing: PlugTokens.Space.s3) {
-            Button { Task { await handleGoogle() } } label: {
-                HStack(spacing: PlugTokens.Space.s3) {
-                    if let icon = Self.googleIcon {
-                        Image(uiImage: icon).resizable().scaledToFit().frame(width: PlugTokens.Space.s6, height: PlugTokens.Space.s6)
-                            .accessibilityHidden(true)
-                    }
-                    if googlePending { ProgressView().controlSize(.small) }
-                    Text(creatingAccount ? "Sign up with Google" : "Sign in with Google")
-                        .plugText(.action)
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .accessibilityIdentifier("googleAuthButton")
             if appleEnabled {
-                SignInWithAppleButton(creatingAccount ? .signUp : .signIn) { request in
+                SignInWithAppleButton(.continue) { request in
                     request.requestedScopes = [.fullName]
                     request.nonce = nonce.hashedForApple
                 } onCompletion: { result in handleApple(result) }
                 .signInWithAppleButtonStyle(.black)
                 .frame(maxWidth: .infinity).frame(height: PlugTokens.Space.s12)
                 .clipShape(RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous))
-            }
-            Button { page = .phone } label: {
-                HStack(spacing: PlugTokens.Space.s3) {
-                    Image(systemName: "phone").accessibilityHidden(true)
-                    Text("Continue with phone").plugText(.action)
+                .lastUsed(lastMethod == "apple")
+            } else {
+                Button { appleUnavailable = true } label: {
+                    methodLabel("Continue with Apple") { Image(systemName: "apple.logo").font(.title3) }
                 }
-                .frame(maxWidth: .infinity)
+                .buttonStyle(AuthActionStyle(primary: true))
+                .lastUsed(lastMethod == "apple")
+                .alert("Apple sign-in is unavailable in this build", isPresented: $appleUnavailable) {
+                    Button("Continue with Google") { Task { await handleGoogle() } }
+                    Button("Cancel", role: .cancel) {}
+                }
             }
-            if !phoneEnabled {
-                Text("Phone verification is not available yet.")
-                    .plugText(.label).foregroundStyle(PlugTokens.Color.ink600)
-                    .frame(maxWidth: .infinity)
+            Button { Task { await handleGoogle() } } label: {
+                methodLabel("Continue with Google") {
+                    if googlePending {
+                        ProgressView().controlSize(.small)
+                    } else if let icon = Self.googleIcon {
+                        Image(uiImage: icon).resizable().scaledToFit().frame(width: 20, height: 20)
+                    }
+                }
+            }
+            .accessibilityIdentifier("googleAuthButton")
+            .lastUsed(lastMethod == "google")
+            Button { page = .email } label: {
+                methodLabel("Continue with email") { Image(systemName: "envelope") }
+            }
+            .lastUsed(lastMethod == "email")
+            if phoneEnabled {
+                Button("Continue with phone") { page = .phone }
+                    .lastUsed(lastMethod == "phone")
             }
         }
     }
@@ -350,12 +371,12 @@ struct WelcomeView: View {
         GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID, serverClientID: serverID)
         do {
             let result = try await GIDSignIn.sharedInstance.signIn(
-                withPresenting: presenter, hint: nil, additionalScopes: nil, nonce: attempt.raw)
+                withPresenting: presenter, hint: page == .email ? emailHint : nil, additionalScopes: nil, nonce: attempt.raw)
             guard let token = result.user.idToken?.tokenString else {
                 model.providerFailed("Google did not complete sign-in. Please try again.")
                 return
             }
-            await model.signInWithGoogle(identityToken: token, nonce: attempt.raw, creatingAccount: creatingAccount)
+            await model.signInWithGoogle(identityToken: token, nonce: attempt.raw, viaEmail: page == .email, creatingAccount: accountIntent)
             GIDSignIn.sharedInstance.signOut()
         } catch {
             if (error as NSError).code != GIDSignInError.canceled.rawValue {
@@ -366,7 +387,7 @@ struct WelcomeView: View {
 
     private var phoneEntry: some View {
         VStack(alignment: .leading, spacing: PlugSpacing.small) {
-            Text(creatingAccount ? "Sign up with your phone" : "Sign in with your phone").plugText(.title)
+            Text("Continue with phone").plugText(.title)
             PlugTextField(title: "Phone number, including country code", text: $phoneNumber)
                 .textContentType(.telephoneNumber)
                 .keyboardType(.phonePad)
@@ -383,7 +404,7 @@ struct WelcomeView: View {
                            problem: AuthenticationState.CodeRejection?) -> some View {
         CodeEntryView(challengeID: challengeID, expiresAt: expiresAt, attemptsRemaining: attemptsRemaining,
                       problem: problem, environment: environment,
-                      onSubmit: { code in Task { await model.verifyCode(code, challengeID: challengeID, creatingAccount: creatingAccount) } },
+                      onSubmit: { code in Task { await model.verifyCode(code, challengeID: challengeID, creatingAccount: accountIntent) } },
                       onStartOver: { page = .phone; model.startOver() },
                       onResend: { Task { await model.sendCode(to: phoneNumber) } })
     }
@@ -432,7 +453,7 @@ struct WelcomeView: View {
         let raw = nonce.raw
         // A fresh nonce for the next attempt, so one cannot be reused across two sign-ins.
         nonce = SignInNonce()
-        Task { await model.signInWithApple(identityToken: identityToken, rawNonce: raw, creatingAccount: creatingAccount) }
+        Task { await model.signInWithApple(identityToken: identityToken, rawNonce: raw, creatingAccount: accountIntent) }
     }
 
     private func title(for step: AuthenticationState.SignInStep) -> String {
@@ -474,5 +495,20 @@ struct StateMessage: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
+    }
+}
+
+private extension View {
+    var lastBadge: some View {
+        Text("Last used").font(.caption2.weight(.medium))
+            .foregroundStyle(PlugTokens.Color.ink600)
+            .padding(.horizontal, 8).padding(.vertical, 2)
+            .background(PlugTokens.Color.sunk, in: Capsule())
+    }
+
+    func lastUsed(_ active: Bool) -> some View {
+        overlay(alignment: .topTrailing) {
+            if active { lastBadge.padding(.trailing, 14).offset(y: -10).allowsHitTesting(false) }
+        }
     }
 }
