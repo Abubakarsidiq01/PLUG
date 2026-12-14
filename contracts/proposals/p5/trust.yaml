@@ -65,7 +65,7 @@ schemas:
     required: [subject, reference_id, category]
     properties:
       subject: { enum: [interaction, profile, review, scout_task] }
-      reference_id: *id
+      reference_id: { type: string, pattern: '^(off|mat|rat|tsk)_[A-Za-z0-9-]{1,60}$' }
       category: { enum: [unsafe, harassment, fraud, privacy, other] }
       detail: *reason
   CaseReceipt:
@@ -73,7 +73,7 @@ schemas:
     additionalProperties: false
     required: [case_id, status]
     properties:
-      case_id: *id
+      case_id: { type: string, pattern: '^case_[A-Za-z0-9-]{1,60}$' }
       status: { enum: [received, reviewing, resolved] }
   Block:
     type: object

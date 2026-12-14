@@ -1,7 +1,7 @@
 {
   "schema_version": "plug-state/1",
   "product": "PLUG",
-  "updated_at": "2026-12-14T15:50:41+00:00",
+  "updated_at": "2026-12-14T15:53:36+00:00",
   "updated_by": "person_one (sole owner, iOS first)",
   "completed_phases": [
     "P0",
@@ -412,6 +412,11 @@
     "production": "not-yet-provisioned"
   },
   "latest_validation": {
+    "p5_account_openapi": {
+      "date": "2026-12-14",
+      "results": "Proposed 0.10.0 report, block, visibility and notification operations. 698 Node tests, backend contract tests and generated web typecheck passed.",
+      "pending": "Merge account contract before endpoint work. Separate deletion and retention review remains open."
+    },
     "p5_sessions_headers": {
       "date": "2026-12-14",
       "results": "106 iOS tests passed, 4 skipped. 126 backend and 10 contract tests passed. Member session listing and remote sign-out use existing APIs. Covered cross-origin restrictions and HTTPS headers locally.",
