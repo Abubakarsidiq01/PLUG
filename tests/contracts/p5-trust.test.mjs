@@ -86,3 +86,65 @@ test('The rating pilot exposes only the verified decision path and a versioned p
   validateSchema('DisputeReceipt', { case_id: 'case_demo', status: 'received' });
   assert.throws(() => validateSchema('RatingDecision', { reason: 'Yes', revision: 1, outcome: 'dismiss' }));
 });
+
+const account = JSON.parse(readFileSync(new URL('contracts/proposals/p5/account.json', root), 'utf8'));
+const operation = (method, path) => draft.operations.find(op => op.method === method && op.path === path);
+
+test('Account examples validate and reject injected identity or authority', () => {
+  for (const [name, example] of Object.entries(account)) {
+    assert(check[name](example), name);
+    for (const field of ['user_id', 'role', 'target_id']) {
+      assert(!check[name]({ ...example, [field]: 'usr_other' }), name);
+    }
+  }
+  assert(!check.Report({ ...account.Report, detail: ' ' }));
+  assert(!check.Report({ ...account.Report, detail: 'x'.repeat(501) }));
+  assert(!check.Report({ ...account.Report, category: 'suspend' }));
+});
+
+test('Account controls have matching reads and require a current revision', () => {
+  for (const [path, name] of [['/me/blocks/{interaction_id}', 'Block'], ['/me/notifications', 'Preferences'],
+    ['/me/privacy', 'Privacy']]) {
+    const read = operation('GET', path);
+    const write = operation('PUT', path);
+    assert.deepEqual([read.output, write.input, write.output], [name, name, name]);
+    assert.deepEqual(read.roles, name === 'Privacy' ? ['provider'] : ['customer', 'provider']);
+    assert.deepEqual(write.roles, read.roles);
+    for (const revision of [undefined, 0, -1, 1.5, '1']) assert(!check[name]({ ...account[name], revision }));
+  }
+  assert(!check.Block({ ...account.Block, blocked: 'true' }));
+  assert(!check.Privacy({ ...account.Privacy, accepting: true }));
+});
+
+test('Push categories match preferences and exclude private content and consent changes', () => {
+  const kinds = Object.keys(account.Preferences).filter(k => k !== 'revision');
+  assert.deepEqual(draft.schemas.PushEvent.properties.kind.enum, kinds);
+  for (const kind of kinds) {
+    assert(check.PushEvent({ ...account.PushEvent, kind }));
+    assert(!check.Preferences({ ...account.Preferences, [kind]: undefined }));
+  }
+  for (const key of ['sms', 'scout_enrolled', 'apns_authorized']) assert(!check.Preferences({ ...account.Preferences, [key]: true }));
+  for (const key of ['coordinates', 'detail', 'question']) assert(!check.PushEvent({ ...account.PushEvent, [key]: 'private' }));
+});
+
+test('Deletion requires explicit intent, challenge and proof without echoing proof', () => {
+  const start = operation('POST', '/me/deletion-challenge');
+  const finish = operation('DELETE', '/me');
+  assert.deepEqual([start.input, start.output, finish.input, finish.output, finish.step_up],
+    ['DeleteIntent', 'Challenge', 'DeleteConfirmation', 'DeletionReceipt', true]);
+  assert.deepEqual(start.roles, ['customer', 'provider']);
+  assert.deepEqual(finish.roles, start.roles);
+  assert(!check.DeleteConfirmation(account.DeleteIntent));
+  for (const patch of [{ confirm: true }, { challenge_id: 'usr_other' }, { proof: 'short' }, { proof: ' '.repeat(48) }]) {
+    assert(!check.DeleteConfirmation({ ...account.DeleteConfirmation, ...patch }));
+  }
+  for (const name of ['Challenge', 'DeletionReceipt']) assert(!check[name]({ ...account[name], proof: account.DeleteConfirmation.proof }));
+});
+
+test('Provider and supplier suspension both require a reason and positive revision', () => {
+  for (const path of ['/admin/providers/{user_id}/suspension', '/admin/suppliers/{supplier_id}/suspension']) {
+    assert.equal(operation('POST', path).input, 'Suspension');
+  }
+  assert(check.Suspension({ ...account.Suspension, suspended: false }));
+  for (const patch of [{ reason: ' ' }, { revision: 0 }, { suspended: 1 }]) assert(!check.Suspension({ ...account.Suspension, ...patch }));
+});

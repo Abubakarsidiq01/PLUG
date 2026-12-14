@@ -23,12 +23,17 @@ operations:
   - { method: POST, path: '/requests/{request_id}/rating', roles: [customer], input: Rating, output: RatingReceipt }
   - { method: POST, path: '/ratings/{rating_id}/disputes', roles: [provider], input: Reason, output: CaseReceipt }
   - { method: POST, path: /reports, roles: [customer, provider], input: Report, output: CaseReceipt }
+  - { method: GET, path: '/me/blocks/{interaction_id}', roles: [customer, provider], output: Block }
   - { method: PUT, path: '/me/blocks/{interaction_id}', roles: [customer, provider], input: Block, output: Block }
   - { method: GET, path: /me/notifications, roles: [customer, provider], output: Preferences }
   - { method: PUT, path: /me/notifications, roles: [customer, provider], input: Preferences, output: Preferences }
+  - { method: GET, path: /me/privacy, roles: [provider], output: Privacy }
+  - { method: PUT, path: /me/privacy, roles: [provider], input: Privacy, output: Privacy }
+  - { method: POST, path: /me/deletion-challenge, roles: [customer, provider], input: DeleteIntent, output: Challenge }
   - { method: DELETE, path: /me, roles: [customer, provider], input: DeleteConfirmation, step_up: true, output: DeletionReceipt }
   - { method: GET, path: '/admin/audit/{event_id}', roles: [owner], output: AuditEvent }
   - { method: POST, path: '/admin/cases/{case_id}/decision', roles: [owner], step_up: true, input: Decision, output: AuditEvent }
+  - { method: POST, path: '/admin/providers/{user_id}/suspension', roles: [owner], step_up: true, input: Suspension, output: AuditEvent }
   - { method: POST, path: '/admin/suppliers/{supplier_id}/suspension', roles: [owner], step_up: true, input: Suspension, output: AuditEvent }
   - { method: POST, path: '/admin/requests/{request_id}/recovery', roles: [owner], step_up: true, input: Recovery, output: AuditEvent }
   - { method: GET, path: '/admin/flags/{flag}', roles: [staff, owner], output: Flag }
@@ -73,27 +78,52 @@ schemas:
   Block:
     type: object
     additionalProperties: false
-    required: [blocked]
-    properties: { blocked: { type: boolean } }
+    required: [blocked, revision]
+    properties:
+      blocked: { type: boolean }
+      revision: &revision { type: integer, minimum: 1 }
   Preferences:
     type: object
     additionalProperties: false
-    required: [request_updates, provider_matches, scout_tasks]
+    required: [request_updates, provider_matches, scout_tasks, revision]
     properties:
       request_updates: { type: boolean }
       provider_matches: { type: boolean }
       scout_tasks: { type: boolean }
-  DeleteConfirmation:
+      revision: *revision
+  Privacy:
+    type: object
+    additionalProperties: false
+    required: [profile_visible, revision]
+    properties:
+      profile_visible: { type: boolean }
+      revision: *revision
+  DeleteIntent:
     type: object
     additionalProperties: false
     required: [confirm]
     properties: { confirm: { const: DELETE } }
+  Challenge:
+    type: object
+    additionalProperties: false
+    required: [challenge_id, expires_at]
+    properties:
+      challenge_id: &challenge { type: string, pattern: '^chl_[A-Za-z0-9-]{1,60}$' }
+      expires_at: &date { type: string, format: date-time }
+  DeleteConfirmation:
+    type: object
+    additionalProperties: false
+    required: [confirm, challenge_id, proof]
+    properties:
+      confirm: { const: DELETE }
+      challenge_id: *challenge
+      proof: { type: string, pattern: '^[A-Za-z0-9_-]{43,128}$' }
   DeletionReceipt:
     type: object
     additionalProperties: false
     required: [revoked_at, deletion_id]
     properties:
-      revoked_at: &date { type: string, format: date-time }
+      revoked_at: *date
       deletion_id: *id
   Decision:
     type: object
@@ -102,7 +132,7 @@ schemas:
     properties:
       outcome: { enum: [uphold, overturn] }
       reason: *reason
-      revision: &revision { type: integer, minimum: 1 }
+      revision: *revision
   Suspension:
     type: object
     additionalProperties: false
@@ -179,3 +209,10 @@ schemas:
           properties:
             completed_jobs: { type: integer, minimum: 25 }
             value: { type: integer, minimum: 85 }
+  PushEvent:
+    type: object
+    additionalProperties: false
+    required: [event_id, kind]
+    properties:
+      event_id: *id
+      kind: { enum: [request_updates, provider_matches, scout_tasks] }

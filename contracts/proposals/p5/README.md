@@ -4,6 +4,8 @@
 
 ## Account and moderation
 
+Review the [account safety rules and proposed retention schedule](account.md) with the [shared examples](account.json). Session revocation takes precedence over replay for deletion.
+
 A customer or provider is a participant in a specific interaction. The backend resolves that relationship from the session and the requested object. Never accept a caller-supplied account, role or completed status. Return 404 for an unrelated interaction and 403 for a forbidden capability. Require an idempotency key for every mutation. Replaying the same payload returns the same receipt. A changed payload or a stale revision returns 409.
 
 Resolve reports and blocks through opaque interaction references. A Scout task must never reveal the requester or the Scout account ID. Either direction of a block excludes future matches and pending invitations. Do not expose the block to the other participant. Notification settings do not enroll a Scout, grant iOS notification permission or turn on SMS.

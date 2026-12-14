@@ -10,6 +10,10 @@ Migration note: <none | what must happen, in what order>
 Rollback: <what turning the flag off does>
 ```
 
+### Unreleased draft — 2026-12-14 — P5.S1
+
+Propose versioned account settings, provider visibility and suspension, minimal push data and a deletion challenge. Examples live in contracts/proposals/p5/account.json. No deployed schema, migration or rollback changes.
+
 ### 0.9.2 — 2026-12-14 — additive — P5.S10–S13
 The owner queue can include a private risk signal. Keep the prior preview during review. Record score changes, badge grants and removals in append-only history.
 Fixtures updated: fixtures/admin.getRatingQueue/success.json
