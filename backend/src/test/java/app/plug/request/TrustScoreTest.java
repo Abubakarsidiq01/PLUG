@@ -44,7 +44,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /// standing is 100 or 0; the value is their weighted mean (25, 15, 10, 10) over the non-null ones.
 @Tag("database")
 @SpringBootTest(properties = {"plug.requests-v2.enabled=true", "plug.requests-v2.worker-enabled=false",
-        "plug.provider-inbox.enabled=true", "plug.identity.pepper=phase2-testing-pepper-not-used-in-production"})
+        "plug.provider-inbox.enabled=true", "plug.ratings.enabled=true", "plug.identity.pepper=phase2-testing-pepper-not-used-in-production"})
 @ActiveProfiles("db")
 @AutoConfigureMockMvc
 @Import(TrustScoreTest.TimeConfiguration.class)
@@ -157,6 +157,42 @@ class TrustScoreTest {
         assertThat(requestStatus(a.id())).isEqualTo("confirmed");
         return a;
     }
+    @Test void ratingRequiresCompletionOwnershipAndOneImmutableSubmission() throws Exception {
+        var provider = guest();
+        provide(provider);
+        var booking = confirmedBooking(provider);
+        var customer = booking.asker();
+        String path = "/v1/requests/" + booking.id() + "/rating";
+        String body = """
+                {"score":0,"review":"On time but wrong service"}
+                """;
+        String token = key();
+        post(customer, path, body, token).andExpect(status().isConflict());
+        CLOCK.now = CLOCK.now.plus(Duration.ofHours(4));
+        service.workOnce();
+        assertThat(requestStatus(booking.id())).isEqualTo("completed");
+        post(provider, path, body, token).andExpect(status().isNotFound());
+        get(customer, path).andExpect(status().isNotFound());
+        post(customer, path, body, null).andExpect(status().isBadRequest());
+        for (String invalid : List.of("{\"score\":101}", "{\"score\":1.5}", "{\"score\":4,\"provider_id\":\"other\"}",
+                "{\"score\":1,\"review\":\" \"}")) {
+            post(customer, path, invalid, token).andExpect(status().isBadRequest());
+        }
+        var first = post(customer, path, body, token).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String id = mapper.readTree(first).path("rating_id").asText();
+        assertThat(id).startsWith("rat_");
+        assertThat(first).doesNotContain("wrong service");
+        assertThat(post(customer, path, body, token).andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
+                .isEqualTo(first);
+        post(customer, path, "{\"score\":100}", token).andExpect(status().isConflict());
+        post(customer, path, body, key()).andExpect(status().isConflict());
+        get(provider, path).andExpect(status().isNotFound());
+        assertThat(get(customer, path).andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).isEqualTo(first);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE resource_id=? AND action='rating.submitted'"
+                + " AND reason IS NULL", Integer.class, id)).isOne();
+        assertThat(jdbc.queryForObject("SELECT score FROM job_ratings WHERE id=?", Integer.class, id)).isZero();
+    }
+
     /// A booking worked through to completed: three hours after its slot, the worker completes it.
     void completeJob(JsonNode provider) throws Exception {
         Ask a = confirmedBooking(provider);

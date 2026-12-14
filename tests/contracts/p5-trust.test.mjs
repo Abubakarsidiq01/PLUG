@@ -17,7 +17,7 @@ test('P5 proposed ratings allow the endpoints but reject forged ownership and st
   for (const patch of [{ review: ' ' }, { review: 'x'.repeat(1001) }, { completed: true }, { user_id: 'usr_other' }]) {
     assert(!check.Rating({ score: 80, ...patch }));
   }
-  assert.deepEqual(draft.operations.filter(op => op.path.endsWith('/rating')).map(op => [op.method, op.roles]),
+  assert.deepEqual(draft.operations.filter(op => op.method === 'POST' && op.path.endsWith('/rating')).map(op => [op.method, op.roles]),
     [['POST', ['customer']]]);
 });
 

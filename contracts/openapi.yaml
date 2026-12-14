@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: PLUG API
-  version: 0.8.0
+  version: 0.9.0
   description: >
-    Phase 0 to Phase 4 contract shared by the PLUG iOS app and the modular-monolith backend.
+    Phase 0 to Phase 5 contract shared by the PLUG iOS app and the modular-monolith backend.
     Source of truth for method, route, auth, request, response, enums and errors
     (manual.docx §18.1). Changes require one pull request in /contracts with sole-owner
     approval, updated fixtures and an entry in CHANGELOG.md.
@@ -1073,6 +1073,62 @@ paths:
   # Phase 3 (0.7.0, frozen; 0.7.1 and 0.7.2 clarifications): selection and reservation, the provider inbox and in-app
   # offers, SMS suppliers, Twilio webhooks, device registration and the admin monitor.
   # ---------------------------------------------------------------------------------------
+  /v1/requests/{request_id}/rating:
+    parameters:
+      - $ref: '#/components/parameters/RequestIdHeader'
+      - $ref: '#/components/parameters/RequestIdPath'
+    get:
+      operationId: getJobRating
+      summary: Recover the requester’s rating receipt
+      description: >
+        Pilot only. Requires the ratings and requests-v2 switches, an authenticated
+        requester with current consent and a completed provider booking.
+        Missing receipts and unrelated requests return 404. The same submission key
+        and body replay the first receipt for 24 hours. A second submission returns 409.
+      security:
+        - plugSession: []
+      responses:
+        '200':
+          description: Private receipt without the review text or the score
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RatingReceipt' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/RatingConflict' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      operationId: submitJobRating
+      summary: Rate a completed booking once
+      description: >
+        Pilot only. Requires the ratings and requests-v2 switches, an authenticated
+        requester with current consent and a completed provider booking.
+        Missing receipts and unrelated requests return 404. The same submission key
+        and body replay the first receipt for 24 hours. A second submission returns 409.
+      security:
+        - plugSession: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Rating' }
+      responses:
+        '200':
+          description: Private receipt without the review text or the score
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RatingReceipt' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/RatingConflict' }
+        '413': { $ref: '#/components/responses/ValidationFailed' }
+        '415': { $ref: '#/components/responses/ValidationFailed' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /v1/requests/{request_id}/select:
     parameters:
       - $ref: '#/components/parameters/RequestIdHeader'
@@ -1999,6 +2055,9 @@ components:
         not_cancelable, idempotency_key_reused, request_in_progress. The client reloads
         GET /v1/requests/{request_id} and follows its next_action.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    RatingConflict:
+      description: Booking is ineligible, already rated or the submission key was reused with changed input.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     SelectionConflict:
       description: >
         conflict. details[0].code is one of already_selected (another offer was already
@@ -2031,6 +2090,20 @@ components:
       description: Unexpected internal failure; no internal details are exposed
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
   schemas:
+    Rating:
+      type: object
+      additionalProperties: false
+      required: [score]
+      properties:
+        score: { type: integer, minimum: 0, maximum: 100 }
+        review: { type: string, minLength: 1, maxLength: 1000, pattern: '\S' }
+    RatingReceipt:
+      type: object
+      additionalProperties: false
+      required: [rating_id, status]
+      properties:
+        rating_id: { type: string, pattern: '^rat_[A-Za-z0-9-]{1,60}$' }
+        status: { enum: [submitted, held, published, overturned] }
     LiveContext:
       description: Read-only public place matches. Zero choices means a branch cannot be distinguished safely.
       type: object

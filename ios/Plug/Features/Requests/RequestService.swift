@@ -242,3 +242,35 @@ extension RequestService {
         return receipt.creditsAwarded
     }
 }
+
+struct JobRating: Encodable, Equatable {
+    let score: Int
+    let review: String?
+}
+
+struct RatingReceipt: Decodable, Equatable {
+    enum Status: String, Decodable { case submitted, held, published, overturned }
+    let ratingId: String
+    let status: Status
+
+    func validated() throws -> Self {
+        guard ratingId.range(of: "^rat_[A-Za-z0-9-]{1,60}$", options: .regularExpression) != nil else {
+            throw APIError.contractViolation(requestID: nil)
+        }
+        return self
+    }
+}
+
+extension RequestService {
+    func rating(_ id: String) async throws -> RatingReceipt? {
+        let endpoint = try Endpoint.get(path(id) + "/rating", accessToken: await token())
+        do { return try await owned(endpoint, as: RatingReceipt.self).validated() }
+        catch let error as APIError where error.code == "not_found" { return nil }
+    }
+
+    func rate(_ id: String, body: JobRating, key: String) async throws -> RatingReceipt {
+        var endpoint = try Endpoint.post(path(id) + "/rating", body: body, accessToken: await token())
+        endpoint.idempotencyKey = key
+        return try await owned(endpoint, as: RatingReceipt.self).validated()
+    }
+}

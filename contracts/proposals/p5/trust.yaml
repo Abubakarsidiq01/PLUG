@@ -19,6 +19,7 @@ reputation:
 # All paths are under /v1. Roles are checked server-side in addition to object ownership.
 operations:
   - { method: GET, path: /me/reputation/v2, roles: [provider], output: ReputationV2 }
+  - { method: GET, path: '/requests/{request_id}/rating', roles: [customer], output: RatingReceipt }
   - { method: POST, path: '/requests/{request_id}/rating', roles: [customer], input: Rating, output: RatingReceipt }
   - { method: POST, path: '/ratings/{rating_id}/disputes', roles: [provider], input: Reason, output: CaseReceipt }
   - { method: POST, path: /reports, roles: [customer, provider], input: Report, output: CaseReceipt }

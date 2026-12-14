@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "conflict",
+    "message": "Only a completed provider booking can be rated.",
+    "request_id": "req_01H8XK4Q7N"
+  }
+}

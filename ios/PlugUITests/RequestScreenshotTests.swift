@@ -454,6 +454,24 @@ final class RequestScreenshotTests: XCTestCase {
         }
     }
 
+    func testCompletedBookingAcceptsOneRating() throws {
+        let app = launch(largest: false, ratings: true)
+        enterGuest(app)
+        try choose(app, text: "book barber rate", name: "rating", suffix: "default", offerIndex: 1)
+        let submit = app.buttons["submit-rating"]
+        XCTAssertTrue(submit.waitForExistence(timeout: 45))
+        XCTAssertFalse(submit.isEnabled)
+        let slider = app.sliders.firstMatch
+        reveal(slider, in: app)
+        slider.adjust(toNormalizedSliderPosition: 0.9)
+        reveal(submit, in: app)
+        capture("job-rating")
+        submit.tap()
+        XCTAssertTrue(app.staticTexts["Rating received"].waitForExistence(timeout: 10))
+        XCTAssertFalse(submit.exists)
+        capture("job-rating-received")
+    }
+
     /// P3.S7: choosing a live offer asks its provider to confirm. "Booked" appears only once the
     /// server says the provider confirmed. The in-app offer is chosen here, so its note shows.
     func testChoosingAnOfferWaitsForTheProviderThenConfirms() throws {
@@ -927,7 +945,7 @@ final class RequestScreenshotTests: XCTestCase {
         capture("cached-error-\(suffix)")
     }
 
-    private func launch(largest: Bool, live: Bool = false, scout: Bool = false, closed: Bool = false) -> XCUIApplication {
+    private func launch(largest: Bool, ratings: Bool = false, live: Bool = false, scout: Bool = false, closed: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-plug-ui-test-reset"]
         if largest { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
@@ -939,6 +957,7 @@ final class RequestScreenshotTests: XCTestCase {
         }
         if scout { api += "/scout-fixture" }
         if closed { api += "/closed-fixture" }
+        if ratings { app.launchEnvironment["PLUG_RATINGS_ENABLED"] = "YES" }
         if live { app.launchEnvironment["PLUG_LIVE_CHECKS_ENABLED"] = "YES" }
         app.launchEnvironment["PLUG_API_URL"] = api
         app.launchEnvironment["PLUG_REQUESTS_V2_ENABLED"] = "YES"

@@ -60,6 +60,8 @@ public class SecurityConfiguration {
                             "/v1/providers/me/inbox/*/decline",
                             "/v1/me/devices")
                     .hasAnyAuthority("SCOPE_guest", "SCOPE_member")
+                .requestMatchers(HttpMethod.POST, "/v1/requests/*/rating").hasAnyAuthority("SCOPE_guest", "SCOPE_member")
+                .requestMatchers(HttpMethod.GET, "/v1/requests/*/rating").hasAnyAuthority("SCOPE_guest", "SCOPE_member")
                 .requestMatchers(HttpMethod.GET, "/v1/requests/*", "/v1/requests/*/offers", "/v1/providers/me/inbox")
                     .hasAnyAuthority("SCOPE_guest", "SCOPE_member")
                 // Manual v4 Phase 2: the single ask entry point and provider capability.

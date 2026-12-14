@@ -1077,3 +1077,21 @@ extension RequestTests {
         }
     }
 }
+
+extension RequestTests {
+    func testJobRatingUsesTheBookingAndRecoversTheReceipt() async throws {
+        let service = try await liveService()
+        let key = UUID().uuidString
+        TestTransport.handler = { request in
+            XCTAssertEqual(request.url?.path, "/v1/requests/req_demo/rating")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Idempotency-Key"), request.httpMethod == "POST" ? key : nil)
+            return (try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 200,
+                httpVersion: nil, headerFields: ["Content-Type": "application/json"])),
+                Data(#"{"rating_id":"rat_demo","status":"submitted"}"#.utf8))
+        }
+        let submitted = try await service.rate("req_demo", body: JobRating(score: 0, review: nil), key: key)
+        let recovered = try await service.rating("req_demo")
+        XCTAssertEqual(submitted, recovered)
+        XCTAssertThrowsError(try RatingReceipt(ratingId: "usr_fake", status: .submitted).validated())
+    }
+}

@@ -141,6 +141,7 @@
     "contracts/proposals/p5/trust.yaml": "Local proposal. No production routes, destructive actions or scoring changes."
   },
   "feature_flags": {
+    "ratings": "Off by default. Completed-job submission and receipt only. Enable PLUG_RATINGS_ENABLED on both the local API and Debug iOS.",
     "identity": "staging_only",
     "phone_code_delivery": "off",
     "requests_v2": "off",

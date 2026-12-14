@@ -105,6 +105,8 @@ class Handler(BaseHTTPRequestHandler):
             name = "reservation-released" if "release" in mode else "not-confirmed" if "timeout" in mode else "confirmed"
         result = shifted(fixture("requests.get", name), record["delta"])
         result.update(request_id=identifier, text=record["request"]["text"])
+        if "rate" in mode and name == "confirmed":
+            result["status"] = "completed"
         result["reservation"]["offer_id"] = record["chosen"]
         return result
 
@@ -326,6 +328,11 @@ class Handler(BaseHTTPRequestHandler):
         if path.endswith("/offers"):
             return self.send_offer(identifier, body)
         record = self.requests[identifier]
+        if path.endswith("/rating"):
+            if record["request"]["status"] != "completed" or "rating" in record:
+                return self.respond(fixture("requests.select", "not-selectable"), 409)
+            record["rating"] = {"rating_id": "rat_demo", "status": "submitted"}
+            return self.respond(record["rating"])
         if path.endswith("/select"):
             if record["request"]["status"] == "user_selected":
                 return self.respond(fixture("requests.select", "already-selected"), 409)
@@ -402,6 +409,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(result)
         identifier = path.split("/")[3]
         record = self.requests[identifier]
+        if path.endswith("/rating"):
+            if "rating" not in record:
+                return self.respond(fixture("providers.decline", "not-found"), 404)
+            return self.respond(record["rating"])
         if path.endswith("/offers"):
             if "book" in record["mode"]:
                 result = shifted(fixture("requests.offers", "sms-and-app"), record["delta"])

@@ -16,6 +16,12 @@ Reuse ADR-013 staff accounts and require completed MFA for every admin read. Pro
 
 For G5, seed a failed route in staging. Demonstrate denial with the staff session, then retry as owner with a reason. Verify one transition and one immutable event, replay without duplicate invitations and reject the stale revision. Use only the audited API and admin UI for recovery.
 
+## Local rating pilot
+
+The two operations at `/v1/requests/{request_id}/rating` are now in [OpenAPI 0.9.0](../../openapi.yaml). Keep the server switch off in production. For local tests use `PLUG_RATINGS_ENABLED=true` on the server with requests-v2 and provider inbox, and `PLUG_RATINGS_ENABLED=YES` on Debug iOS. The requester can use the guest or member session that made the booking. The GET returns only the rating ID and status. On an interrupted POST, check GET before retrying with the same key. A missing receipt returns 404. The unique request constraint still prevents a second submission after the 24-hour retry window.
+
+The review remains private. Submission records an audit event in the same transaction. The provider cannot read or edit the review through these routes. Publishing, dispute decisions and score integration are pending.
+
 ## Ratings and standing
 
 Only the requester may rate a completed job, once. The optional written review is limited to 1,000 characters in this proposal. The provider can dispute a rating but cannot change it. Hold disputed entries for human review. Keep a record of reversals. Log every score and badge transition. Freeze the previous score for review on unusual velocity or coordinated ratings.

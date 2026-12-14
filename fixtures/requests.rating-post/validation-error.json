@@ -1,0 +1,14 @@
+{
+  "error": {
+    "code": "validation_failed",
+    "message": "The request was invalid.",
+    "request_id": "req_01H8XK4Q7N",
+    "details": [
+      {
+        "field": "score",
+        "code": "invalid",
+        "message": "Choose a whole number from 0 to 100."
+      }
+    ]
+  }
+}
