@@ -106,10 +106,19 @@ final class LocalMatchAlertCoordinator {
         poster.registerCategory(Self.categoryIdentifier)
     }
 
-    func requestAuthorizationIfNeeded() async {
+    static func muteKey(for userId: String) -> String {
+        "plug.localMatchAlerts.muted." + userId
+    }
+
+    private func muted(_ userId: String) -> Bool {
+        UserDefaults.standard.bool(forKey: Self.muteKey(for: userId))
+    }
+
+    func requestAuthorizationIfNeeded(for userId: String) async {
+        guard !muted(userId) else { return }
         registerCategory()
         let status = await poster.authorizationStatus()
-        guard status == .notDetermined else { return }
+        guard status == .notDetermined, !muted(userId) else { return }
         _ = try? await poster.requestAuthorization()
     }
 
@@ -161,7 +170,7 @@ final class LocalMatchAlertCoordinator {
 
         let cap = min(max(inbox.notificationsPerHour, 0), 10)
         let remaining = max(0, cap - recent.count)
-        guard remaining > 0, !freshOpen.isEmpty else {
+        guard !muted(userId), remaining > 0, !freshOpen.isEmpty else {
             store.saveAlertTimestamps(recent, for: userId)
             return 0
         }
@@ -175,6 +184,7 @@ final class LocalMatchAlertCoordinator {
         var updatedTimestamps = recent
         var posted = 0
         for item in freshOpen.prefix(remaining) {
+            guard !muted(userId) else { break }
             let payload = Self.payload(for: item, now: currentNow)
             do {
                 try await poster.add(identifier: "match-\(item.matchId)", payload: payload)

@@ -21,6 +21,34 @@ final class RequestScreenshotTests: XCTestCase {
     func testRequestStatesDefaultText() throws { try walk(largest: false) }
     func testRequestStatesLargestText() throws { try walk(largest: true) }
 
+    func testAccountSettings() {
+        for largest in [false, true] {
+            let app = launch(largest: largest)
+            enterGuest(app)
+            app.buttons["navigation-profile"].tap()
+            let settings = app.buttons["Settings and help"]
+            reveal(settings, in: app)
+            settings.tap()
+            let toggle = app.switches["mute-matches"].firstMatch
+            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+            capture(largest ? "settings-largest" : "settings-default")
+            let initial = toggle.value as? String
+            let control = toggle.switches.firstMatch
+            (control.exists ? control : toggle).tap()
+            app.buttons["Done"].tap()
+            settings.tap()
+            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+            XCTAssertNotEqual(toggle.value as? String, initial)
+            (control.exists ? control : toggle).tap()
+            let privacy = app.buttons["Privacy Policy"]
+            for _ in 0..<5 where !privacy.isHittable { app.swipeUp() }
+            privacy.tap()
+            XCTAssertTrue(app.staticTexts["Private testing notice"].waitForExistence(timeout: 5))
+            app.buttons["Done"].firstMatch.tap()
+            app.terminate()
+        }
+    }
+
     func testVisualAskHome() throws {
         for largest in [false, true] {
             let suffix = largest ? "largest" : "default"
@@ -1136,7 +1164,7 @@ final class RequestScreenshotTests: XCTestCase {
         if onlyIfChanged && shot.pngRepresentation == lastCapture { return }
         lastCapture = shot.pngRepresentation
         let attachment = XCTAttachment(screenshot: shot)
-        let prefix = (name.hasPrefix("place-") || name.hasPrefix("live-")) ? "synthetic-p4" : name.contains("-local") ? "local-p3" : "synthetic-p2"
+        let prefix = name.hasPrefix("settings-") ? "synthetic-p5" : (name.hasPrefix("place-") || name.hasPrefix("live-")) ? "synthetic-p4" : name.contains("-local") ? "local-p3" : "synthetic-p2"
         attachment.name = "\(prefix)-\(name).png"
         attachment.lifetime = .keepAlways
         add(attachment)

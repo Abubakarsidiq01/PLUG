@@ -15,3 +15,7 @@ tools/ios-test.sh ui PlugUITests/RequestScreenshotTests/testProviderDisputesRati
 Run TrustScoreTest on a fresh disposable PostGIS database with no separate request worker. Its test clock advances independently. The review lifecycle test uses an in-memory mailbox. The Playwright staff console test uses synthetic server responses. No real email delivery or physical iPhone was tested.
 
 The [verified provider preview](verified-provider.png) uses synthetic verification evidence. The separate trust database tests check grant, incident removal and re-earning after the full clean period and hold.
+
+## Profile → Settings and help
+
+[Default](settings-default.png) and [largest Dynamic Type](settings-largest.png) show a synthetic guest on the simulator. Run `tools/ios-test.sh ui PlugUITests/RequestScreenshotTests/testAccountSettings` to verify the mute switch survives reopening the sheet and the privacy notice opens. LocalMatchAlertsTests checks account isolation and suppression of previously processed matches. The switch affects local provider alerts on this installation only. Physical-device delivery, the iPhone Settings handoff and server preferences remain unverified.

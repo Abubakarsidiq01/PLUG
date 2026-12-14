@@ -79,7 +79,7 @@ enum LegalDocument: String, Identifiable {
     }
 }
 
-private struct LegalDocumentView: View {
+struct LegalDocumentView: View {
     let document: LegalDocument
     @Environment(\.dismiss) private var dismiss
 

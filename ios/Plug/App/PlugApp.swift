@@ -133,8 +133,9 @@ struct RootView: View {
         }
         .onChange(of: provider) { _, updated in
             guard environment.requestsEnabled, let updated, updated.accepting else { return }
-            if !ProcessInfo.processInfo.arguments.contains("-plug-ui-test-reset") {
-                Task { await localAlerts.requestAuthorizationIfNeeded() }
+            if case .signedIn(let session) = model.state,
+               !ProcessInfo.processInfo.arguments.contains("-plug-ui-test-reset") {
+                Task { await localAlerts.requestAuthorizationIfNeeded(for: session.account.userId) }
             }
             localAlerts.scheduleBackgroundRefresh()
         }
@@ -310,6 +311,7 @@ private struct ActivityView: View {
 /// What the account is, and the way out of it. A guest is told plainly what a guest is and
 /// offered the upgrade, because a limit nobody can see is a limit that feels like a bug.
 struct ProfileView: View {
+    @State private var showingSettings = false
     @ObservedObject var model: AuthenticationModel
     let session: Session
     let environment: AppEnvironment
@@ -354,6 +356,12 @@ struct ProfileView: View {
                         .foregroundStyle(PlugTokens.Color.ink900)
                         .plugCard(PlugTokens.Color.sunk)
                     }
+                    Button("Settings and help") { showingSettings = true }
+                        .buttonStyle(FlowActionStyle(primary: false))
+                        .sheet(isPresented: $showingSettings) {
+                            AccountSettings(userId: session.account.userId, matches: environment.requestsEnabled)
+                                .id(session.account.userId)
+                        }
                     #if DEBUG
                     NavigationLink { HealthView(client: APIClient(environment: environment)) } label: {
                         HStack {
@@ -410,5 +418,67 @@ struct ProfileView: View {
         case .phone: return "Phone number"
         case .guest: return "Guest"
         }
+    }
+}
+
+private struct AccountSettings: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var phase
+    @AppStorage private var muted: Bool
+    @State private var document: LegalDocument?
+    @State private var permission = "Checking…"
+    let matches: Bool
+
+    init(userId: String, matches: Bool) {
+        _muted = AppStorage(wrappedValue: false, LocalMatchAlertCoordinator.muteKey(for: userId))
+        self.matches = matches
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    if matches {
+                        Toggle("Mute nearby request alerts", isOn: $muted)
+                            .accessibilityIdentifier("mute-matches")
+                    }
+                    LabeledContent("iOS notifications", value: permission)
+                    Button("Open iPhone settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    }
+                } header: {
+                    Text("Notifications")
+                } footer: {
+                    if matches {
+                        Text("Mute affects local match alerts for this account on this iPhone. You can still review requests in Inbox.")
+                    }
+                }
+                Section("Privacy and support") {
+                    Button("Privacy Policy") { document = .privacy }
+                    Button("Terms of Service") { document = .terms }
+                    Button("Help with PLUG") { document = .help }
+                }
+                Section("Account and data removal") {
+                    Text("During private testing, contact the person who invited you to request deletion. Signing out keeps your account and server records.")
+                }
+            }
+            .navigationTitle("Settings and help")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .sheet(item: $document) { LegalDocumentView(document: $0) }
+            .task(id: phase) {
+                guard phase == .active else { return }
+                switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
+                case .authorized: permission = "Allowed"
+                case .denied: permission = "Off"
+                case .notDetermined: permission = "Not requested"
+                case .provisional: permission = "Quiet delivery"
+                case .ephemeral: permission = "Temporary"
+                @unknown default: permission = "Unknown"
+                }
+            }
+        }
+        .tint(PlugTokens.Color.ink900)
     }
 }

@@ -17,6 +17,27 @@ final class LocalMatchAlertsTests: XCTestCase {
         XCTAssertEqual(received, [link])
     }
 
+    func testMuteIsAccountScopedAndDoesNotReplaySeenMatches() async {
+        let now = Date()
+        let poster = RecordingPoster()
+        let coordinator = LocalMatchAlertCoordinator(poster: poster, store: InMemoryAlertStore(), now: { now })
+        let user = UUID().uuidString
+        let key = LocalMatchAlertCoordinator.muteKey(for: user)
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        UserDefaults.standard.set(true, forKey: key)
+        let inbox = ProviderInbox(items: [item(id: "mat_muted", notifiedAt: now)], notificationsPerHour: 4)
+        let muted = await coordinator.processInbox(inbox, for: user)
+        XCTAssertEqual(muted, 0)
+        let other = await coordinator.processInbox(inbox, for: UUID().uuidString)
+        XCTAssertEqual(other, 1)
+        UserDefaults.standard.set(false, forKey: key)
+        let replay = await coordinator.processInbox(inbox, for: user)
+        XCTAssertEqual(replay, 0)
+        let fresh = ProviderInbox(items: [item(id: "mat_new", notifiedAt: now)], notificationsPerHour: 4)
+        let resumed = await coordinator.processInbox(fresh, for: user)
+        XCTAssertEqual(resumed, 1)
+    }
+
     override func tearDown() {
         TestTransport.handler = nil
         super.tearDown()

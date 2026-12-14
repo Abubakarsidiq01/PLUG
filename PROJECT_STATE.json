@@ -1,7 +1,7 @@
 {
   "schema_version": "plug-state/1",
   "product": "PLUG",
-  "updated_at": "2026-12-14T09:54:23+00:00",
+  "updated_at": "2026-12-14T15:46:36+00:00",
   "updated_by": "person_one (sole owner, iOS first)",
   "completed_phases": [
     "P0",
@@ -412,6 +412,12 @@
     "production": "not-yet-provisioned"
   },
   "latest_validation": {
+    "p5_local_settings": {
+      "date": "2026-12-14",
+      "results": "105 iOS tests passed, 4 skipped. Settings simulator scenario passed at default and largest Dynamic Type.",
+      "evidence": "evidence/P5/ios/README.md",
+      "pending": "Account API approval, server preferences, report and block, deletion and physical device verification."
+    },
     "p5_account_contract": {
       "date": "2026-12-14",
       "results": "696 Node contract tests passed including account safety examples and rejection cases.",
