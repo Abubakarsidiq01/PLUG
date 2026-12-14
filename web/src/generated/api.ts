@@ -1438,6 +1438,8 @@ export interface components {
             score: number;
             review?: string | null;
             dispute_reason?: string | null;
+            /** @enum {unknown} */
+            risk_signal?: "reciprocal" | "rating_loop" | "repeat_customer" | "rapid_ratings" | null;
         }[];
         RatingChallenge: {
             /** Format: date-time */

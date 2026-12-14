@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PLUG API
-  version: 0.9.1
+  version: 0.9.2
   description: >
     Phase 0 to Phase 5 contract shared by the PLUG iOS app and the modular-monolith backend.
     Source of truth for method, route, auth, request, response, enums and errors
@@ -2304,6 +2304,7 @@ components:
           score: { type: integer, minimum: 0, maximum: 100 }
           review: { type: [string, 'null'], maxLength: 1000 }
           dispute_reason: { type: [string, 'null'], maxLength: 500 }
+          risk_signal: { enum: [reciprocal, rating_loop, repeat_customer, rapid_ratings, null] }
     RatingChallenge:
       type: object
       additionalProperties: false

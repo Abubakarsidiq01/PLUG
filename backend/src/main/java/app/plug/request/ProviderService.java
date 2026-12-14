@@ -208,6 +208,7 @@ public class ProviderService {
                     + "accepting=CASE WHEN ?='suspended' THEN false ELSE accepting END WHERE user_id=? AND standing<>?",
                     standing, Timestamp.from(clock.instant()), standing, userId, standing) > 0) {
                 requests.scores.recompute(userId, "standing_changed");
+                requests.refreshReputation(userId, "standing_changed");
             }
             audit(caller, "provider.standing_changed", "provider", userId, standing + ": " + reason);
             return admin(userId);

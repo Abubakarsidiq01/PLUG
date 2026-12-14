@@ -389,9 +389,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/health":
             return self.respond({"status": "UP", "version": "synthetic-ui-fixtures"})
         if path == "/v1/me/reputation/v2":
-            score = {"state": "scored", "value": 95 if self.caller() in Handler.disputed else 85, "completed_jobs": 6}
+            score = {"state": "scored", "value": 95 if self.caller() in Handler.disputed else 85, "completed_jobs": 25}
             return self.respond({"version": "v2", "overall": score, "skills": {"braids": score},
-                                 "verified": False, "updated_at": "2026-12-12T10:00:00Z"})
+                                 "verified": True, "updated_at": "2026-12-12T10:00:00Z"})
         if path == "/v1/providers/me/ratings":
             held = self.caller() in Handler.disputed
             return self.respond([{"rating_id": "rat_demo", "submitted_at": "2026-12-12T10:00:00Z", "score": 55,

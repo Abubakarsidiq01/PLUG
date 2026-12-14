@@ -8,7 +8,7 @@ Manual §27.6 requires working ratings, per-skill scores and a sustained badge. 
 
 Start with the [P5.S1 draft](../../contracts/proposals/p5/README.md). Verify the existing ADR-013 staff roles, MFA, revocation, consent history, audit protections and v1 score logic before extending them. Include report, block, suspension, notification, deletion, retention, flag and recovery operations. Version the score response and define ratings, per-skill thresholds, holds, disputes and badge reset rules. Keep the required pull request and CI checks in place before enabling any new operations.
 
-The [local rating pilot](../../contracts/proposals/p5/README.md#local-rating-pilot) implements P5.S9 behind a switch. The pilot also supports owner moderation, one provider dispute per published review and the provider-only v2 score preview. Public rankings stay on v1. Keep S1 open until the remaining operations are reviewed. Use an isolated PostGIS database for the trust tests so a preview worker cannot race the test clock.
+The [local rating pilot](../../contracts/proposals/p5/README.md#local-rating-pilot) implements P5.S9 behind a switch. The pilot also supports owner moderation, one provider dispute per published review and the provider-only v2 score preview. Public rankings stay on v1. The [pilot history and risk signals](../../contracts/proposals/p5/README.md#review-signals-and-history) cover S10–S13 in part. Document and incident integrations, reliability evidence and broader abuse testing remain open. Keep S1 open until the remaining operations are reviewed. Use an isolated PostGIS database for the trust tests so a preview worker cannot race the test clock.
 
 ## 1. Environment
 

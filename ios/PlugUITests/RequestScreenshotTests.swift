@@ -608,6 +608,7 @@ final class RequestScreenshotTests: XCTestCase {
         reveal(reviews, in: app)
         reviews.tap()
         let dispute = app.buttons["Dispute rating"]
+        XCTAssertTrue(app.staticTexts["Verified provider"].waitForExistence(timeout: 15))
         XCTAssertTrue(dispute.waitForExistence(timeout: 15))
         reveal(dispute, in: app)
         capture("provider-rating")

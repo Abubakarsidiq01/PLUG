@@ -7,6 +7,13 @@ import { ACCESS_COOKIE } from "@/lib/staff-console";
 import { ConsoleNav } from "../console-nav";
 import { ReviewDecision } from "./review-decision";
 
+const signals = {
+  reciprocal: "These accounts rated each other in the last 30 days.",
+  rating_loop: "Three accounts rated one another in a loop within 30 days.",
+  repeat_customer: "The same customer rated this provider at least three times in 30 days.",
+  rapid_ratings: "This provider received at least five ratings in one hour.",
+};
+
 export default async function RatingsQueue() {
   await connection();
   if (process.env.PLUG_RATINGS_ENABLED !== "true") notFound();
@@ -31,6 +38,9 @@ export default async function RatingsQueue() {
             <section className="inspector-section" key={item.case_id + item.revision}>
               <h2 className="title2">{item.status === "held" ? "Disputed" : "Submitted"} · {item.score}/100</h2>
               <p className="inspector-note">Case {item.case_id}</p>
+              {item.status === "submitted" && item.risk_signal && (
+                <p className="card notice-card"><strong>Score paused. </strong>{signals[item.risk_signal]} Check the booking history before deciding.</p>
+              )}
               <p>{item.review || "No written review."}</p>
               {item.dispute_reason && <p><strong>Provider’s reason</strong> {item.dispute_reason}</p>}
               <ReviewDecision caseId={item.case_id} revision={item.revision} />

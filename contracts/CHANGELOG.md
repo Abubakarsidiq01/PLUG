@@ -10,6 +10,12 @@ Migration note: <none | what must happen, in what order>
 Rollback: <what turning the flag off does>
 ```
 
+### 0.9.2 — 2026-12-14 — additive — P5.S10–S13
+The owner queue can include a private risk signal. Keep the prior preview during review. Record score changes, badge grants and removals in append-only history.
+Fixtures updated: fixtures/admin.getRatingQueue/success.json
+Migration note: Apply V26 with the ratings switch off. Supply verified document and incident evidence only from trusted integrations.
+Rollback: Turn the ratings switch off. V1 rankings are unchanged.
+
 ### 0.9.1 — 2026-12-13 — additive — P5.S10, S11, S14
 Add private provider reputation and reviews, a one-time dispute, and owner queue, challenge and decision endpoints. Only approved ratings affect the preview.
 Fixtures updated: fixtures/providers.getProviderReviews, fixtures/admin.getRatingQueue, fixtures/admin.challengeRatingDecision and fixtures/admin.decideRating.

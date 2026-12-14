@@ -25,8 +25,10 @@ public class RatingController {
     private final RequestService requests;
     private final JdbcTemplate jdbc;
     private final RequestClock clock;
+    private final ReputationLedger ledger;
 
-    RatingController(RequestService requests, JdbcTemplate jdbc, RequestClock clock) {
+    RatingController(RequestService requests, JdbcTemplate jdbc, RequestClock clock, ReputationLedger ledger) {
+        this.ledger = ledger;
         this.requests = requests;
         this.jdbc = jdbc;
         this.clock = clock;
@@ -35,7 +37,7 @@ public class RatingController {
     record Receipt(String ratingId, String status) {}
     record Submission(String requestId, int score, String review) {}
 
-    private void eligible(PlugPrincipal caller, String id) {
+    private String eligible(PlugPrincipal caller, String id) {
         var rows = jdbc.queryForList("""
                 SELECT r.status, v.provider_id FROM requests r
                 LEFT JOIN request_reservations v ON v.request_id=r.id AND v.status='confirmed'
@@ -47,6 +49,7 @@ public class RatingController {
                 || caller.userId().equals(row.get("provider_id"))) {
             throw ApiException.conflict("Only a completed provider booking can be rated.");
         }
+        return (String) row.get("provider_id");
     }
 
     private Receipt receipt(String id) {
@@ -81,15 +84,17 @@ public class RatingController {
             throw ApiException.validation("review", "invalid", "Write up to 1,000 characters or omit the review.");
         requests.lockAccount(caller);
         requests.requireConsent(caller);
-        eligible(caller, id);
+        String provider = eligible(caller, id);
         var input = new Submission(id, score.intValue(), review == null ? null : review.textValue());
         var replay = requests.replay(caller, "rate_job", key, input, Receipt.class);
         if (replay != null) return replay;
         if (receipt(id) != null) throw ApiException.conflict("This booking already has a rating.");
         var result = new Receipt("rat_" + UUID.randomUUID(), "submitted");
         var now = Timestamp.from(clock.clock().instant());
-        jdbc.update("INSERT INTO job_ratings(id,request_id,score,review,submitted_at) VALUES(?,?,?,?,?)",
-                result.ratingId(), id, input.score(), input.review(), now);
+        String signal = ledger.screen(provider, caller.userId());
+        jdbc.update("INSERT INTO job_ratings(id,request_id,score,review,submitted_at,risk_signal) VALUES(?,?,?,?,?,?)",
+                result.ratingId(), id, input.score(), input.review(), now, signal);
+        if (signal != null) requests.refreshReputation(provider, "rating_flagged");
         jdbc.update("INSERT INTO audit_events(occurred_at,actor_id,actor_role,action,resource,resource_id,request_id)"
                 + " VALUES(?,?,'customer','rating.submitted','rating',?,?)",
                 now, caller.userId(), result.ratingId(), MDC.get("request_id"));

@@ -160,6 +160,115 @@ class TrustScoreTest {
         assertThat(requestStatus(a.id())).isEqualTo("confirmed");
         return a;
     }
+    @Autowired ReputationLedger ledger;
+
+    private String syntheticCompletion(String provider, String customer) {
+        String request = "req_" + UUID.randomUUID();
+        var now = java.sql.Timestamp.from(CLOCK.now);
+        jdbc.update("""
+                INSERT INTO requests(id,user_id,text,status,created_at,updated_at,expires_at)
+                VALUES(?,?,'Barber','completed',?,?,?)
+                """, request, customer, now, now, java.sql.Timestamp.from(CLOCK.now.plusSeconds(600)));
+        jdbc.update("""
+                INSERT INTO request_constraints(request_id,currency,max_distance_m,latitude,longitude,precision,skill_tags)
+                VALUES(?,'USD',1000,32,-92,'coarse',ARRAY['barber'])
+                """, request);
+        jdbc.update("""
+                INSERT INTO request_reservations(id,request_id,provider_id,status,booking_ref,confirm_by,created_at,confirmed_at)
+                VALUES(?,?,?,'confirmed','ABCD',?,?,?)
+                """, "rsv_" + UUID.randomUUID(), request, provider, now, now, now);
+        return request;
+    }
+
+    private String submitRating(String provider, JsonNode customer) throws Exception {
+        String request = syntheticCompletion(provider, userId(customer));
+        var response = read(post(customer, "/v1/requests/" + request + "/rating", "{\"score\":95}", key()));
+        return response.get("rating_id").asText();
+    }
+
+    private String risk(String id) {
+        return jdbc.queryForObject("SELECT risk_signal FROM job_ratings WHERE id=?", String.class, id);
+    }
+
+    @Test void reciprocalAndRepeatRatingsFreezeThePreviousProfileUntilAnOwnerChecks() throws Exception {
+        var first = guest();
+        var second = guest();
+        provide(first);
+        provide(second);
+        String provider = userId(first);
+        assertThat(risk(submitRating(provider, second))).isNull();
+        assertThat(risk(submitRating(provider, second))).isNull();
+        assertThat(ledger.refresh(provider, "test").overall().completedJobs()).isEqualTo(2);
+        String flagged = submitRating(provider, second);
+        assertThat(risk(flagged)).isEqualTo("repeat_customer");
+        assertThat(ledger.refresh(provider, "scheduled").overall().completedJobs()).isEqualTo(2);
+        assertThat(risk(submitRating(userId(second), first))).isEqualTo("reciprocal");
+        var owner = staffMember("owner", true);
+        var queue = read(asStaff(owner, MockMvcRequestBuilders.get("/v1/admin/ratings")));
+        assertThat(queue.toString()).contains("repeat_customer").doesNotContain(provider);
+        String base = "/v1/admin/cases/" + jdbc.queryForObject(
+                "SELECT case_id FROM job_ratings WHERE id=?", String.class, flagged);
+        String action = "{\"outcome\":\"uphold\",\"revision\":1,\"reason\":\"Verified booking\"}";
+        read(decide(owner, base + "/challenge", action, key(), null));
+        read(decide(owner, base + "/decision", action, key(), testMail.token()));
+        assertThat(ledger.refresh(provider, "scheduled").overall().completedJobs()).isEqualTo(3);
+        CLOCK.now = CLOCK.now.plus(Duration.ofDays(30));
+        assertThat(risk(submitRating(provider, second))).isNull();
+    }
+
+    @Test void ratingClosingAThreeAccountLoopGoesToReview() throws Exception {
+        var a = guest();
+        var b = guest();
+        var c = guest();
+        provide(a);
+        provide(b);
+        provide(c);
+        assertThat(risk(submitRating(userId(b), a))).isNull();
+        assertThat(risk(submitRating(userId(c), b))).isNull();
+        assertThat(risk(submitRating(userId(a), c))).isEqualTo("rating_loop");
+    }
+
+    @Test void velocityUsesARollingHourAcrossDifferentCustomers() throws Exception {
+        var provider = guest();
+        provide(provider);
+        for (int i = 0; i < 4; i++) assertThat(risk(submitRating(userId(provider), guest()))).isNull();
+        assertThat(risk(submitRating(userId(provider), guest()))).isEqualTo("rapid_ratings");
+        CLOCK.now = CLOCK.now.plusSeconds(3600);
+        assertThat(risk(submitRating(userId(provider), guest()))).isNull();
+    }
+
+    @Test void badgeHistoryRequiresVerifiedEvidenceAndAFullHoldAfterRevocation() throws Exception {
+        var account = guest();
+        provide(account);
+        String provider = userId(account);
+        for (int i = 0; i < 25; i++) {
+            String customer = "usr_" + UUID.randomUUID();
+            users.add(customer);
+            jdbc.update("INSERT INTO users(id,account_type) VALUES(?,'guest')", customer);
+            syntheticCompletion(provider, customer);
+        }
+        assertThat(ledger.refresh(provider, "scheduled").verified()).isFalse();
+        jdbc.update("INSERT INTO identities(id,user_id,provider,subject_hash,created_at) VALUES(?,?,'phone',?,?)",
+                "idn_" + UUID.randomUUID(), provider, key(), java.sql.Timestamp.from(CLOCK.now));
+        jdbc.update("INSERT INTO reputation_evidence(provider_id,document_verified_at) VALUES(?,?)",
+                provider, java.sql.Timestamp.from(CLOCK.now));
+        assertThat(ledger.refresh(provider, "scheduled").verified()).isFalse();
+        CLOCK.now = CLOCK.now.plus(Duration.ofDays(60));
+        assertThat(ledger.refresh(provider, "scheduled").verified()).isTrue();
+        assertThat(ledger.refresh(provider, "profile_read").verified()).isTrue();
+        jdbc.update("UPDATE reputation_evidence SET last_incident_at=? WHERE provider_id=?",
+                java.sql.Timestamp.from(CLOCK.now), provider);
+        assertThat(ledger.refresh(provider, "incident").verified()).isFalse();
+        CLOCK.now = CLOCK.now.plus(Duration.ofDays(90));
+        assertThat(ledger.refresh(provider, "scheduled").verified()).isFalse();
+        CLOCK.now = CLOCK.now.plus(Duration.ofDays(60));
+        assertThat(ledger.refresh(provider, "scheduled").verified()).isTrue();
+        assertThat(jdbc.queryForList("SELECT badge_event FROM reputation_history WHERE provider_id=?"
+                + " AND badge_event IS NOT NULL ORDER BY id", String.class, provider))
+                .containsExactly("granted", "removed", "granted");
+        assertThat(jdbc.update("DELETE FROM reputation_history WHERE provider_id=?", provider)).isZero();
+    }
+
     @Autowired app.plug.identity.RatingTestMail testMail;
 
     private JsonNode read(ResultActions response) throws Exception {

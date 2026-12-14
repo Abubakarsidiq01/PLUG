@@ -27,8 +27,11 @@ public class RatingModerationController {
     private final RatingApproval approval;
     private final JdbcTemplate jdbc;
     private final RequestClock clock;
+    private final ReputationLedger ledger;
 
-    RatingModerationController(RequestService requests, RatingApproval approval, JdbcTemplate jdbc, RequestClock clock) {
+    RatingModerationController(RequestService requests, RatingApproval approval, JdbcTemplate jdbc, RequestClock clock,
+                               ReputationLedger ledger) {
+        this.ledger = ledger;
         this.requests = requests;
         this.approval = approval;
         this.jdbc = jdbc;
@@ -36,7 +39,7 @@ public class RatingModerationController {
     }
 
     record Review(String ratingId, int score, String review, String status, boolean canDispute, Instant submittedAt) {}
-    record Case(String caseId, int revision, String status, int score, String review, String disputeReason) {}
+    record Case(String caseId, int revision, String status, int score, String review, String disputeReason, String riskSignal) {}
     record Reason(String reason) {}
     record Dispute(String ratingId, String reason) {}
     record Receipt(String caseId, String status) {}
@@ -97,6 +100,7 @@ public class RatingModerationController {
                 """, input.reason(), Timestamp.from(clock.clock().instant()), id) != 1)
             throw ApiException.conflict("This rating cannot be disputed again.");
         var result = new Receipt(cases.getFirst(), "received");
+        ledger.refreshCase(result.caseId(), "rating_disputed");
         audit(caller, "rating.disputed", result.caseId(), "published:held");
         requests.remember(caller, "rating_dispute", key, input, result);
         return result;
@@ -109,7 +113,7 @@ public class RatingModerationController {
         return jdbc.query("""
                 SELECT * FROM job_ratings WHERE status IN ('submitted','held') ORDER BY submitted_at,id LIMIT 50
                 """, (rs, n) -> new Case(rs.getString("case_id"), rs.getInt("revision"), rs.getString("status"),
-                rs.getInt("score"), rs.getString("review"), rs.getString("dispute_reason")));
+                rs.getInt("score"), rs.getString("review"), rs.getString("dispute_reason"), rs.getString("risk_signal")));
     }
 
     private String check(String caseId, Decision decision) {
@@ -159,6 +163,7 @@ public class RatingModerationController {
         jdbc.update("UPDATE job_ratings SET status=?,revision=revision+1 WHERE case_id=?", after, id);
         jdbc.update("INSERT INTO rating_decisions VALUES(?,?,?,?,?,?,?,?)", event.eventId(), id, decision.revision(),
                 owner.userId(), decision.reason(), before, after, Timestamp.from(now));
+        ledger.refreshCase(id, "rating_" + after);
         audit(owner, "rating.decision", id, before + ":" + after);
         requests.remember(owner, "rating_decision", key, action, event);
         return event;

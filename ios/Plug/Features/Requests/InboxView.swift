@@ -713,6 +713,10 @@ private struct ProviderRatingsView: View {
                     PlugNotice(message: "We couldn’t refresh your ratings.", tone: .alert,
                                actionTitle: "Try again", actionDisabled: loading) { Task { await refresh() } }
                 } else if let profile {
+                    if profile.verified {
+                        Label("Verified provider", systemImage: "checkmark.seal.fill")
+                            .font(.headline).foregroundStyle(PlugTokens.Color.ink900)
+                    }
                     scoreRow("Overall", profile.overall)
                     ForEach(profile.skills.keys.sorted(), id: \.self) { key in
                         if let skill = profile.skills[key] {
