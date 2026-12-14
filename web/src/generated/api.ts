@@ -1416,10 +1416,131 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the caller's notification preferences
+         * @description Optional push categories start off. Changing them never grants OS permission, enrolls a Scout or enables SMS.
+         */
+        get: operations["getNotificationPreferences"];
+        /**
+         * Replace the caller's notification preferences
+         * @description Optional push categories start off. Changing them never grants OS permission, enrolls a Scout or enables SMS. Require the revision from GET. Increment on change. Recheck authorization before replay. On conflict reload and reconcile. The retry key covers method, target and body.
+         */
+        put: operations["updateNotificationPreferences"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/privacy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the caller's privacy settings
+         * @description Only providers can change listing visibility. Restoring visibility cannot change availability or override suspension.
+         */
+        get: operations["getProviderPrivacy"];
+        /**
+         * Replace the caller's privacy settings
+         * @description Only providers can change listing visibility. Restoring visibility cannot change availability or override suspension. Require the revision from GET. Increment on change. Recheck authorization before replay. On conflict reload and reconcile. The retry key covers method, target and body.
+         */
+        put: operations["updateProviderPrivacy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/blocks/{interaction_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interaction_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Read the caller's block decision
+         * @description Resolve an offer visible to the requester or an inbox match belonging to the provider. Return only the caller’s direction. All interactions with that counterpart share one revision. Either direction stops future matches and pending invitations. Unblocking never revives an invitation.
+         */
+        get: operations["getInteractionBlock"];
+        /**
+         * Update the caller's block decision
+         * @description Resolve an offer visible to the requester or an inbox match belonging to the provider. Return only the caller’s direction. All interactions with that counterpart share one revision. Either direction stops future matches and pending invitations. Unblocking never revives an invitation. Require the revision from GET. Increment on change. Recheck authorization before replay. On conflict reload and reconcile. The retry key covers method, target and body.
+         */
+        put: operations["updateInteractionBlock"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit a private report for human review
+         * @description Use an offer or inbox match for an interaction or profile, a provider-visible rating for a review, or an assigned task for a Scout report. Resolve the subject on the server. Unrelated and missing references both return 404. A block does not prevent reporting. A report does not automatically block or suspend anyone. Replay returns the original receipt.
+         */
+        post: operations["submitSafetyReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        NotificationPreferences: {
+            request_updates: boolean;
+            provider_matches: boolean;
+            scout_tasks: boolean;
+            revision: number;
+        };
+        ProviderPrivacy: {
+            profile_visible: boolean;
+            revision: number;
+        };
+        InteractionBlock: {
+            blocked: boolean;
+            revision: number;
+        };
+        SafetyReport: {
+            /** @enum {unknown} */
+            subject: "interaction" | "profile" | "review" | "scout_task";
+            reference_id: string;
+            /** @enum {unknown} */
+            category: "unsafe" | "harassment" | "fraud" | "privacy" | "other";
+            detail?: string;
+        };
+        SafetyCaseReceipt: {
+            case_id: string;
+            /** @enum {unknown} */
+            status: "received" | "reviewing" | "resolved";
+        };
         ProviderReviews: {
             rating_id: string;
             score: number;
@@ -5095,6 +5216,245 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             429: components["responses"]["RateLimited"];
+        };
+    };
+    getNotificationPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current state and revision, initially 1 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreferences"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateNotificationPreferences: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated, stable across every retry of the same logical action (a UUID works). Stored per account with a hash of the body: the same key and body return the original response unchanged; the same key with a different body is 409 conflict with details[0].code = idempotency_key_reused; a duplicate arriving while the first is still running is 409 with request_in_progress. Missing or malformed is 400 with details[0].field = Idempotency-Key. Keys are kept for 24 hours (manual.docx §19.2). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationPreferences"];
+            };
+        };
+        responses: {
+            /** @description Saved state and revision */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreferences"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Stale revision or conflicting retry key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getProviderPrivacy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current state and revision, initially 1 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderPrivacy"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateProviderPrivacy: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated, stable across every retry of the same logical action (a UUID works). Stored per account with a hash of the body: the same key and body return the original response unchanged; the same key with a different body is 409 conflict with details[0].code = idempotency_key_reused; a duplicate arriving while the first is still running is 409 with request_in_progress. Missing or malformed is 400 with details[0].field = Idempotency-Key. Keys are kept for 24 hours (manual.docx §19.2). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderPrivacy"];
+            };
+        };
+        responses: {
+            /** @description Saved state and revision */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderPrivacy"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Stale revision or conflicting retry key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getInteractionBlock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interaction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current state and revision, initially 1 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InteractionBlock"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateInteractionBlock: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated, stable across every retry of the same logical action (a UUID works). Stored per account with a hash of the body: the same key and body return the original response unchanged; the same key with a different body is 409 conflict with details[0].code = idempotency_key_reused; a duplicate arriving while the first is still running is 409 with request_in_progress. Missing or malformed is 400 with details[0].field = Idempotency-Key. Keys are kept for 24 hours (manual.docx §19.2). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                interaction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InteractionBlock"];
+            };
+        };
+        responses: {
+            /** @description Saved state and revision */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InteractionBlock"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Stale revision or conflicting retry key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    submitSafetyReport: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated, stable across every retry of the same logical action (a UUID works). Stored per account with a hash of the body: the same key and body return the original response unchanged; the same key with a different body is 409 conflict with details[0].code = idempotency_key_reused; a duplicate arriving while the first is still running is 409 with request_in_progress. Missing or malformed is 400 with details[0].field = Idempotency-Key. Keys are kept for 24 hours (manual.docx §19.2). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SafetyReport"];
+            };
+        };
+        responses: {
+            /** @description Private receipt without participant IDs or report text */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SafetyCaseReceipt"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["IdempotencyConflict"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
         };
     };
 }

@@ -1,5 +1,5 @@
 {
-  "Report": {"subject":"interaction","reference_id":"int_demo","category":"privacy","detail":"Contact details were shared."},
+  "Report": {"subject":"interaction","reference_id":"off_demo","category":"privacy","detail":"Contact details were shared."},
   "CaseReceipt": {"case_id":"case_demo","status":"received"},
   "Block": {"blocked":true,"revision":1},
   "Preferences": {"request_updates":true,"provider_matches":false,"scout_tasks":false,"revision":2},
