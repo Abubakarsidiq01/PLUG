@@ -216,6 +216,14 @@ struct InboxView: View {
                                 .foregroundStyle(PlugTokens.Color.ink600)
                         }
                     }
+                    #if DEBUG
+                    if ProcessInfo.processInfo.environment["PLUG_RATINGS_ENABLED"] == "YES",
+                       let client = service as? RequestService {
+                        NavigationLink { ProviderRatingsView(service: client) } label: {
+                            Label("Ratings and reviews", systemImage: "text.bubble")
+                        }.buttonStyle(PlugButtonStyle(kind: .outline))
+                    }
+                    #endif
                     profileCard
                 }
                 .foregroundStyle(PlugTokens.Color.ink900)
@@ -684,3 +692,147 @@ struct InboxItemView: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 }
+
+#if DEBUG
+private struct ProviderRatingsView: View {
+    let service: RequestService
+    @State private var profile: ReputationV2?
+    @State private var reviews: [ProviderReview] = []
+    @State private var selected: ProviderReview?
+    @State private var loading = false
+    @State private var failed = false
+    @State private var sent = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
+                if sent {
+                    PlugNotice(title: "Dispute received", message: "This rating won’t count while we review it.")
+                }
+                if failed {
+                    PlugNotice(message: "We couldn’t refresh your ratings.", tone: .alert,
+                               actionTitle: "Try again", actionDisabled: loading) { Task { await refresh() } }
+                } else if let profile {
+                    if profile.verified {
+                        Label("Verified provider", systemImage: "checkmark.seal.fill")
+                            .font(.headline).foregroundStyle(PlugTokens.Color.ink900)
+                    }
+                    scoreRow("Overall", profile.overall)
+                    ForEach(profile.skills.keys.sorted(), id: \.self) { key in
+                        if let skill = profile.skills[key] {
+                            scoreRow(key.replacingOccurrences(of: "_", with: " ").capitalized, skill)
+                        }
+                    }
+                    Text("Your preview uses approved ratings. Scores appear after 3 completed jobs overall and 5 per skill.")
+                        .font(.footnote)
+                    Divider()
+                    Text("Reviews").font(.title2.bold())
+                    if reviews.isEmpty { Text("No reviews yet.") }
+                    ForEach(reviews) { item in
+                        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+                            Text(item.submittedAt, style: .date).font(.subheadline)
+                            if item.status == .published {
+                                Text("\(item.score) / 100").font(.headline)
+                                if let review = item.review { Text(verbatim: review) }
+                                if item.canDispute {
+                                    Button("Dispute rating") { selected = item }
+                                        .buttonStyle(PlugButtonStyle(kind: .outline))
+                                } else { Text("Review complete · Rating upheld") }
+                            } else {
+                                Text(item.status == .held ? "Under review · Not counted" : "Overturned · Not counted")
+                            }
+                        }
+                        Divider()
+                    }
+                } else { ProgressView("Loading ratings…") }
+            }
+            .foregroundStyle(PlugTokens.Color.ink900)
+            .frame(maxWidth: PlugTokens.Layout.measure, alignment: .leading)
+            .padding(PlugTokens.Space.s6)
+        }
+        .background(PlugTokens.Color.paper)
+        .navigationTitle("Ratings and reviews")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .task { await refresh() }
+        .refreshable { await refresh() }
+        .sheet(item: $selected) { item in
+            DisputeForm(service: service, item: item) {
+                selected = nil
+                sent = true
+                profile = nil
+                reviews = []
+                Task { await refresh() }
+            }
+        }
+    }
+
+    private func scoreRow(_ label: String, _ score: ReputationV2.Score) -> some View {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
+            Text(label).font(.headline)
+            Text(score.value.map { "\($0) / 100" } ?? (score.state == .new ? "New" : "Too new"))
+                .font(.title2.bold().monospacedDigit())
+            Text("\(score.completedJobs) completed \(score.completedJobs == 1 ? "job" : "jobs")").font(.subheadline)
+        }
+    }
+
+    private func refresh() async {
+        guard !loading else { return }
+        loading = true
+        failed = false
+        defer { loading = false }
+        do {
+            let snapshot = try await service.reputation()
+            reviews = try await service.providerReviews()
+            profile = snapshot
+        } catch { failed = true }
+    }
+}
+
+private struct DisputeForm: View {
+    let service: RequestService
+    let item: ProviderReview
+    let submitted: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var key = UUID().uuidString
+    @State private var busy = false
+    @State private var failed = false
+    private var reason: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
+                    Text("What should we check?").font(.title2.bold())
+                    Text("You can dispute this rating once. A person will review the booking. Leave out contact details.")
+                    TextField("Reason for review", text: $text, axis: .vertical)
+                        .accessibilityIdentifier("dispute-reason")
+                        .lineLimit(4...10).textFieldStyle(.roundedBorder).disabled(busy)
+                        .onChange(of: text) { _, _ in key = UUID().uuidString }
+                    Text("\(reason.unicodeScalars.count) / 500").font(.footnote)
+                    if failed { Text("We couldn’t confirm your dispute. Retry or close and refresh your reviews.") }
+                    Button(busy ? "Sending…" : "Submit dispute") { Task { await send() } }
+                        .buttonStyle(PlugButtonStyle(kind: .primary))
+                        .disabled(busy || reason.isEmpty || reason.unicodeScalars.count > 500)
+                }.padding(PlugTokens.Space.s6)
+            }
+            .background(PlugTokens.Color.paper)
+            .navigationTitle("Dispute rating")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Cancel") { dismiss() }.disabled(busy) }
+            .interactiveDismissDisabled(busy)
+        }
+    }
+
+    private func send() async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await service.dispute(item, reason: reason, key: key)
+            submitted()
+        } catch { failed = true }
+    }
+}
+#endif

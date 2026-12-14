@@ -599,3 +599,47 @@ struct OfferDraft: Equatable {
         return ProviderOfferCreate(priceCents: cents, availableAt: start, note: trimmedNote)
     }
 }
+
+/// Phase 5 preview. Keep the existing offer score on v1 until rollout.
+struct ReputationV2: Decodable {
+    struct Score: Decodable {
+        enum State: String, Decodable { case new, tooNew = "too_new", scored }
+        let state: State
+        let completedJobs: Int
+        let value: Int?
+
+        enum CodingKeys: String, CodingKey { case state, completedJobs, value }
+
+        init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            state = try fields.decode(State.self, forKey: .state)
+            completedJobs = try fields.decode(Int.self, forKey: .completedJobs)
+            value = try fields.decode(Int?.self, forKey: .value)
+        }
+
+        func valid(forSkill: Bool) -> Bool {
+            guard completedJobs >= 0 else { return false }
+            if completedJobs < (forSkill ? 5 : 3) {
+                return value == nil && state == (forSkill ? .tooNew : .new)
+            }
+            return state == .scored && (0...100).contains(value ?? -1)
+        }
+    }
+
+    let version: String
+    let overall: Score
+    let skills: [String: Score]
+    let verified: Bool
+    let updatedAt: Date
+
+    func validated() throws -> Self {
+        guard version == "v2", overall.valid(forSkill: false),
+              skills.allSatisfy({ key, score in
+                  key.range(of: "^[a-z0-9_-]{1,80}$", options: .regularExpression) != nil
+                      && score.valid(forSkill: true) && score.completedJobs <= overall.completedJobs
+              }),
+              !verified || (overall.completedJobs >= 25 && (overall.value ?? 0) >= 85)
+        else { throw APIError.contractViolation(requestID: nil) }
+        return self
+    }
+}

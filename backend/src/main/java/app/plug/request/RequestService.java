@@ -50,6 +50,14 @@ public class RequestService {
     private final MatchService matches;
     private final String consent;
     final TrustScore scores;
+    private ReputationLedger reputation;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setReputation(ReputationLedger ledger) { this.reputation = ledger; }
+
+    void refreshReputation(String provider, String cause) {
+        if (reputation != null && provider != null && provider.startsWith("usr_")) reputation.refresh(provider, cause);
+    }
     final FixedWindowLimiter limiter = new FixedWindowLimiter(4096);
     final RateWindow window;
     public RequestService(JdbcTemplate jdbc, PlatformTransactionManager manager, ObjectMapper mapper, RequestClock clock,
@@ -551,7 +559,9 @@ public class RequestService {
                     + " AND o.available_at + interval '3 hours' <= ?", id, time(now));
             if (!done.isEmpty()) {
                 transition(id, "completed", null);
-                scores.recompute((String) done.getFirst().get("provider_id"), "job_completed");
+                String provider = (String) done.getFirst().get("provider_id");
+                scores.recompute(provider, "job_completed");
+                refreshReputation(provider, "job_completed");
             }
         }
     }

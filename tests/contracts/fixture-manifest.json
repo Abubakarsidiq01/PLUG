@@ -1,5 +1,5 @@
 {
-  "contract_version": "0.8.0",
+  "contract_version": "0.9.2",
   "status": "proposed",
   "clock": "2026-10-01T20:00:10Z",
   "responses": [
@@ -2414,6 +2414,336 @@
       "path": "/v1/me/devices",
       "status": 503,
       "error_code": "dependency_unavailable"
+    },
+    {
+      "file": "fixtures/requests.rating-get/success.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/rating",
+      "status": 200
+    },
+    {
+      "file": "fixtures/requests.rating-get/auth-error.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/rating",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/requests.rating-get/forbidden.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/rating",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/requests.rating-get/ownership-denied.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/rating",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/requests.rating-get/conflict.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/rating",
+      "status": 409,
+      "error_code": "conflict"
+    },
+    {
+      "file": "fixtures/requests.rating-get/transient-error.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/rating",
+      "status": 500,
+      "error_code": "internal_error"
+    },
+    {
+      "file": "fixtures/requests.rating-post/success.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/rating",
+      "status": 200
+    },
+    {
+      "file": "fixtures/requests.rating-post/validation-error.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/rating",
+      "status": 400,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/requests.rating-post/auth-error.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/rating",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/requests.rating-post/forbidden.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/rating",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/requests.rating-post/ownership-denied.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/rating",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/requests.rating-post/conflict.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/rating",
+      "status": 409,
+      "error_code": "conflict"
+    },
+    {
+      "file": "fixtures/requests.rating-post/payload-too-large.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/rating",
+      "status": 413,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/requests.rating-post/unsupported-media-type.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/rating",
+      "status": 415,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/requests.rating-post/transient-error.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/rating",
+      "status": 500,
+      "error_code": "internal_error"
+    },
+    {
+      "file": "fixtures/providers.getProviderReviews/success.json",
+      "method": "get",
+      "path": "/v1/providers/me/ratings",
+      "status": 200
+    },
+    {
+      "file": "fixtures/providers.getProviderReviews/auth-error.json",
+      "method": "get",
+      "path": "/v1/providers/me/ratings",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/providers.getProviderReviews/forbidden.json",
+      "method": "get",
+      "path": "/v1/providers/me/ratings",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/providers.getProviderReviews/ownership-denied.json",
+      "method": "get",
+      "path": "/v1/providers/me/ratings",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/providers.getProviderReviews/rate-limited.json",
+      "method": "get",
+      "path": "/v1/providers/me/ratings",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/providers.getProviderReviews/transient-error.json",
+      "method": "get",
+      "path": "/v1/providers/me/ratings",
+      "status": 500,
+      "error_code": "internal_error"
+    },
+    {
+      "file": "fixtures/admin.getRatingQueue/success.json",
+      "method": "get",
+      "path": "/v1/admin/ratings",
+      "status": 200
+    },
+    {
+      "file": "fixtures/admin.getRatingQueue/auth-error.json",
+      "method": "get",
+      "path": "/v1/admin/ratings",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/admin.getRatingQueue/forbidden.json",
+      "method": "get",
+      "path": "/v1/admin/ratings",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/admin.getRatingQueue/ownership-denied.json",
+      "method": "get",
+      "path": "/v1/admin/ratings",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/admin.getRatingQueue/rate-limited.json",
+      "method": "get",
+      "path": "/v1/admin/ratings",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/admin.getRatingQueue/transient-error.json",
+      "method": "get",
+      "path": "/v1/admin/ratings",
+      "status": 500,
+      "error_code": "internal_error"
+    },
+    {
+      "file": "fixtures/admin.challengeRatingDecision/success.json",
+      "method": "post",
+      "path": "/v1/admin/cases/{case_id}/challenge",
+      "status": 200
+    },
+    {
+      "file": "fixtures/admin.challengeRatingDecision/validation-error.json",
+      "method": "post",
+      "path": "/v1/admin/cases/{case_id}/challenge",
+      "status": 400,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/admin.challengeRatingDecision/auth-error.json",
+      "method": "post",
+      "path": "/v1/admin/cases/{case_id}/challenge",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/admin.challengeRatingDecision/forbidden.json",
+      "method": "post",
+      "path": "/v1/admin/cases/{case_id}/challenge",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/admin.challengeRatingDecision/ownership-denied.json",
+      "method": "post",
+      "path": "/v1/admin/cases/{case_id}/challenge",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/admin.challengeRatingDecision/conflict.json",
+      "method": "post",
+      "path": "/v1/admin/cases/{case_id}/challenge",
+      "status": 409,
+      "error_code": "conflict"
+    },
+    {
+      "file": "fixtures/admin.challengeRatingDecision/payload-too-large.json",
+      "method": "post",
+      "path": "/v1/admin/cases/{case_id}/challenge",
+      "status": 413,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/admin.challengeRatingDecision/unsupported-media-type.json",
+      "method": "post",
+      "path": "/v1/admin/cases/{case_id}/challenge",
+      "status": 415,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/admin.challengeRatingDecision/rate-limited.json",
+      "method": "post",
+      "path": "/v1/admin/cases/{case_id}/challenge",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/admin.challengeRatingDecision/transient-error.json",
+      "method": "post",
+      "path": "/v1/admin/cases/{case_id}/challenge",
+      "status": 500,
+      "error_code": "internal_error"
+    },
+    {
+      "file": "fixtures/admin.challengeRatingDecision/unavailable.json",
+      "method": "post",
+      "path": "/v1/admin/cases/{case_id}/challenge",
+      "status": 503,
+      "error_code": "dependency_unavailable"
+    },
+    {
+      "file": "fixtures/admin.decideRating/success.json",
+      "method": "post",
+      "path": "/v1/admin/cases/{case_id}/decision",
+      "status": 200
+    },
+    {
+      "file": "fixtures/admin.decideRating/validation-error.json",
+      "method": "post",
+      "path": "/v1/admin/cases/{case_id}/decision",
+      "status": 400,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/admin.decideRating/auth-error.json",
+      "method": "post",
+      "path": "/v1/admin/cases/{case_id}/decision",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/admin.decideRating/forbidden.json",
+      "method": "post",
+      "path": "/v1/admin/cases/{case_id}/decision",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/admin.decideRating/ownership-denied.json",
+      "method": "post",
+      "path": "/v1/admin/cases/{case_id}/decision",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/admin.decideRating/conflict.json",
+      "method": "post",
+      "path": "/v1/admin/cases/{case_id}/decision",
+      "status": 409,
+      "error_code": "conflict"
+    },
+    {
+      "file": "fixtures/admin.decideRating/payload-too-large.json",
+      "method": "post",
+      "path": "/v1/admin/cases/{case_id}/decision",
+      "status": 413,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/admin.decideRating/unsupported-media-type.json",
+      "method": "post",
+      "path": "/v1/admin/cases/{case_id}/decision",
+      "status": 415,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/admin.decideRating/rate-limited.json",
+      "method": "post",
+      "path": "/v1/admin/cases/{case_id}/decision",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/admin.decideRating/transient-error.json",
+      "method": "post",
+      "path": "/v1/admin/cases/{case_id}/decision",
+      "status": 500,
+      "error_code": "internal_error"
     }
   ],
   "not_applicable": {

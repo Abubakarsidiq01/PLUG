@@ -21,6 +21,34 @@ final class RequestScreenshotTests: XCTestCase {
     func testRequestStatesDefaultText() throws { try walk(largest: false) }
     func testRequestStatesLargestText() throws { try walk(largest: true) }
 
+    func testAccountSettings() {
+        for largest in [false, true] {
+            let app = launch(largest: largest)
+            enterGuest(app)
+            app.buttons["navigation-profile"].tap()
+            let settings = app.buttons["Settings and help"]
+            reveal(settings, in: app)
+            settings.tap()
+            let toggle = app.switches["mute-matches"].firstMatch
+            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+            capture(largest ? "settings-largest" : "settings-default")
+            let initial = toggle.value as? String
+            let control = toggle.switches.firstMatch
+            (control.exists ? control : toggle).tap()
+            app.buttons["Done"].tap()
+            settings.tap()
+            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+            XCTAssertNotEqual(toggle.value as? String, initial)
+            (control.exists ? control : toggle).tap()
+            let privacy = app.buttons["Privacy Policy"]
+            for _ in 0..<5 where !privacy.isHittable { app.swipeUp() }
+            privacy.tap()
+            XCTAssertTrue(app.staticTexts["Private testing notice"].waitForExistence(timeout: 5))
+            app.buttons["Done"].firstMatch.tap()
+            app.terminate()
+        }
+    }
+
     func testVisualAskHome() throws {
         for largest in [false, true] {
             let suffix = largest ? "largest" : "default"
@@ -454,6 +482,24 @@ final class RequestScreenshotTests: XCTestCase {
         }
     }
 
+    func testCompletedBookingAcceptsOneRating() throws {
+        let app = launch(largest: false, ratings: true)
+        enterGuest(app)
+        try choose(app, text: "book barber rate", name: "rating", suffix: "default", offerIndex: 1)
+        let submit = app.buttons["submit-rating"]
+        XCTAssertTrue(submit.waitForExistence(timeout: 45))
+        XCTAssertFalse(submit.isEnabled)
+        let slider = app.sliders.firstMatch
+        reveal(slider, in: app)
+        slider.adjust(toNormalizedSliderPosition: 0.9)
+        reveal(submit, in: app)
+        capture("job-rating")
+        submit.tap()
+        XCTAssertTrue(app.staticTexts["Rating received"].waitForExistence(timeout: 10))
+        XCTAssertFalse(submit.exists)
+        capture("job-rating-received")
+    }
+
     /// P3.S7: choosing a live offer asks its provider to confirm. "Booked" appears only once the
     /// server says the provider confirmed. The in-app offer is chosen here, so its note shows.
     func testChoosingAnOfferWaitsForTheProviderThenConfirms() throws {
@@ -578,6 +624,35 @@ final class RequestScreenshotTests: XCTestCase {
             reveal(canceled, in: app, upward: false)
             capture("booking-canceled-\(suffix)")
         }
+    }
+
+    func testProviderDisputesRatingAndSeesHold() throws {
+        let app = launch(largest: false, ratings: true)
+        enterGuest(app)
+        becomeProvider(app, description: "Haircuts and fades, inbox test")
+        app.buttons["navigation-inbox"].tap()
+        let reviews = app.buttons["Ratings and reviews"]
+        XCTAssertTrue(reviews.waitForExistence(timeout: 15))
+        reveal(reviews, in: app)
+        reviews.tap()
+        let dispute = app.buttons["Dispute rating"]
+        XCTAssertTrue(app.staticTexts["Verified provider"].waitForExistence(timeout: 15))
+        XCTAssertTrue(dispute.waitForExistence(timeout: 15))
+        reveal(dispute, in: app)
+        capture("provider-rating")
+        dispute.tap()
+        let submit = app.buttons["Submit dispute"]
+        XCTAssertTrue(submit.waitForExistence(timeout: 10))
+        XCTAssertFalse(submit.isEnabled)
+        let reason = app.descendants(matching: .any)["dispute-reason"].firstMatch
+        reason.tap()
+        reason.typeText("This is a different booking.")
+        reveal(submit, in: app)
+        capture("dispute-reason")
+        submit.tap()
+        XCTAssertTrue(app.staticTexts["Under review · Not counted"].waitForExistence(timeout: 15))
+        XCTAssertFalse(dispute.exists)
+        capture("dispute-held")
     }
 
     /// Figure A2, P3.S16: a matched request, the offer composer, the offer-sent state, and the
@@ -927,7 +1002,7 @@ final class RequestScreenshotTests: XCTestCase {
         capture("cached-error-\(suffix)")
     }
 
-    private func launch(largest: Bool, live: Bool = false, scout: Bool = false, closed: Bool = false) -> XCUIApplication {
+    private func launch(largest: Bool, ratings: Bool = false, live: Bool = false, scout: Bool = false, closed: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-plug-ui-test-reset"]
         if largest { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
@@ -939,6 +1014,7 @@ final class RequestScreenshotTests: XCTestCase {
         }
         if scout { api += "/scout-fixture" }
         if closed { api += "/closed-fixture" }
+        if ratings { app.launchEnvironment["PLUG_RATINGS_ENABLED"] = "YES" }
         if live { app.launchEnvironment["PLUG_LIVE_CHECKS_ENABLED"] = "YES" }
         app.launchEnvironment["PLUG_API_URL"] = api
         app.launchEnvironment["PLUG_REQUESTS_V2_ENABLED"] = "YES"
@@ -1088,7 +1164,7 @@ final class RequestScreenshotTests: XCTestCase {
         if onlyIfChanged && shot.pngRepresentation == lastCapture { return }
         lastCapture = shot.pngRepresentation
         let attachment = XCTAttachment(screenshot: shot)
-        let prefix = (name.hasPrefix("place-") || name.hasPrefix("live-")) ? "synthetic-p4" : name.contains("-local") ? "local-p3" : "synthetic-p2"
+        let prefix = name.hasPrefix("settings-") ? "synthetic-p5" : (name.hasPrefix("place-") || name.hasPrefix("live-")) ? "synthetic-p4" : name.contains("-local") ? "local-p3" : "synthetic-p2"
         attachment.name = "\(prefix)-\(name).png"
         attachment.lifetime = .keepAlways
         add(attachment)

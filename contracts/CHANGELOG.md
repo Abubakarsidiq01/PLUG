@@ -10,6 +10,28 @@ Migration note: <none | what must happen, in what order>
 Rollback: <what turning the flag off does>
 ```
 
+### Unreleased draft — 2026-12-14 — P5.S1
+
+Propose versioned account settings, provider visibility and suspension, minimal push data and a deletion challenge. Examples live in contracts/proposals/p5/account.json. No deployed schema, migration or rollback changes.
+
+### 0.9.2 — 2026-12-14 — additive — P5.S10–S13
+The owner queue can include a private risk signal. Keep the prior preview during review. Record score changes, badge grants and removals in append-only history.
+Fixtures updated: fixtures/admin.getRatingQueue/success.json
+Migration note: Apply V26 with the ratings switch off. Supply verified document and incident evidence only from trusted integrations.
+Rollback: Turn the ratings switch off. V1 rankings are unchanged.
+
+### 0.9.1 — 2026-12-13 — additive — P5.S10, S11, S14
+Add private provider reputation and reviews, a one-time dispute, and owner queue, challenge and decision endpoints. Only approved ratings affect the preview.
+Fixtures updated: fixtures/providers.getProviderReviews, fixtures/admin.getRatingQueue, fixtures/admin.challengeRatingDecision and fixtures/admin.decideRating.
+Migration note: Apply V25 after V24. Enable ratings only on a pilot with staff mail configured.
+Rollback: Disable the ratings switch on all clients and the API. Keep decision history and pending cases.
+
+### 0.9.0 — 2026-12-13 — additive — P5.S9
+Add a pilot rating submission and receipt lookup for the customer of a completed booking. Submission is final and retries are idempotent. Neither receipt includes free text.
+Fixtures updated: fixtures/requests.rating-get and fixtures/requests.rating-post
+Migration note: Apply V24 before enabling ratings. Submitted ratings stay out of public scores.
+Rollback: Disable PLUG_RATINGS_ENABLED and preserve existing records.
+
 ### Draft — 2026-12-13 — additive — P5.S1
 Propose trust weights, rating inputs, account preferences, moderation and audited recovery in contracts/proposals/p5/trust.yaml.
 Fixtures updated: tests/contracts/p5-trust.test.mjs

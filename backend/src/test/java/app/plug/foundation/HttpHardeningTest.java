@@ -34,6 +34,26 @@ class HttpHardeningTest {
     }
 
     @Test
+    void apiDoesNotGrantCrossOriginAccessOrTrustForwardedTls() throws Exception {
+        String origin = "https://other.example";
+        for (String path : new String[] {"/health", "/v1/me/sessions"}) {
+            mvc.perform(get(path).secure(true).header("Origin", origin))
+                    .andExpect(header().doesNotExist("Access-Control-Allow-Origin"))
+                    .andExpect(header().string("Cross-Origin-Resource-Policy", "same-origin"))
+                    .andExpect(header().string("Referrer-Policy", "no-referrer"))
+                    .andExpect(header().string("Permissions-Policy", "camera=(), microphone=(), geolocation=()"))
+                    .andExpect(header().string("Strict-Transport-Security", "max-age=31536000"));
+            mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options(path)
+                            .header("Origin", origin).header("Access-Control-Request-Method", "GET")
+                            .header("Access-Control-Request-Headers", "Authorization"))
+                    .andExpect(header().doesNotExist("Access-Control-Allow-Origin"))
+                    .andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
+        }
+        mvc.perform(get("/health").header("X-Forwarded-Proto", "https"))
+                .andExpect(header().doesNotExist("Strict-Transport-Security"));
+    }
+
+    @Test
     void frameworkDebugLogsDoNotExposeQueryOrCoordinates(CapturedOutput output) throws Exception {
         String logger = "org.springframework.web.servlet.mvc.method.annotation";
         var logging = LoggingSystem.get(getClass().getClassLoader());

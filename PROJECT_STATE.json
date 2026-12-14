@@ -1,7 +1,7 @@
 {
   "schema_version": "plug-state/1",
   "product": "PLUG",
-  "updated_at": "2026-12-13T20:50:50+00:00",
+  "updated_at": "2026-12-14T15:50:41+00:00",
   "updated_by": "person_one (sole owner, iOS first)",
   "completed_phases": [
     "P0",
@@ -141,6 +141,7 @@
     "contracts/proposals/p5/trust.yaml": "Local proposal. No production routes, destructive actions or scoring changes."
   },
   "feature_flags": {
+    "ratings": "Off by default. Local pilot for completed jobs, owner moderation, disputes and private v2 scores. Enable PLUG_RATINGS_ENABLED on API, console and Debug iOS. V1 ranking unchanged.",
     "identity": "staging_only",
     "phone_code_delivery": "off",
     "requests_v2": "off",
@@ -411,6 +412,35 @@
     "production": "not-yet-provisioned"
   },
   "latest_validation": {
+    "p5_sessions_headers": {
+      "date": "2026-12-14",
+      "results": "106 iOS tests passed, 4 skipped. 126 backend and 10 contract tests passed. Member session listing and remote sign-out use existing APIs. Covered cross-origin restrictions and HTTPS headers locally.",
+      "pending": "Connected two-device revocation, external staging checks and production edge controls."
+    },
+    "p5_local_settings": {
+      "date": "2026-12-14",
+      "results": "105 iOS tests passed, 4 skipped. Settings simulator scenario passed at default and largest Dynamic Type.",
+      "evidence": "evidence/P5/ios/README.md",
+      "pending": "Account API approval, server preferences, report and block, deletion and physical device verification."
+    },
+    "p5_account_contract": {
+      "date": "2026-12-14",
+      "results": "696 Node contract tests passed including account safety examples and rejection cases.",
+      "evidence": "contracts/proposals/p5/account.md",
+      "pending": "Review retention deadlines, guest recovery and legacy standing checks. New account operations remain draft only."
+    },
+    "p5_reputation_history": {
+      "date": "2026-12-14",
+      "results": "19 trust database tests including rate windows, trading loops, badge re-earning and history. Simulator badge and dispute scenario passed. Three Playwright owner viewports and 691 Node contract tests passed.",
+      "evidence": "evidence/P5/ios/verified-provider.png",
+      "pending": "Trusted document and incident sources, reliability evidence, broader abuse tests and final physical checks."
+    },
+    "p5_ratings_pilot": {
+      "date": "2026-12-13",
+      "results": "108 iOS unit and integration tests plus the provider dispute simulator scenario. 125 backend tests, 10 backend contract checks, 15 trust database tests, 691 Node contract checks. Owner decision flow passed in three Playwright viewports.",
+      "evidence": "evidence/P5/ios/README.md",
+      "pending": "Live mail delivery and final physical verification. Private preview only."
+    },
     "p3_ios_local_booking": {
       "date": "2026-12-13",
       "environment": "iOS simulator and local Spring Boot with disposable PostGIS, supplier messaging disabled",

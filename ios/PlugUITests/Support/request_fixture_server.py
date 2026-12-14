@@ -58,6 +58,7 @@ class Handler(BaseHTTPRequestHandler):
     asks = {}
     providers = {}
     inbox_modes = {}
+    disputed = set()
     inbox_faults = {}
     inboxes = {}
     scout_tasks = {}
@@ -105,6 +106,8 @@ class Handler(BaseHTTPRequestHandler):
             name = "reservation-released" if "release" in mode else "not-confirmed" if "timeout" in mode else "confirmed"
         result = shifted(fixture("requests.get", name), record["delta"])
         result.update(request_id=identifier, text=record["request"]["text"])
+        if "rate" in mode and name == "confirmed":
+            result["status"] = "completed"
         result["reservation"]["offer_id"] = record["chosen"]
         return result
 
@@ -209,6 +212,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or b"{}")
         path = urlparse(self.path).path.removeprefix("/scout-fixture").removeprefix("/closed-fixture")
+        if path == "/v1/ratings/rat_demo/disputes":
+            if not self.headers.get("Idempotency-Key") or not body.get("reason"):
+                return self.respond({}, 400)
+            Handler.disputed.add(self.caller())
+            return self.respond({"case_id": "case_demo", "status": "received"})
         if path == "/v1/scout/tasks/tsk_demo/answer":
             if body != {"topic": "parking", "option": "easy"} or not self.headers.get("Idempotency-Key"):
                 return self.respond({}, 400)
@@ -326,6 +334,11 @@ class Handler(BaseHTTPRequestHandler):
         if path.endswith("/offers"):
             return self.send_offer(identifier, body)
         record = self.requests[identifier]
+        if path.endswith("/rating"):
+            if record["request"]["status"] != "completed" or "rating" in record:
+                return self.respond(fixture("requests.select", "not-selectable"), 409)
+            record["rating"] = {"rating_id": "rat_demo", "status": "submitted"}
+            return self.respond(record["rating"])
         if path.endswith("/select"):
             if record["request"]["status"] == "user_selected":
                 return self.respond(fixture("requests.select", "already-selected"), 409)
@@ -375,6 +388,15 @@ class Handler(BaseHTTPRequestHandler):
                             "accepted_at": stamp(datetime.now(timezone.utc))}})
         if path == "/health":
             return self.respond({"status": "UP", "version": "synthetic-ui-fixtures"})
+        if path == "/v1/me/reputation/v2":
+            score = {"state": "scored", "value": 95 if self.caller() in Handler.disputed else 85, "completed_jobs": 25}
+            return self.respond({"version": "v2", "overall": score, "skills": {"braids": score},
+                                 "verified": True, "updated_at": "2026-12-12T10:00:00Z"})
+        if path == "/v1/providers/me/ratings":
+            held = self.caller() in Handler.disputed
+            return self.respond([{"rating_id": "rat_demo", "submitted_at": "2026-12-12T10:00:00Z", "score": 55,
+                                  "review": None if held else "I booked a different service.",
+                                  "can_dispute": not held, "status": "held" if held else "published"}])
         if path == "/v1/providers/me":
             profile = Handler.providers.get(self.caller())
             if profile is None:
@@ -402,6 +424,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(result)
         identifier = path.split("/")[3]
         record = self.requests[identifier]
+        if path.endswith("/rating"):
+            if "rating" not in record:
+                return self.respond(fixture("providers.decline", "not-found"), 404)
+            return self.respond(record["rating"])
         if path.endswith("/offers"):
             if "book" in record["mode"]:
                 result = shifted(fixture("requests.offers", "sms-and-app"), record["delta"])

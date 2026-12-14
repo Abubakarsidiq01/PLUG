@@ -1,0 +1,9 @@
+[
+  {
+    "rating_id": "rat_demo",
+    "score": 75,
+    "status": "published",
+    "can_dispute": true,
+    "submitted_at": "2026-12-13T15:00:00Z"
+  }
+]

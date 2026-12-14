@@ -21,6 +21,7 @@ struct AskView: View {
     @State private var selectedOffer: ServiceOffer?
     @State private var toast: String?
     @State private var confirmingCancel = false
+    @State private var ratingActive = false
     private enum OfferOrder: String, CaseIterable { case suggested = "For you", price = "Lowest price", distance = "Closest" }
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var clearGlyph: CGFloat = PlugTokens.Layout.iconSmall
@@ -648,6 +649,15 @@ struct AskView: View {
             offerList(request)
         case .awaitSupplierConfirmation:
             if let reservation = request.reservation { bookingCard(reservation) }
+        case .showResult where request.status == .completed:
+            PlugNotice(title: "Service completed", message: "This booking is closed.")
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["PLUG_RATINGS_ENABLED"] == "YES",
+               let client = service as? RequestService {
+                JobRatingForm(service: client, requestID: request.requestId, active: $ratingActive)
+                    .id(request.requestId)
+            }
+            #endif
         case .showResult where request.reservation?.status == .confirmed:
             if let reservation = request.reservation { bookingCard(reservation) }
         case .chooseOffer, .showResult:
@@ -905,7 +915,7 @@ struct AskView: View {
                 && (service as? RequestService)?.client.environment.liveChecksEnabled == true
             Button("Ask something else") { model.startAgain(); showValidation = false }
                 .buttonStyle(FlowActionStyle(primary: model.askQuestion == nil && model.request?.clarification == nil
-                    && !hasLiveChoice))
+                    && !hasLiveChoice && !ratingActive))
                 .disabled(model.isWorking)
         }
     }
@@ -1709,3 +1719,101 @@ private struct OfferDetails: View {
         }
     }
 }
+
+#if DEBUG
+private struct JobRatingForm: View {
+    let service: RequestService
+    let requestID: String
+    @Binding var active: Bool
+    @State private var score: Double = 50
+    @State private var selected = false
+    @State private var review = ""
+    @State private var receipt: RatingReceipt?
+    @State private var loaded = false
+    @State private var busy = false
+    @State private var failed = false
+    @State private var attempt: (body: JobRating, key: String)?
+
+    private var note: String { review.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
+            if let receipt {
+                PlugNotice(title: "Rating received", message: message(receipt.status))
+            } else if loaded {
+                Text("How was the service?").font(.headline)
+                HStack {
+                    Text(selected ? "\(Int(score)) / 100" : "Choose a score").monospacedDigit()
+                    Spacer()
+                    if !selected {
+                        Button("Use 50") { selected = true }.frame(minHeight: 44)
+                    }
+                }
+                Slider(value: $score, in: 0...100, step: 1) {
+                    Text("Service score")
+                } minimumValueLabel: { Text("0") } maximumValueLabel: { Text("100") }
+                .onChange(of: score) { _, _ in selected = true }
+                .accessibilityValue(selected ? "\(Int(score)) out of 100" : "No score chosen")
+                TextField("Write a review (optional)", text: $review, axis: .vertical)
+                    .lineLimit(2...5).textFieldStyle(.roundedBorder)
+                if note.unicodeScalars.count > 1000 {
+                    Text("Shorten your review to 1,000 characters.").font(.footnote)
+                }
+                Text("You can rate this job once. Leave out personal details.").font(.footnote)
+                Button(busy ? "Sending…" : "Submit rating") { Task { await send() } }
+                    .buttonStyle(PlugButtonStyle(kind: .primary))
+                    .disabled(!selected || note.unicodeScalars.count > 1000)
+                    .accessibilityIdentifier("submit-rating")
+            } else if !failed {
+                ProgressView("Checking for a rating…")
+            }
+            if failed {
+                Text("We couldn’t confirm your rating. Check again before submitting.").font(.footnote)
+                Button("Check again") { Task { await load() } }.buttonStyle(PlugButtonStyle(kind: .outline))
+            }
+        }
+        .disabled(busy)
+        .onAppear { active = receipt == nil }
+        .onChange(of: receipt) { _, value in active = value == nil }
+        .onDisappear { active = false }
+        .task { await load() }
+    }
+
+    private func message(_ status: RatingReceipt.Status) -> String {
+        switch status {
+        case .submitted: return "Thanks for sharing your experience."
+        case .held: return "Your rating is under review."
+        case .published: return "Your rating has been published."
+        case .overturned: return "This rating no longer counts toward the provider’s score."
+        }
+    }
+
+    private func load() async {
+        guard !busy else { return }
+        busy = true
+        failed = false
+        defer { busy = false }
+        do {
+            receipt = try await service.rating(requestID)
+            loaded = true
+        } catch {
+            loaded = false
+            failed = true
+        }
+    }
+
+    private func send() async {
+        guard !busy, receipt == nil, selected else { return }
+        busy = true
+        defer { busy = false }
+        let body = JobRating(score: Int(score), review: note.isEmpty ? nil : note)
+        let key = attempt?.body == body ? attempt?.key ?? UUID().uuidString : UUID().uuidString
+        attempt = (body, key)
+        do { receipt = try await service.rate(requestID, body: body, key: key) }
+        catch {
+            loaded = false
+            failed = true
+        }
+    }
+}
+#endif

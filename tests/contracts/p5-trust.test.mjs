@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { parse } from 'yaml';
-import { root } from './validate.mjs';
+import { root, contract, validateSchema } from './validate.mjs';
 
 const draft = parse(readFileSync(new URL('contracts/proposals/p5/trust.yaml', root), 'utf8'));
 const ajv = new Ajv2020();
@@ -17,7 +17,7 @@ test('P5 proposed ratings allow the endpoints but reject forged ownership and st
   for (const patch of [{ review: ' ' }, { review: 'x'.repeat(1001) }, { completed: true }, { user_id: 'usr_other' }]) {
     assert(!check.Rating({ score: 80, ...patch }));
   }
-  assert.deepEqual(draft.operations.filter(op => op.path.endsWith('/rating')).map(op => [op.method, op.roles]),
+  assert.deepEqual(draft.operations.filter(op => op.method === 'POST' && op.path.endsWith('/rating')).map(op => [op.method, op.roles]),
     [['POST', ['customer']]]);
 });
 
@@ -45,4 +45,106 @@ test('P5 trust defaults preserve the manual hold period and new-provider rules',
   assert.deepEqual([minimum_jobs, minimum_skill_jobs], [3, 5]);
   assert.deepEqual([badge.minimum_jobs, badge.distinct_customers, badge.minimum_score, badge.continuous_days,
     badge.clean_days, badge.remove_below, badge.reearn_days], [25, 15, 92, 60, 90, 85, 60]);
+});
+
+test('P5 v2 hides immature scores and cannot publish an ineligible badge', () => {
+  const score = (state, completed_jobs, value) => ({ state, completed_jobs, value });
+  const profile = { version: 'v2', updated_at: '2026-12-13T00:00:00Z', verified: false,
+    overall: score('new', 2, null), skills: { braids: score('too_new', 2, null) } };
+  const valid = patch => check.ReputationV2({ ...profile, ...patch });
+  assert(valid({}));
+  assert(!valid({ overall: score('new', 2, 0) }));
+  assert(valid({ overall: score('scored', 3, 0) }));
+  assert(!valid({ overall: score('scored', 3, null) }));
+  assert(!valid({ skills: { braids: score('scored', 4, 100) } }));
+  profile.overall = score('scored', 25, 85);
+  assert(valid({ verified: true, skills: { braids: score('scored', 5, 94) } }));
+  assert(!valid({ verified: true, overall: score('scored', 24, 100) }));
+  assert(!valid({ verified: true, overall: score('scored', 25, 84) }));
+  assert(!valid({ version: 'v1' }));
+});
+
+test('Only moderated reviews can show text or accept a dispute', () => {
+  const item = { rating_id: 'rat_demo', score: 90, submitted_at: '2026-12-13T00:00:00Z',
+    status: 'published', can_dispute: true, review: 'Good work' };
+  validateSchema('ProviderReviews', [item]);
+  for (const status of ['overturned', 'held']) {
+    const hidden = { ...item, status, can_dispute: false, review: null };
+    validateSchema('ProviderReviews', [hidden]);
+    assert.throws(() => validateSchema('ProviderReviews', [{ ...hidden, can_dispute: true }]));
+    assert.throws(() => validateSchema('ProviderReviews', [{ ...hidden, review: 'private' }]));
+  }
+  assert.throws(() => validateSchema('ProviderReviews', [{ ...item, status: 'submitted' }]));
+  assert.throws(() => validateSchema('ProviderReviews', [{ ...item, customer_id: 'usr_test' }]));
+});
+
+test('The rating pilot exposes only the verified decision path and a versioned private preview', () => {
+  const path = contract.paths['/v1/admin/cases/{case_id}/decision'].post;
+  assert(path.parameters.some(h => h.name === 'X-Rating-Approval' && h.required));
+  assert.deepEqual(path.security, [{ plugSession: [] }]);
+  assert.deepEqual(contract.components.schemas.ReputationV2, draft.schemas.ReputationV2);
+  validateSchema('DisputeReceipt', { case_id: 'case_demo', status: 'received' });
+  assert.throws(() => validateSchema('RatingDecision', { reason: 'Yes', revision: 1, outcome: 'dismiss' }));
+});
+
+const account = JSON.parse(readFileSync(new URL('contracts/proposals/p5/account.json', root), 'utf8'));
+const operation = (method, path) => draft.operations.find(op => op.method === method && op.path === path);
+
+test('Account examples validate and reject injected identity or authority', () => {
+  for (const [name, example] of Object.entries(account)) {
+    assert(check[name](example), name);
+    for (const field of ['user_id', 'role', 'target_id']) {
+      assert(!check[name]({ ...example, [field]: 'usr_other' }), name);
+    }
+  }
+  assert(!check.Report({ ...account.Report, detail: ' ' }));
+  assert(!check.Report({ ...account.Report, detail: 'x'.repeat(501) }));
+  assert(!check.Report({ ...account.Report, category: 'suspend' }));
+});
+
+test('Account controls have matching reads and require a current revision', () => {
+  for (const [path, name] of [['/me/blocks/{interaction_id}', 'Block'], ['/me/notifications', 'Preferences'],
+    ['/me/privacy', 'Privacy']]) {
+    const read = operation('GET', path);
+    const write = operation('PUT', path);
+    assert.deepEqual([read.output, write.input, write.output], [name, name, name]);
+    assert.deepEqual(read.roles, name === 'Privacy' ? ['provider'] : ['customer', 'provider']);
+    assert.deepEqual(write.roles, read.roles);
+    for (const revision of [undefined, 0, -1, 1.5, '1']) assert(!check[name]({ ...account[name], revision }));
+  }
+  assert(!check.Block({ ...account.Block, blocked: 'true' }));
+  assert(!check.Privacy({ ...account.Privacy, accepting: true }));
+});
+
+test('Push categories match preferences and exclude private content and consent changes', () => {
+  const kinds = Object.keys(account.Preferences).filter(k => k !== 'revision');
+  assert.deepEqual(draft.schemas.PushEvent.properties.kind.enum, kinds);
+  for (const kind of kinds) {
+    assert(check.PushEvent({ ...account.PushEvent, kind }));
+    assert(!check.Preferences({ ...account.Preferences, [kind]: undefined }));
+  }
+  for (const key of ['sms', 'scout_enrolled', 'apns_authorized']) assert(!check.Preferences({ ...account.Preferences, [key]: true }));
+  for (const key of ['coordinates', 'detail', 'question']) assert(!check.PushEvent({ ...account.PushEvent, [key]: 'private' }));
+});
+
+test('Deletion requires explicit intent, challenge and proof without echoing proof', () => {
+  const start = operation('POST', '/me/deletion-challenge');
+  const finish = operation('DELETE', '/me');
+  assert.deepEqual([start.input, start.output, finish.input, finish.output, finish.step_up],
+    ['DeleteIntent', 'Challenge', 'DeleteConfirmation', 'DeletionReceipt', true]);
+  assert.deepEqual(start.roles, ['customer', 'provider']);
+  assert.deepEqual(finish.roles, start.roles);
+  assert(!check.DeleteConfirmation(account.DeleteIntent));
+  for (const patch of [{ confirm: true }, { challenge_id: 'usr_other' }, { proof: 'short' }, { proof: ' '.repeat(48) }]) {
+    assert(!check.DeleteConfirmation({ ...account.DeleteConfirmation, ...patch }));
+  }
+  for (const name of ['Challenge', 'DeletionReceipt']) assert(!check[name]({ ...account[name], proof: account.DeleteConfirmation.proof }));
+});
+
+test('Provider and supplier suspension both require a reason and positive revision', () => {
+  for (const path of ['/admin/providers/{user_id}/suspension', '/admin/suppliers/{supplier_id}/suspension']) {
+    assert.equal(operation('POST', path).input, 'Suspension');
+  }
+  assert(check.Suspension({ ...account.Suspension, suspended: false }));
+  for (const patch of [{ reason: ' ' }, { revision: 0 }, { suspended: 1 }]) assert(!check.Suspension({ ...account.Suspension, ...patch }));
 });

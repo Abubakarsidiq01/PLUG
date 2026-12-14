@@ -45,6 +45,7 @@ public class RequestLimitsFilter extends OncePerRequestFilter {
         // raw URI lets /v1/%72equests reach the same controller without these limits.
         String path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
         boolean v2Route = requestsV2 && (path.equals("/v1/now") || path.startsWith("/v1/scout/")
+                || path.startsWith("/v1/ratings/") || path.startsWith("/v1/admin/cases/") || path.equals("/v1/me/reputation/v2")
                 || path.equals("/v1/live-checks") || path.startsWith("/v1/live-checks/") || path.startsWith("/v1/requests/") || path.equals("/v1/asks")
                 || path.startsWith("/v1/asks/") || path.startsWith("/v1/providers/") || path.equals("/v1/me/devices"));
         // P3.S2: the public supplier opt-in shares the per-address creation budget and the body cap.

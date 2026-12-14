@@ -739,6 +739,156 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/reputation/v2": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read your private provider score preview
+         * @description Ratings pilot only. Providers see their own history. Owner operations require MFA. Decisions bind the approval to the session, case, outcome, reason and revision. Only published ratings affect the private preview. V1 offer rankings are unchanged.
+         */
+        get: operations["getReputation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/providers/me/ratings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read your moderated reviews
+         * @description Ratings pilot only. Providers see their own history. Owner operations require MFA. Decisions bind the approval to the session, case, outcome, reason and revision. Only published ratings affect the private preview. V1 offer rankings are unchanged.
+         */
+        get: operations["getProviderReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ratings/{rating_id}/disputes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pause a published rating for human review
+         * @description Ratings pilot only. Providers see their own history. Owner operations require MFA. Decisions bind the approval to the session, case, outcome, reason and revision. Only published ratings affect the private preview. V1 offer rankings are unchanged.
+         */
+        post: operations["disputeRating"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/ratings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the oldest fifty pending reviews as owner
+         * @description Ratings pilot only. Providers see their own history. Owner operations require MFA. Decisions bind the approval to the session, case, outcome, reason and revision. Only published ratings affect the private preview. V1 offer rankings are unchanged.
+         */
+        get: operations["getRatingQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/cases/{case_id}/challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a five-minute owner approval to staff mail
+         * @description Ratings pilot only. Providers see their own history. Owner operations require MFA. Decisions bind the approval to the session, case, outcome, reason and revision. Only published ratings affect the private preview. V1 offer rankings are unchanged.
+         */
+        post: operations["challengeRatingDecision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/cases/{case_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Uphold or overturn the rating as owner
+         * @description Ratings pilot only. Providers see their own history. Owner operations require MFA. Decisions bind the approval to the session, case, outcome, reason and revision. Only published ratings affect the private preview. V1 offer rankings are unchanged.
+         */
+        post: operations["decideRating"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/requests/{request_id}/rating": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description Opaque. Logged as the route template, never as the value. A well-formed identifier the caller does not own is 404; a malformed one is also 404, so the two cannot be told apart. */
+                request_id: components["parameters"]["RequestIdPath"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Recover the requester’s rating receipt
+         * @description Pilot only. Requires the ratings and requests-v2 switches, an authenticated requester with current consent and a completed provider booking. Missing receipts and unrelated requests return 404. The same submission key and body replay the first receipt for 24 hours. A second submission returns 409.
+         */
+        get: operations["getJobRating"];
+        put?: never;
+        /**
+         * Rate a completed booking once
+         * @description Pilot only. Requires the ratings and requests-v2 switches, an authenticated requester with current consent and a completed provider booking. Missing receipts and unrelated requests return 404. The same submission key and body replay the first receipt for 24 hours. A second submission returns 409.
+         */
+        post: operations["submitJobRating"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/requests/{request_id}/select": {
         parameters: {
             query?: never;
@@ -1270,6 +1420,90 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ProviderReviews: {
+            rating_id: string;
+            score: number;
+            review?: string | null;
+            /** @enum {unknown} */
+            status: "published" | "held" | "overturned";
+            can_dispute: boolean;
+            /** Format: date-time */
+            submitted_at: string;
+        }[];
+        RatingQueue: {
+            case_id: string;
+            revision: number;
+            /** @enum {unknown} */
+            status: "submitted" | "held";
+            score: number;
+            review?: string | null;
+            dispute_reason?: string | null;
+            /** @enum {unknown} */
+            risk_signal?: "reciprocal" | "rating_loop" | "repeat_customer" | "rapid_ratings" | null;
+        }[];
+        RatingChallenge: {
+            /** Format: date-time */
+            expires_at: string;
+        };
+        RatingDecision: {
+            /** @enum {unknown} */
+            outcome: "uphold" | "overturn";
+            reason: string;
+            revision: number;
+        };
+        RatingEvent: {
+            event_id: string;
+            actor_id: string;
+            /** @enum {unknown} */
+            role: "owner" | "staff" | "system";
+            /** @enum {unknown} */
+            action: "case_decision" | "suspension" | "recovery" | "flag_change" | "badge_grant" | "badge_removal" | "score_change";
+            resource_id: string;
+            request_id: string;
+            reason: string;
+            before: string;
+            after: string;
+            /** Format: date-time */
+            recorded_at: string;
+        };
+        DisputeReason: {
+            reason: string;
+        };
+        DisputeReceipt: {
+            case_id: string;
+            /** @enum {unknown} */
+            status: "received" | "reviewing" | "resolved";
+        };
+        ReputationV2: {
+            /** @constant */
+            version: "v2";
+            /** Format: date-time */
+            updated_at: string;
+            verified: boolean;
+            overall: {
+                /** @enum {unknown} */
+                state: "new" | "scored";
+                completed_jobs: number;
+                value: number | null;
+            };
+            skills: {
+                [key: string]: {
+                    /** @enum {unknown} */
+                    state: "too_new" | "scored";
+                    completed_jobs: number;
+                    value: number | null;
+                };
+            };
+        };
+        Rating: {
+            score: number;
+            review?: string;
+        };
+        RatingReceipt: {
+            rating_id: string;
+            /** @enum {unknown} */
+            status: "submitted" | "held" | "published" | "overturned";
+        };
         /** @description Read-only public place matches. Zero choices means a branch cannot be distinguished safely. */
         LiveContext: {
             topic: components["schemas"]["NowTopic"];
@@ -2414,6 +2648,15 @@ export interface components {
         };
         /** @description conflict. The request is not in a state that allows this action, or the Idempotency-Key was reused. details[0].code is one of not_awaiting_clarification, not_cancelable, idempotency_key_reused, request_in_progress. The client reloads GET /v1/requests/{request_id} and follows its next_action. */
         RequestStateConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description Booking is ineligible, already rated or the submission key was reused with changed input. */
+        RatingConflict: {
             headers: {
                 [name: string]: unknown;
             };
@@ -3643,6 +3886,283 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getReputation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read your private provider score preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReputationV2"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getProviderReviews: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read your moderated reviews */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderReviews"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    disputeRating: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+                /** @description Client-generated, stable across every retry of the same logical action (a UUID works). Stored per account with a hash of the body: the same key and body return the original response unchanged; the same key with a different body is 409 conflict with details[0].code = idempotency_key_reused; a duplicate arriving while the first is still running is 409 with request_in_progress. Missing or malformed is 400 with details[0].field = Idempotency-Key. Keys are kept for 24 hours (manual.docx §19.2). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                rating_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DisputeReason"];
+            };
+        };
+        responses: {
+            /** @description Pause a published rating for human review */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisputeReceipt"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["RatingConflict"];
+            413: components["responses"]["ValidationFailed"];
+            415: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getRatingQueue: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read the oldest fifty pending reviews as owner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RatingQueue"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    challengeRatingDecision: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+                /** @description Client-generated, stable across every retry of the same logical action (a UUID works). Stored per account with a hash of the body: the same key and body return the original response unchanged; the same key with a different body is 409 conflict with details[0].code = idempotency_key_reused; a duplicate arriving while the first is still running is 409 with request_in_progress. Missing or malformed is 400 with details[0].field = Idempotency-Key. Keys are kept for 24 hours (manual.docx §19.2). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RatingDecision"];
+            };
+        };
+        responses: {
+            /** @description Send a five-minute owner approval to staff mail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RatingChallenge"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["RatingConflict"];
+            413: components["responses"]["ValidationFailed"];
+            415: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["DependencyUnavailable"];
+        };
+    };
+    decideRating: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+                /** @description Client-generated, stable across every retry of the same logical action (a UUID works). Stored per account with a hash of the body: the same key and body return the original response unchanged; the same key with a different body is 409 conflict with details[0].code = idempotency_key_reused; a duplicate arriving while the first is still running is 409 with request_in_progress. Missing or malformed is 400 with details[0].field = Idempotency-Key. Keys are kept for 24 hours (manual.docx §19.2). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+                "X-Rating-Approval": string;
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RatingDecision"];
+            };
+        };
+        responses: {
+            /** @description Uphold or overturn the rating as owner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RatingEvent"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["RatingConflict"];
+            413: components["responses"]["ValidationFailed"];
+            415: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getJobRating: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description Opaque. Logged as the route template, never as the value. A well-formed identifier the caller does not own is 404; a malformed one is also 404, so the two cannot be told apart. */
+                request_id: components["parameters"]["RequestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Private receipt without the review text or the score */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RatingReceipt"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["RatingConflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    submitJobRating: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+                /** @description Client-generated, stable across every retry of the same logical action (a UUID works). Stored per account with a hash of the body: the same key and body return the original response unchanged; the same key with a different body is 409 conflict with details[0].code = idempotency_key_reused; a duplicate arriving while the first is still running is 409 with request_in_progress. Missing or malformed is 400 with details[0].field = Idempotency-Key. Keys are kept for 24 hours (manual.docx §19.2). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                /** @description Opaque. Logged as the route template, never as the value. A well-formed identifier the caller does not own is 404; a malformed one is also 404, so the two cannot be told apart. */
+                request_id: components["parameters"]["RequestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Rating"];
+            };
+        };
+        responses: {
+            /** @description Private receipt without the review text or the score */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RatingReceipt"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["RatingConflict"];
+            413: components["responses"]["ValidationFailed"];
+            415: components["responses"]["ValidationFailed"];
             500: components["responses"]["InternalError"];
         };
     };

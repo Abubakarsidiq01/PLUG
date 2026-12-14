@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": "dependency_unavailable",
+    "message": "Staff mail is unavailable.",
+    "request_id": "req_demo",
+    "retry_after_seconds": 60
+  }
+}

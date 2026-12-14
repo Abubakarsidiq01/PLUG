@@ -7,6 +7,36 @@ final class RequestTests: XCTestCase {
 
     override func tearDown() { TestTransport.handler = nil; super.tearDown() }
 
+    func testSessionListAndRemoteSignOut() async throws {
+        let service = try await liveService()
+        let row = #"{"session_id":"ses_remote","created_at":"2026-12-01T00:00:00Z","last_used_at":"2026-12-02T00:00:00Z","expires_at":"2026-12-31T00:00:00Z","current":false}"#
+        let here = row.replacingOccurrences(of: "ses_remote", with: "ses_here").replacingOccurrences(of: "false", with: "true")
+        TestTransport.handler = { request in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer pat_test")
+            let url = try XCTUnwrap(request.url)
+            if request.httpMethod == "GET" {
+                XCTAssertEqual(url.path, "/v1/me/sessions")
+                return (try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                    headerFields: ["Content-Type": "application/json"])), Data(#"{"sessions":[\#(here),\#(row)]}"#.utf8))
+            }
+            XCTAssertEqual(request.httpMethod, "DELETE")
+            XCTAssertEqual(url.path, "/v1/me/sessions/ses_remote")
+            return (try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 204, httpVersion: nil, headerFields: nil)), Data())
+        }
+        let list = try await service.activeSessions()
+        XCTAssertEqual(list.map(\.current), [true, false])
+        try await service.revokeOtherSession(try XCTUnwrap(list.last))
+        TestTransport.handler = { _ in XCTFail("Invalid target must not reach the server"); throw CancellationError() }
+        let invalid = try PlugJSON.decoder.decode(AccountSession.self,
+            from: Data(row.replacingOccurrences(of: "ses_remote", with: "ses_../invalid").utf8))
+        for target in [try XCTUnwrap(list.first), invalid] {
+            do {
+                try await service.revokeOtherSession(target)
+                XCTFail("Unexpected sign-out")
+            } catch is APIError {}
+        }
+    }
+
     func testNowEvidenceAndExplicitWebFlag() throws {
         func read(_ json: String) throws -> NowResult {
             try PlugJSON.decoder.decode(NowResult.self, from: Data(json.utf8)).validated()
@@ -1057,5 +1087,68 @@ private final class StubRequests: RequestServing {
     }
     func answerReservation(_ matchId: String, _ answer: ReservationAnswer) async throws -> InboxItem {
         try await XCTUnwrap(onAnswerReservation)(matchId, answer)
+    }
+}
+
+extension RequestTests {
+    func testReputationKeepsNewSkillsSeparateAndRejectsInvalidBadges() throws {
+        func read(_ text: String) throws -> ReputationV2 {
+            try PlugJSON.decoder.decode(ReputationV2.self, from: Data(text.utf8)).validated()
+        }
+        let sample = """
+        {"version":"v2","updated_at":"2026-12-13T00:00:00Z","verified":true,
+         "overall":{"state":"scored","completed_jobs":25,"value":85},
+         "skills":{"hair_care":{"state":"too_new","completed_jobs":4,"value":null}}}
+        """
+        XCTAssertEqual(try read(sample).skills["hair_care"]?.state, .tooNew)
+        for (from, to) in [("85", "84"), ("25", "24"), ("too_new", "new"),
+                           ("null", "0"), ("v2", "v1"), (#","value":null"#, "")] {
+            XCTAssertThrowsError(try read(sample.replacingOccurrences(of: from, with: to)))
+        }
+    }
+}
+
+extension RequestTests {
+    func testJobRatingUsesTheBookingAndRecoversTheReceipt() async throws {
+        let service = try await liveService()
+        let key = UUID().uuidString
+        TestTransport.handler = { request in
+            XCTAssertEqual(request.url?.path, "/v1/requests/req_demo/rating")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Idempotency-Key"), request.httpMethod == "POST" ? key : nil)
+            return (try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 200,
+                httpVersion: nil, headerFields: ["Content-Type": "application/json"])),
+                Data(#"{"rating_id":"rat_demo","status":"submitted"}"#.utf8))
+        }
+        let submitted = try await service.rate("req_demo", body: JobRating(score: 0, review: nil), key: key)
+        let recovered = try await service.rating("req_demo")
+        XCTAssertEqual(submitted, recovered)
+        XCTAssertThrowsError(try RatingReceipt(ratingId: "usr_fake", status: .submitted).validated())
+    }
+}
+
+extension RequestTests {
+    func testProviderCanDisputeOnlyPublishedRatings() async throws {
+        let client = try await liveService()
+        let key = UUID().uuidString
+        TestTransport.handler = { request in
+            let response = try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 200,
+                httpVersion: nil, headerFields: ["Content-Type": "application/json"]))
+            if request.httpMethod == "POST" {
+                XCTAssertEqual(request.url?.path, "/v1/ratings/rat_demo/disputes")
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Idempotency-Key"), key)
+                return (response, Data(#"{"case_id":"case_test","status":"received"}"#.utf8))
+            }
+            XCTAssertEqual(request.url?.path, "/v1/providers/me/ratings")
+            return (response, Data(#"[{"rating_id":"rat_demo","score":55,"status":"published","can_dispute":true,"submitted_at":"2026-12-13T00:00:00Z"}]"#.utf8))
+        }
+        let reviews = try await client.providerReviews()
+        let first = try XCTUnwrap(reviews.first)
+        try await client.dispute(first, reason: "Wrong booking", key: key)
+        let held = ProviderReview(ratingId: first.id, score: 55, review: nil, status: .held,
+                                  canDispute: false, submittedAt: first.submittedAt)
+        do {
+            try await client.dispute(held, reason: "Again", key: key)
+            XCTFail("A held rating cannot be disputed again")
+        } catch let error as APIError { XCTAssertEqual(error.code, "internal_error") }
     }
 }

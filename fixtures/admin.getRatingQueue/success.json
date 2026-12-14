@@ -1,0 +1,16 @@
+[
+  {
+    "case_id": "case_demo",
+    "status": "held",
+    "score": 75,
+    "revision": 3,
+    "dispute_reason": "Wrong booking"
+  },
+  {
+    "case_id": "case_second",
+    "status": "submitted",
+    "score": 100,
+    "revision": 1,
+    "risk_signal": "rapid_ratings"
+  }
+]

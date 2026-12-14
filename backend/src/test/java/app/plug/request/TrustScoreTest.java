@@ -44,10 +44,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 /// standing is 100 or 0; the value is their weighted mean (25, 15, 10, 10) over the non-null ones.
 @Tag("database")
 @SpringBootTest(properties = {"plug.requests-v2.enabled=true", "plug.requests-v2.worker-enabled=false",
-        "plug.provider-inbox.enabled=true", "plug.identity.pepper=phase2-testing-pepper-not-used-in-production"})
+        "plug.provider-inbox.enabled=true", "plug.ratings.enabled=true", "plug.identity.pepper=phase2-testing-pepper-not-used-in-production"})
 @ActiveProfiles("db")
 @AutoConfigureMockMvc
-@Import(TrustScoreTest.TimeConfiguration.class)
+@Import({TrustScoreTest.TimeConfiguration.class, app.plug.identity.RatingTestMail.class})
 class TrustScoreTest {
     static final Instant START = ReservationTest.START;
     static final ReservationTest.MutableClock CLOCK = new ReservationTest.MutableClock();
@@ -78,7 +78,10 @@ class TrustScoreTest {
             }
             for (String user : users) jdbc.update("DELETE FROM provider_profiles WHERE user_id=?", user);
             for (String user : users) jdbc.update("DELETE FROM users WHERE id=?", user);
-            for (String user : staff) jdbc.update("DELETE FROM users WHERE id=?", user);
+            for (String user : staff) {
+                jdbc.update("DELETE FROM request_idempotency WHERE user_id=?", user);
+                jdbc.update("DELETE FROM users WHERE id=?", user);
+            }
         });
     }
 
@@ -157,6 +160,231 @@ class TrustScoreTest {
         assertThat(requestStatus(a.id())).isEqualTo("confirmed");
         return a;
     }
+    @Autowired ReputationLedger ledger;
+
+    private String syntheticCompletion(String provider, String customer) {
+        String request = "req_" + UUID.randomUUID();
+        var now = java.sql.Timestamp.from(CLOCK.now);
+        jdbc.update("""
+                INSERT INTO requests(id,user_id,text,status,created_at,updated_at,expires_at)
+                VALUES(?,?,'Barber','completed',?,?,?)
+                """, request, customer, now, now, java.sql.Timestamp.from(CLOCK.now.plusSeconds(600)));
+        jdbc.update("""
+                INSERT INTO request_constraints(request_id,currency,max_distance_m,latitude,longitude,precision,skill_tags)
+                VALUES(?,'USD',1000,32,-92,'coarse',ARRAY['barber'])
+                """, request);
+        jdbc.update("""
+                INSERT INTO request_reservations(id,request_id,provider_id,status,booking_ref,confirm_by,created_at,confirmed_at)
+                VALUES(?,?,?,'confirmed','ABCD',?,?,?)
+                """, "rsv_" + UUID.randomUUID(), request, provider, now, now, now);
+        return request;
+    }
+
+    private String submitRating(String provider, JsonNode customer) throws Exception {
+        String request = syntheticCompletion(provider, userId(customer));
+        var response = read(post(customer, "/v1/requests/" + request + "/rating", "{\"score\":95}", key()));
+        return response.get("rating_id").asText();
+    }
+
+    private String risk(String id) {
+        return jdbc.queryForObject("SELECT risk_signal FROM job_ratings WHERE id=?", String.class, id);
+    }
+
+    @Test void reciprocalAndRepeatRatingsFreezeThePreviousProfileUntilAnOwnerChecks() throws Exception {
+        var first = guest();
+        var second = guest();
+        provide(first);
+        provide(second);
+        String provider = userId(first);
+        assertThat(risk(submitRating(provider, second))).isNull();
+        assertThat(risk(submitRating(provider, second))).isNull();
+        assertThat(ledger.refresh(provider, "test").overall().completedJobs()).isEqualTo(2);
+        String flagged = submitRating(provider, second);
+        assertThat(risk(flagged)).isEqualTo("repeat_customer");
+        assertThat(ledger.refresh(provider, "scheduled").overall().completedJobs()).isEqualTo(2);
+        assertThat(risk(submitRating(userId(second), first))).isEqualTo("reciprocal");
+        var owner = staffMember("owner", true);
+        var queue = read(asStaff(owner, MockMvcRequestBuilders.get("/v1/admin/ratings")));
+        assertThat(queue.toString()).contains("repeat_customer").doesNotContain(provider);
+        String base = "/v1/admin/cases/" + jdbc.queryForObject(
+                "SELECT case_id FROM job_ratings WHERE id=?", String.class, flagged);
+        String action = "{\"outcome\":\"uphold\",\"revision\":1,\"reason\":\"Verified booking\"}";
+        read(decide(owner, base + "/challenge", action, key(), null));
+        read(decide(owner, base + "/decision", action, key(), testMail.token()));
+        assertThat(ledger.refresh(provider, "scheduled").overall().completedJobs()).isEqualTo(3);
+        CLOCK.now = CLOCK.now.plus(Duration.ofDays(30));
+        assertThat(risk(submitRating(provider, second))).isNull();
+    }
+
+    @Test void ratingClosingAThreeAccountLoopGoesToReview() throws Exception {
+        var a = guest();
+        var b = guest();
+        var c = guest();
+        provide(a);
+        provide(b);
+        provide(c);
+        assertThat(risk(submitRating(userId(b), a))).isNull();
+        assertThat(risk(submitRating(userId(c), b))).isNull();
+        assertThat(risk(submitRating(userId(a), c))).isEqualTo("rating_loop");
+    }
+
+    @Test void velocityUsesARollingHourAcrossDifferentCustomers() throws Exception {
+        var provider = guest();
+        provide(provider);
+        for (int i = 0; i < 4; i++) assertThat(risk(submitRating(userId(provider), guest()))).isNull();
+        assertThat(risk(submitRating(userId(provider), guest()))).isEqualTo("rapid_ratings");
+        CLOCK.now = CLOCK.now.plusSeconds(3600);
+        assertThat(risk(submitRating(userId(provider), guest()))).isNull();
+    }
+
+    @Test void badgeHistoryRequiresVerifiedEvidenceAndAFullHoldAfterRevocation() throws Exception {
+        var account = guest();
+        provide(account);
+        String provider = userId(account);
+        for (int i = 0; i < 25; i++) {
+            String customer = "usr_" + UUID.randomUUID();
+            users.add(customer);
+            jdbc.update("INSERT INTO users(id,account_type) VALUES(?,'guest')", customer);
+            syntheticCompletion(provider, customer);
+        }
+        assertThat(ledger.refresh(provider, "scheduled").verified()).isFalse();
+        jdbc.update("INSERT INTO identities(id,user_id,provider,subject_hash,created_at) VALUES(?,?,'phone',?,?)",
+                "idn_" + UUID.randomUUID(), provider, key(), java.sql.Timestamp.from(CLOCK.now));
+        jdbc.update("INSERT INTO reputation_evidence(provider_id,document_verified_at) VALUES(?,?)",
+                provider, java.sql.Timestamp.from(CLOCK.now));
+        assertThat(ledger.refresh(provider, "scheduled").verified()).isFalse();
+        CLOCK.now = CLOCK.now.plus(Duration.ofDays(60));
+        assertThat(ledger.refresh(provider, "scheduled").verified()).isTrue();
+        assertThat(ledger.refresh(provider, "profile_read").verified()).isTrue();
+        jdbc.update("UPDATE reputation_evidence SET last_incident_at=? WHERE provider_id=?",
+                java.sql.Timestamp.from(CLOCK.now), provider);
+        assertThat(ledger.refresh(provider, "incident").verified()).isFalse();
+        CLOCK.now = CLOCK.now.plus(Duration.ofDays(90));
+        assertThat(ledger.refresh(provider, "scheduled").verified()).isFalse();
+        CLOCK.now = CLOCK.now.plus(Duration.ofDays(60));
+        assertThat(ledger.refresh(provider, "scheduled").verified()).isTrue();
+        assertThat(jdbc.queryForList("SELECT badge_event FROM reputation_history WHERE provider_id=?"
+                + " AND badge_event IS NOT NULL ORDER BY id", String.class, provider))
+                .containsExactly("granted", "removed", "granted");
+        assertThat(jdbc.update("DELETE FROM reputation_history WHERE provider_id=?", provider)).isZero();
+    }
+
+    @Autowired app.plug.identity.RatingTestMail testMail;
+
+    private JsonNode read(ResultActions response) throws Exception {
+        return mapper.readTree(response.andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    }
+
+    private ResultActions decide(PlugPrincipal owner, String path, String input, String token, String proof) throws Exception {
+        var req = MockMvcRequestBuilders.post(path).contentType(MediaType.APPLICATION_JSON).content(input)
+                .header("Idempotency-Key", token);
+        if (proof != null) req.header("X-Rating-Approval", proof);
+        return asStaff(owner, req);
+    }
+
+    @Test void reviewAndDisputeChangeOnlyTheApprovedScore() throws Exception {
+        var provider = guest();
+        provide(provider);
+        completeJob(provider);
+        completeJob(provider);
+        var booking = confirmedBooking(provider);
+        CLOCK.now = CLOCK.now.plus(Duration.ofHours(4));
+        service.workOnce();
+        var rating = read(post(booking.asker(), "/v1/requests/" + booking.id() + "/rating",
+                "{\"score\":0,\"review\":\"Different service\"}", key()));
+        String id = rating.get("rating_id").asText();
+        String list = "/v1/providers/me/ratings";
+        String profile = "/v1/me/reputation/v2";
+        assertThat(read(get(provider, list)).size()).isZero();
+        assertThat(read(get(provider, profile)).at("/overall/value").asInt()).isEqualTo(100);
+        var owner = staffMember("owner", true);
+        var staffUser = staffMember("staff", true);
+        String queue = "/v1/admin/ratings";
+        asStaff(staffUser, MockMvcRequestBuilders.get(queue)).andExpect(status().isForbidden());
+        var pending = read(asStaff(owner, MockMvcRequestBuilders.get(queue)));
+        assertThat(pending.toString()).doesNotContain(userId(booking.asker()));
+        String caseId = jdbc.queryForObject("SELECT case_id FROM job_ratings WHERE id=?", String.class, id);
+        assertThat(pending.toString()).contains(caseId);
+        String base = "/v1/admin/cases/" + caseId;
+        String action = "{\"outcome\":\"uphold\",\"revision\":1,\"reason\":\"Review checked\"}";
+        String decision = base + "/decision";
+        String challenge = base + "/challenge";
+        decide(staffUser, challenge, action, key(), null).andExpect(status().isForbidden());
+        decide(owner, decision, action, key(), null).andExpect(status().isForbidden());
+        read(decide(owner, challenge, action, key(), null));
+        String proof = testMail.token();
+        var otherSession = new PlugPrincipal(owner.userId(), "ses_other", owner.scopes(), true);
+        decide(otherSession, decision, action, key(), proof).andExpect(status().isForbidden());
+        decide(owner, decision, action.replace("checked", "changed"), key(), proof).andExpect(status().isForbidden());
+        decide(owner, decision, action.replace("uphold", "overturn"), key(), proof).andExpect(status().isForbidden());
+        String token = key();
+        var event = read(decide(owner, decision, action, token, proof));
+        assertThat(event.path("after").asText()).isEqualTo("published");
+        assertThat(read(decide(owner, decision, action, token, proof))).isEqualTo(event);
+        decide(owner, decision, action, key(), proof).andExpect(status().isConflict());
+        assertThat(read(get(provider, profile)).at("/overall/value").asInt()).isBetween(1, 99);
+        assertThat(read(get(provider, list)).at("/0/can_dispute").asBoolean()).isTrue();
+        String dispute = "/v1/ratings/" + id + "/disputes";
+        String reason = "{\"reason\":\"Wrong booking\"}";
+        post(booking.asker(), dispute, reason, key()).andExpect(status().isNotFound());
+        String retry = key();
+        var receipt = read(post(provider, dispute, reason, retry));
+        assertThat(read(post(provider, dispute, reason, retry))).isEqualTo(receipt);
+        post(provider, dispute, reason, key()).andExpect(status().isConflict());
+        assertThat(read(get(provider, list)).toString()).doesNotContain("Different service");
+        assertThat(read(get(provider, profile)).at("/overall/value").asInt()).isEqualTo(100);
+        CLOCK.now = CLOCK.now.plusSeconds(61);
+        String reverse = action.replace("uphold", "overturn").replace(":1", ":3");
+        read(decide(owner, challenge, reverse, key(), null));
+        String expired = testMail.token();
+        CLOCK.now = CLOCK.now.plusSeconds(301);
+        decide(owner, decision, reverse, key(), expired).andExpect(status().isForbidden());
+        read(decide(owner, challenge, reverse, key(), null));
+        read(decide(owner, decision, reverse, key(), testMail.token()));
+        assertThat(read(get(provider, list)).at("/0/status").asText()).isEqualTo("overturned");
+        assertThat(read(get(provider, profile)).at("/overall/value").asInt()).isEqualTo(100);
+        assertThat(jdbc.update("UPDATE rating_decisions SET reason='changed' WHERE case_id=?", caseId)).isZero();
+        assertThat(jdbc.update("DELETE FROM rating_decisions WHERE case_id=?", caseId)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM rating_decisions WHERE case_id=?", Integer.class, caseId)).isEqualTo(2);
+        assertThat(storedTrust(provider)).isEqualTo(100);
+    }
+
+    @Test void ratingRequiresCompletionOwnershipAndOneImmutableSubmission() throws Exception {
+        var provider = guest();
+        provide(provider);
+        var booking = confirmedBooking(provider);
+        var customer = booking.asker();
+        String path = "/v1/requests/" + booking.id() + "/rating";
+        String body = """
+                {"score":0,"review":"On time but wrong service"}
+                """;
+        String token = key();
+        post(customer, path, body, token).andExpect(status().isConflict());
+        CLOCK.now = CLOCK.now.plus(Duration.ofHours(4));
+        service.workOnce();
+        assertThat(requestStatus(booking.id())).isEqualTo("completed");
+        post(provider, path, body, token).andExpect(status().isNotFound());
+        get(customer, path).andExpect(status().isNotFound());
+        post(customer, path, body, null).andExpect(status().isBadRequest());
+        for (String invalid : List.of("{\"score\":101}", "{\"score\":1.5}", "{\"score\":4,\"provider_id\":\"other\"}",
+                "{\"score\":1,\"review\":\" \"}")) {
+            post(customer, path, invalid, token).andExpect(status().isBadRequest());
+        }
+        var first = post(customer, path, body, token).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String id = mapper.readTree(first).path("rating_id").asText();
+        assertThat(id).startsWith("rat_");
+        assertThat(first).doesNotContain("wrong service");
+        assertThat(post(customer, path, body, token).andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
+                .isEqualTo(first);
+        post(customer, path, "{\"score\":100}", token).andExpect(status().isConflict());
+        post(customer, path, body, key()).andExpect(status().isConflict());
+        get(provider, path).andExpect(status().isNotFound());
+        assertThat(get(customer, path).andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).isEqualTo(first);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE resource_id=? AND action='rating.submitted'"
+                + " AND reason IS NULL", Integer.class, id)).isOne();
+        assertThat(jdbc.queryForObject("SELECT score FROM job_ratings WHERE id=?", Integer.class, id)).isZero();
+    }
+
     /// A booking worked through to completed: three hours after its slot, the worker completes it.
     void completeJob(JsonNode provider) throws Exception {
         Ask a = confirmedBooking(provider);

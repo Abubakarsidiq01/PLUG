@@ -70,6 +70,10 @@ createServer(async (request, response) => {
     return send(200, { account: session(owner ? people['staff@example.com'] : people['reader@example.com']).account,
       consent: { current_version: '2026-09-01', accepted_version: null } });
   }
+  if (request.method === 'GET' && url.pathname === '/v1/admin/ratings') {
+    if (!signedIn || !owner) return send(403, fixture('admin.getRatingQueue', 'forbidden'));
+    return send(200, fixture('admin.getRatingQueue', 'success'));
+  }
   if (request.method === 'GET' && url.pathname === '/v1/admin/staff') {
     if (!signedIn) return send(401, error('unauthenticated', 'Sign in again.'));
     if (!owner) return send(403, fixture('admin.staff.list', 'forbidden'));
@@ -92,6 +96,16 @@ createServer(async (request, response) => {
   if (data === null) return send(400, error('validation_failed', 'Malformed JSON.'));
 
   switch (url.pathname) {
+    case '/v1/admin/cases/case_demo/challenge':
+    case '/v1/admin/cases/case_demo/decision': {
+      if (!signedIn || !owner) return send(403, fixture('admin.getRatingQueue', 'forbidden'));
+      if (!request.headers['idempotency-key'] || data.revision !== 3 || data.outcome !== 'overturn' || !data.reason)
+        return send(400, fixture('admin.decideRating', 'validation-error'));
+      if (url.pathname.endsWith('/challenge')) return send(200, fixture('admin.challengeRatingDecision', 'success'));
+      if (request.headers['x-rating-approval'] !== 'approval_' + 'x'.repeat(43))
+        return send(403, fixture('admin.decideRating', 'forbidden'));
+      return send(200, fixture('admin.decideRating', 'success'));
+    }
     case '/v1/staff/login': {
       if (data.email === 'down@example.com') return send(503, error('dependency_unavailable', 'Staff email is not configured.', { retry_after_seconds: 60 }));
       const id = `slc_stub-${issued += 1}`;

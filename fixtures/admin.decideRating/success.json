@@ -1,0 +1,12 @@
+{
+  "event_id": "evt_demo",
+  "actor_id": "usr_owner",
+  "role": "owner",
+  "action": "case_decision",
+  "resource_id": "case_demo",
+  "request_id": "req_demo",
+  "reason": "Wrong booking",
+  "before": "held",
+  "after": "overturned",
+  "recorded_at": "2026-12-13T15:00:00Z"
+}
