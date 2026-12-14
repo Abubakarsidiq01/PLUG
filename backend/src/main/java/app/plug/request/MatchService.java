@@ -123,6 +123,15 @@ public class MatchService {
         if (eligible.isEmpty()) return 0;
 
         Set<String> stillApp = lockAppCandidates(eligible);
+        // Recheck in a fresh snapshot after waiting on provider locks. A block or a
+        // visibility change may have committed while we were ranking candidates.
+        if (!stillApp.isEmpty()) {
+            stillApp.removeAll(jdbc.queryForList("""
+                    SELECT user_id FROM account_settings WHERE kind='privacy' AND choices->>'profile_visible'='false'
+                    AND user_id=ANY(?) UNION SELECT blocked FROM live_blocks WHERE blocker=?
+                    UNION SELECT blocker FROM live_blocks WHERE blocked=?
+                    """, String.class, stillApp.toArray(String[]::new), requester, requester));
+        }
         Set<String> stillSms = smsFanout ? lockSmsCandidates(eligible, start) : Set.of();
 
         Timestamp hourAgo = Timestamp.from(start.minus(Duration.ofHours(1)));

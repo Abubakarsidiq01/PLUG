@@ -1,7 +1,7 @@
 {
   "schema_version": "plug-state/1",
   "product": "PLUG",
-  "updated_at": "2026-12-14T15:53:36+00:00",
+  "updated_at": "2026-12-14T18:01:53+00:00",
   "updated_by": "person_one (sole owner, iOS first)",
   "completed_phases": [
     "P0",
@@ -158,7 +158,7 @@
       "id": "P5.S1",
       "owner": "person_one",
       "manual_section": "27.6",
-      "task": "Complete the contract review for profile, account controls, trust, ratings and audited recovery. Keep P3 and P4 gates open.",
+      "task": "Complete deletion, moderation and audited recovery contract review. Keep P3 and P4 gates open.",
       "acceptance": "Versioned score responses, moderation and retention rules, role and challenge checks, examples and required integration CI."
     },
     {
@@ -412,10 +412,16 @@
     "production": "not-yet-provisioned"
   },
   "latest_validation": {
+    "p5_safety_pilot": {
+      "date": "2026-12-14",
+      "results": "Seven account operations behind PLUG_ACCOUNT_SAFETY_ENABLED. 126 backend, 10 contract and 352 isolated database tests passed. All 23 trust tests passed again with canonical retries and redacted reports. 698 Node checks and 106 iOS tests passed, 4 skipped.",
+      "evidence": "evidence/P5/ios/README.md",
+      "pending": "Owner case queue, cross-device block history, remote notification delivery, retention and physical verification. G5 remains open."
+    },
     "p5_account_openapi": {
       "date": "2026-12-14",
       "results": "Proposed 0.10.0 report, block, visibility and notification operations. 698 Node tests, backend contract tests and generated web typecheck passed.",
-      "pending": "Merge account contract before endpoint work. Separate deletion and retention review remains open."
+      "pending": "Contract merged in #87. Separate deletion and retention review remains open."
     },
     "p5_sessions_headers": {
       "date": "2026-12-14",

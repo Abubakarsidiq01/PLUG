@@ -61,6 +61,7 @@ class Handler(BaseHTTPRequestHandler):
     disputed = set()
     inbox_faults = {}
     inboxes = {}
+    safety = {}
     scout_tasks = {}
     scout_until = {}
     counter = 0
@@ -195,6 +196,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or b"{}")
+        if self.path.startswith("/v1/me/blocks/") or self.path in ("/v1/me/notifications", "/v1/me/privacy"):
+            if not self.headers.get("Idempotency-Key") or not body.get("revision"):
+                return self.respond({}, 400)
+            body["revision"] += 1
+            Handler.safety[self.caller(), self.path] = body
+            return self.respond(body)
         if self.path != "/scout-fixture/v1/scout/preferences":
             return self.respond({}, 404)
         if body == {"enabled": False}:
@@ -212,6 +219,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or b"{}")
         path = urlparse(self.path).path.removeprefix("/scout-fixture").removeprefix("/closed-fixture")
+        if path == "/v1/reports":
+            if not self.headers.get("Idempotency-Key") or not body.get("reference_id") or body.get("subject") != "interaction":
+                return self.respond({}, 400)
+            return self.respond(fixture("account.Report", "success"), 201)
         if path == "/v1/ratings/rat_demo/disputes":
             if not self.headers.get("Idempotency-Key") or not body.get("reason"):
                 return self.respond({}, 400)
@@ -362,6 +373,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlparse(self.path).path.removeprefix("/scout-fixture").removeprefix("/closed-fixture")
+        if (self.caller(), path) in Handler.safety:
+            return self.respond(Handler.safety[self.caller(), path])
+        if path.startswith("/v1/me/blocks/"):
+            return self.respond({"blocked": False, "revision": 1})
+        if path == "/v1/me/notifications":
+            return self.respond(fixture("account.Preferences", "success"))
+        if path == "/v1/me/privacy":
+            return self.respond(fixture("account.Privacy", "success"))
         if path == "/v1/scout/preferences":
             return self.respond({"available_until": Handler.scout_until.get(self.caller())})
         if path == "/v1/scout/tasks":

@@ -270,7 +270,7 @@ public class RequestService {
         limit(limiter, "reservation:" + provider, 30);
         return transaction.execute(ignored -> {
             requireActiveStanding(provider);
-            var match = jdbc.queryForList("SELECT request_id FROM request_matches WHERE match_id=? AND provider_id=?",
+            var match = jdbc.queryForList("SELECT request_id FROM request_matches WHERE match_id=? AND provider_id=? AND NOT safety_closed",
                     String.class, matchId, provider);
             if (match.isEmpty()) throw ApiException.notFound("Match not found.");
             String id = match.getFirst();
@@ -324,7 +324,7 @@ public class RequestService {
             requireActiveStanding(caller.userId());
             List<String> matched = id.length() > 64 || !id.matches("req_[A-Za-z0-9-]+") ? List.of()
                     : jdbc.queryForList("SELECT m.match_id FROM request_matches m JOIN requests r ON r.id=m.request_id"
-                            + " WHERE m.request_id=? AND m.provider_id=? AND r.user_id<>?", String.class, id, caller.userId(), caller.userId());
+                            + " WHERE m.request_id=? AND m.provider_id=? AND NOT m.safety_closed AND r.user_id<>?", String.class, id, caller.userId(), caller.userId());
             if (matched.isEmpty()) throw ApiException.notFound("Request not found.");
             // Request first, then match: the same order every request-level writer uses.
             jdbc.queryForList("SELECT id FROM requests WHERE id=? FOR UPDATE", id);
@@ -375,7 +375,7 @@ public class RequestService {
         return transaction.execute(ignored -> {
             lockAccount(caller);
             requireActiveStanding(caller.userId());
-            var match = jdbc.queryForList("SELECT request_id FROM request_matches WHERE match_id=? AND provider_id=?",
+            var match = jdbc.queryForList("SELECT request_id FROM request_matches WHERE match_id=? AND provider_id=? AND NOT safety_closed",
                     String.class, matchId, caller.userId());
             if (match.isEmpty()) throw ApiException.notFound("Match not found.");
             String id = match.getFirst();
@@ -406,6 +406,28 @@ public class RequestService {
             throw ApiException.forbidden("This operation is not allowed.");
         }
     }
+    void closeInteractions(String first, String second) {
+        // Serialize against dispatch before closing invitations. Never touch other customers.
+        jdbc.queryForList("SELECT user_id FROM provider_profiles WHERE user_id IN (?,?) ORDER BY user_id FOR NO KEY UPDATE",
+                first, second);
+        jdbc.update("""
+                UPDATE scout_tasks t SET canceled=true FROM live_checks c WHERE c.id=t.check_id AND t.reply IS NULL
+                AND ((t.scout=? AND c.requester=?) OR (t.scout=? AND c.requester=?))
+                """, first, second, second, first);
+        var pairs = jdbc.queryForList("""
+                SELECT r.id,m.provider_id FROM requests r JOIN request_matches m ON m.request_id=r.id
+                WHERE ((r.user_id=? AND m.provider_id=?) OR (r.user_id=? AND m.provider_id=?))
+                AND r.status NOT IN ('completed','confirmed','expired','canceled','blocked')
+                ORDER BY r.id FOR UPDATE OF r
+                """, first, second, second, first);
+        for (var pair : pairs) {
+            String id = (String) pair.get("id");
+            String provider = (String) pair.get("provider_id");
+            jdbc.update("UPDATE request_matches SET safety_closed=true WHERE request_id=? AND provider_id=?", id, provider);
+            closeOffers(id, provider, clock.instant());
+        }
+    }
+
     /// P3.S14 suspension, in the owner's transaction: every live offer of the provider is withdrawn and
     /// every pending reservation released, so askers get their other offers back. A confirmed booking
     /// stands. Requests are locked first, in id order, as every request-level writer does.
@@ -417,15 +439,17 @@ public class RequestService {
                 + " AND expires_at>? UNION SELECT request_id FROM request_reservations WHERE provider_id=? AND status='pending' ORDER BY 1",
                 String.class, provider, time(now), provider);
         for (String id : ids) jdbc.queryForList("SELECT id FROM requests WHERE id=? FOR UPDATE", id);
-        for (String id : ids) {
-            expire(id);
-            jdbc.update("UPDATE request_offers o SET withdrawn_at=? WHERE request_id=? AND provider_id=? AND withdrawn_at IS NULL"
-                    + " AND NOT EXISTS (SELECT 1 FROM request_reservations v WHERE v.offer_id=o.id AND v.status='confirmed')",
-                    time(now), id, provider);
-            for (var pending : jdbc.queryForList("SELECT id,offer_id FROM request_reservations WHERE request_id=? AND provider_id=?"
-                    + " AND status='pending'", id, provider)) {
-                endReservation(id, (String) pending.get("id"), (String) pending.get("offer_id"), "released", now);
-            }
+        for (String id : ids) closeOffers(id, provider, now);
+    }
+
+    private void closeOffers(String id, String provider, Instant now) {
+        expire(id);
+        jdbc.update("UPDATE request_offers o SET withdrawn_at=? WHERE request_id=? AND provider_id=? AND withdrawn_at IS NULL"
+                + " AND NOT EXISTS (SELECT 1 FROM request_reservations v WHERE v.offer_id=o.id AND v.status='confirmed')",
+                time(now), id, provider);
+        for (var pending : jdbc.queryForList("SELECT id,offer_id FROM request_reservations WHERE request_id=? AND provider_id=?"
+                + " AND status='pending'", id, provider)) {
+            endReservation(id, (String) pending.get("id"), (String) pending.get("offer_id"), "released", now);
         }
     }
     /// Contract 0.7.1 getProviderInbox: open items first, then the last seven days, newest first, at
@@ -442,7 +466,7 @@ public class RequestService {
             }
             // The first sort key is inboxItem's "open", in SQL, so the 50 kept are the right 50.
             List<String> ids = jdbc.queryForList("SELECT m.match_id FROM request_matches m JOIN requests r ON r.id=m.request_id"
-                    + " WHERE m.provider_id=? AND m.notified_at>? ORDER BY (m.replied_at IS NULL AND m.notified_at>?"
+                    + " WHERE m.provider_id=? AND NOT m.safety_closed AND m.notified_at>? ORDER BY (m.replied_at IS NULL AND m.notified_at>?"
                     + " AND r.status IN ('submitted','routed','awaiting_responses','ranked') AND NOT EXISTS (SELECT 1 FROM request_offers o"
                     + " WHERE o.request_id=m.request_id AND o.provider_id=m.provider_id)"
                     + " AND NOT EXISTS (SELECT 1 FROM request_reservations v WHERE v.request_id=m.request_id)) DESC,m.notified_at DESC,m.match_id LIMIT 50",
@@ -769,7 +793,7 @@ public class RequestService {
         transaction.executeWithoutResult(ignored -> {
             Instant now = clock.instant();
             List<String> providers = jdbc.queryForList("UPDATE request_matches SET silence_checked_at=? WHERE match_id IN"
-                    + " (SELECT match_id FROM request_matches WHERE replied_at IS NULL AND silence_checked_at IS NULL"
+                    + " (SELECT match_id FROM request_matches WHERE NOT safety_closed AND replied_at IS NULL AND silence_checked_at IS NULL"
                     + " AND provider_id IS NOT NULL AND notified_at<=? ORDER BY notified_at LIMIT 50 FOR UPDATE SKIP LOCKED)"
                     + " RETURNING provider_id",
                     String.class, time(now), time(now.minus(REPLY_WINDOW)));

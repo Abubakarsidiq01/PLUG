@@ -13,7 +13,7 @@ final class InboxModel: ObservableObject {
     @Published private(set) var errorMessage: String?
     /// Inline composer errors from the server's 400 details.
     @Published private(set) var fieldErrors: [OfferDraft.Field: String] = [:]
-    private let service: RequestServing
+    fileprivate let service: RequestServing
     /// One key per offer: a retry of the same offer after a lost response replays it.
     private var offerAttempt: (matchId: String, body: ProviderOfferCreate, key: String)?
 
@@ -443,6 +443,9 @@ struct InboxItemView: View {
                     header(item)
                     if let error = model.errorMessage { PlugNotice(message: error, tone: .alert) }
                     state(item)
+                    if RequestService.safetyEnabled, let client = model.service as? RequestService {
+                        SafetyLink(service: client, reference: item.matchId)
+                    }
                 } else {
                     PlugNotice(title: "Not in your inbox", message: "This request is no longer in your inbox. Go back and refresh.")
                 }

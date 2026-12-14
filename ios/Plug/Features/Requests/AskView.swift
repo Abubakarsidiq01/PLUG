@@ -473,7 +473,7 @@ struct AskView: View {
                 }
             }
             .sheet(item: $selectedOffer) { offer in
-                OfferDetailView(offer: offer, cached: model.isCached,
+                OfferDetailView(offer: offer, cached: model.isCached, service: service as? RequestService,
                                 choice: model.request?.status == .ranked && offer.source != .seed
                                     ? (model.bookingUnavailable ? .unavailable : .available) : .none,
                                 choosing: model.isWorking, error: model.errorMessage) {
@@ -1104,6 +1104,7 @@ private struct OfferDetailView: View {
     enum Choice { case none, available, unavailable }
     let offer: ServiceOffer
     let cached: Bool
+    let service: RequestService?
     var choice: Choice = .none
     var choosing = false
     var error: String? = nil
@@ -1150,6 +1151,9 @@ private struct OfferDetailView: View {
                         .accessibilityIdentifier("offer-note")
                     }
                     chooseSection
+                    if RequestService.safetyEnabled, let service, offer.source == .portal {
+                        SafetyLink(service: service, reference: offer.offerId)
+                    }
                     if let about = offer.business?.about {
                         VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
                             BusinessIdentity(name: offer.businessName, business: offer.business, score: offer.providerScore)

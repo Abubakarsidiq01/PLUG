@@ -115,3 +115,14 @@ Store everything under `evidence/P5/`:
 ## 9. Handoff
 
 Read PROJECT_STATE.json and the current phase checklist. Record verification, limitations and outstanding work in the pull request.
+
+## Account safety pilot
+
+OpenAPI 0.10.0 covers reports, blocks, notification choices and visibility. For local testing migrate through V27, enable requests v2 and the provider inbox, and set `PLUG_ACCOUNT_SAFETY_ENABLED=true` on the backend and `PLUG_ACCOUNT_SAFETY_ENABLED=YES` on Debug iOS. Leave off for public use.
+
+- From an in-app offer or provider inbox item, open Report or block. Reporting records a private case. The reporter sees a receipt. A report does not take action against the other person. Owner case review is still pending.
+- Block a counterpart. Verify no new match in either direction, no pending reservation, no revived offer after unblocking and no change to a confirmed booking. Use Settings → Blocks on this iPhone to reopen a saved reference. Only the current account's opaque references and dates are kept in this device's Keychain. A complete cross-device block list still needs a contract.
+- Use Settings → Notification choices to edit server preferences. New accounts start with optional categories off. No SMS, Scout enrollment, APNs authorization or remote delivery is triggered. Profile visibility is available to providers only.
+- Disable the switches to stop new writes. Existing privacy and block decisions continue to filter matching. Never roll back to a matcher that ignores these decisions while accounts depend on them.
+
+Before rollout, connect case handling, review retention and deletion of reports, saved references and settings, and verify APNs and the cancellation flows on physical devices. Keep G5 open.

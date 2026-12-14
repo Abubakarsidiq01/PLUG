@@ -53,6 +53,7 @@ public class CorrelationFilter extends OncePerRequestFilter {
     }
 
     private String safeResourcePath(String path) {
+        if (path.matches("/v1/me/blocks/[^/]+")) return "/v1/me/blocks/{interaction_id}";
         if (path.matches("/v1/live-checks/[^/]+/stop")) return "/v1/live-checks/{check_id}/stop";
         if (path.matches("/v1/live-checks/[^/]+")) return "/v1/live-checks/{check_id}";
         if (path.matches("/v1/scout/tasks/[^/]+/answer")) return "/v1/scout/tasks/{task_id}/answer";
@@ -80,7 +81,7 @@ public class CorrelationFilter extends OncePerRequestFilter {
         // is only ever logged once it appears here, which also keeps identifiers out of the
         // log: /v1/me/sessions/ses_... collapses to its template rather than the real id.
         return switch (path) {
-            case "/health", "/health/ready", "/v1/requests", "/actuator/health",
+            case "/v1/me/privacy", "/v1/me/notifications", "/v1/reports", "/health", "/health/ready", "/v1/requests", "/actuator/health",
                     "/actuator/health/readiness", "/actuator/health/liveness",
                     "/v1/auth/apple", "/v1/auth/google", "/v1/auth/phone/start", "/v1/auth/phone/verify",
                     "/v1/auth/guest", "/v1/auth/refresh", "/v1/auth/logout",
