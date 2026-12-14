@@ -10,6 +10,10 @@ Migration note: <none | what must happen, in what order>
 Rollback: <what turning the flag off does>
 ```
 
+### 0.10.0 — 2026-12-14 — additive — P5.S1
+
+Propose authenticated reporting and revisioned blocks, provider visibility and notification preferences. The examples in fixtures/account.* use opaque offer and match references. Deploy services before enabling clients. Keep all four features disabled until authorization, replay and delivery checks pass. Account deletion remains a separate proposal.
+
 ### Unreleased draft — 2026-12-14 — P5.S1
 
 Propose versioned account settings, provider visibility and suspension, minimal push data and a deletion challenge. Examples live in contracts/proposals/p5/account.json. No deployed schema, migration or rollback changes.
