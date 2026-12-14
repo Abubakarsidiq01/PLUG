@@ -1,7 +1,7 @@
 {
   "schema_version": "plug-state/1",
   "product": "PLUG",
-  "updated_at": "2026-12-14T15:50:41+00:00",
+  "updated_at": "2026-12-14T16:06:10+00:00",
   "updated_by": "person_one (sole owner, iOS first)",
   "completed_phases": [
     "P0",
@@ -412,6 +412,11 @@
     "production": "not-yet-provisioned"
   },
   "latest_validation": {
+    "p5_deletion_cleanup": {
+      "date": "2026-12-14",
+      "results": "Internal member deletion revokes sessions, removes login bindings, clears Scout presence, cancels outstanding Live Check tasks and pauses provider availability. Isolated database suite passed, then all 12 session lifecycle tests passed with extra cleanup assertions.",
+      "pending": "Public endpoint disabled. Challenge, historical de-identification, retention, handling open bookings and restoration checks remain open."
+    },
     "p5_sessions_headers": {
       "date": "2026-12-14",
       "results": "106 iOS tests passed, 4 skipped. 126 backend and 10 contract tests passed. Member session listing and remote sign-out use existing APIs. Covered cross-origin restrictions and HTTPS headers locally.",
