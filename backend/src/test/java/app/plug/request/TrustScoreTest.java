@@ -47,7 +47,7 @@ import org.springframework.transaction.support.TransactionTemplate;
         "plug.provider-inbox.enabled=true", "plug.ratings.enabled=true", "plug.identity.pepper=phase2-testing-pepper-not-used-in-production"})
 @ActiveProfiles("db")
 @AutoConfigureMockMvc
-@Import(TrustScoreTest.TimeConfiguration.class)
+@Import({TrustScoreTest.TimeConfiguration.class, app.plug.identity.RatingTestMail.class})
 class TrustScoreTest {
     static final Instant START = ReservationTest.START;
     static final ReservationTest.MutableClock CLOCK = new ReservationTest.MutableClock();
@@ -78,7 +78,10 @@ class TrustScoreTest {
             }
             for (String user : users) jdbc.update("DELETE FROM provider_profiles WHERE user_id=?", user);
             for (String user : users) jdbc.update("DELETE FROM users WHERE id=?", user);
-            for (String user : staff) jdbc.update("DELETE FROM users WHERE id=?", user);
+            for (String user : staff) {
+                jdbc.update("DELETE FROM request_idempotency WHERE user_id=?", user);
+                jdbc.update("DELETE FROM users WHERE id=?", user);
+            }
         });
     }
 
@@ -157,6 +160,86 @@ class TrustScoreTest {
         assertThat(requestStatus(a.id())).isEqualTo("confirmed");
         return a;
     }
+    @Autowired app.plug.identity.RatingTestMail testMail;
+
+    private JsonNode read(ResultActions response) throws Exception {
+        return mapper.readTree(response.andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    }
+
+    private ResultActions decide(PlugPrincipal owner, String path, String input, String token, String proof) throws Exception {
+        var req = MockMvcRequestBuilders.post(path).contentType(MediaType.APPLICATION_JSON).content(input)
+                .header("Idempotency-Key", token);
+        if (proof != null) req.header("X-Rating-Approval", proof);
+        return asStaff(owner, req);
+    }
+
+    @Test void reviewAndDisputeChangeOnlyTheApprovedScore() throws Exception {
+        var provider = guest();
+        provide(provider);
+        completeJob(provider);
+        completeJob(provider);
+        var booking = confirmedBooking(provider);
+        CLOCK.now = CLOCK.now.plus(Duration.ofHours(4));
+        service.workOnce();
+        var rating = read(post(booking.asker(), "/v1/requests/" + booking.id() + "/rating",
+                "{\"score\":0,\"review\":\"Different service\"}", key()));
+        String id = rating.get("rating_id").asText();
+        String list = "/v1/providers/me/ratings";
+        String profile = "/v1/me/reputation/v2";
+        assertThat(read(get(provider, list)).size()).isZero();
+        assertThat(read(get(provider, profile)).at("/overall/value").asInt()).isEqualTo(100);
+        var owner = staffMember("owner", true);
+        var staffUser = staffMember("staff", true);
+        String queue = "/v1/admin/ratings";
+        asStaff(staffUser, MockMvcRequestBuilders.get(queue)).andExpect(status().isForbidden());
+        var pending = read(asStaff(owner, MockMvcRequestBuilders.get(queue)));
+        assertThat(pending.toString()).doesNotContain(userId(booking.asker()));
+        String caseId = jdbc.queryForObject("SELECT case_id FROM job_ratings WHERE id=?", String.class, id);
+        assertThat(pending.toString()).contains(caseId);
+        String base = "/v1/admin/cases/" + caseId;
+        String action = "{\"outcome\":\"uphold\",\"revision\":1,\"reason\":\"Review checked\"}";
+        String decision = base + "/decision";
+        String challenge = base + "/challenge";
+        decide(staffUser, challenge, action, key(), null).andExpect(status().isForbidden());
+        decide(owner, decision, action, key(), null).andExpect(status().isForbidden());
+        read(decide(owner, challenge, action, key(), null));
+        String proof = testMail.token();
+        var otherSession = new PlugPrincipal(owner.userId(), "ses_other", owner.scopes(), true);
+        decide(otherSession, decision, action, key(), proof).andExpect(status().isForbidden());
+        decide(owner, decision, action.replace("checked", "changed"), key(), proof).andExpect(status().isForbidden());
+        decide(owner, decision, action.replace("uphold", "overturn"), key(), proof).andExpect(status().isForbidden());
+        String token = key();
+        var event = read(decide(owner, decision, action, token, proof));
+        assertThat(event.path("after").asText()).isEqualTo("published");
+        assertThat(read(decide(owner, decision, action, token, proof))).isEqualTo(event);
+        decide(owner, decision, action, key(), proof).andExpect(status().isConflict());
+        assertThat(read(get(provider, profile)).at("/overall/value").asInt()).isBetween(1, 99);
+        assertThat(read(get(provider, list)).at("/0/can_dispute").asBoolean()).isTrue();
+        String dispute = "/v1/ratings/" + id + "/disputes";
+        String reason = "{\"reason\":\"Wrong booking\"}";
+        post(booking.asker(), dispute, reason, key()).andExpect(status().isNotFound());
+        String retry = key();
+        var receipt = read(post(provider, dispute, reason, retry));
+        assertThat(read(post(provider, dispute, reason, retry))).isEqualTo(receipt);
+        post(provider, dispute, reason, key()).andExpect(status().isConflict());
+        assertThat(read(get(provider, list)).toString()).doesNotContain("Different service");
+        assertThat(read(get(provider, profile)).at("/overall/value").asInt()).isEqualTo(100);
+        CLOCK.now = CLOCK.now.plusSeconds(61);
+        String reverse = action.replace("uphold", "overturn").replace(":1", ":3");
+        read(decide(owner, challenge, reverse, key(), null));
+        String expired = testMail.token();
+        CLOCK.now = CLOCK.now.plusSeconds(301);
+        decide(owner, decision, reverse, key(), expired).andExpect(status().isForbidden());
+        read(decide(owner, challenge, reverse, key(), null));
+        read(decide(owner, decision, reverse, key(), testMail.token()));
+        assertThat(read(get(provider, list)).at("/0/status").asText()).isEqualTo("overturned");
+        assertThat(read(get(provider, profile)).at("/overall/value").asInt()).isEqualTo(100);
+        assertThat(jdbc.update("UPDATE rating_decisions SET reason='changed' WHERE case_id=?", caseId)).isZero();
+        assertThat(jdbc.update("DELETE FROM rating_decisions WHERE case_id=?", caseId)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM rating_decisions WHERE case_id=?", Integer.class, caseId)).isEqualTo(2);
+        assertThat(storedTrust(provider)).isEqualTo(100);
+    }
+
     @Test void ratingRequiresCompletionOwnershipAndOneImmutableSubmission() throws Exception {
         var provider = guest();
         provide(provider);

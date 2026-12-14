@@ -10,6 +10,12 @@ Migration note: <none | what must happen, in what order>
 Rollback: <what turning the flag off does>
 ```
 
+### 0.9.1 — 2026-12-13 — additive — P5.S10, S11, S14
+Add private provider reputation and reviews, a one-time dispute, and owner queue, challenge and decision endpoints. Only approved ratings affect the preview.
+Fixtures updated: fixtures/providers.getProviderReviews, fixtures/admin.getRatingQueue, fixtures/admin.challengeRatingDecision and fixtures/admin.decideRating.
+Migration note: Apply V25 after V24. Enable ratings only on a pilot with staff mail configured.
+Rollback: Disable the ratings switch on all clients and the API. Keep decision history and pending cases.
+
 ### 0.9.0 — 2026-12-13 — additive — P5.S9
 Add a pilot rating submission and receipt lookup for the customer of a completed booking. Submission is final and retries are idempotent. Neither receipt includes free text.
 Fixtures updated: fixtures/requests.rating-get and fixtures/requests.rating-post

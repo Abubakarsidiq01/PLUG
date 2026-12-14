@@ -141,7 +141,7 @@
     "contracts/proposals/p5/trust.yaml": "Local proposal. No production routes, destructive actions or scoring changes."
   },
   "feature_flags": {
-    "ratings": "Off by default. Completed-job submission and receipt only. Enable PLUG_RATINGS_ENABLED on both the local API and Debug iOS.",
+    "ratings": "Off by default. Local pilot for completed jobs, owner moderation, disputes and private v2 scores. Enable PLUG_RATINGS_ENABLED on API, console and Debug iOS. V1 ranking unchanged.",
     "identity": "staging_only",
     "phone_code_delivery": "off",
     "requests_v2": "off",
@@ -412,6 +412,12 @@
     "production": "not-yet-provisioned"
   },
   "latest_validation": {
+    "p5_ratings_pilot": {
+      "date": "2026-12-13",
+      "results": "108 iOS unit and integration tests plus the provider dispute simulator scenario. 125 backend tests, 10 backend contract checks, 15 trust database tests, 691 Node contract checks. Owner decision flow passed in three Playwright viewports.",
+      "evidence": "evidence/P5/ios/README.md",
+      "pending": "Live mail delivery, scheduled score history, fraud holds, badge evidence and final physical verification. Private preview only."
+    },
     "p3_ios_local_booking": {
       "date": "2026-12-13",
       "environment": "iOS simulator and local Spring Boot with disposable PostGIS, supplier messaging disabled",

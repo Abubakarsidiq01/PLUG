@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { parse } from 'yaml';
-import { root } from './validate.mjs';
+import { root, contract, validateSchema } from './validate.mjs';
 
 const draft = parse(readFileSync(new URL('contracts/proposals/p5/trust.yaml', root), 'utf8'));
 const ajv = new Ajv2020();
@@ -62,4 +62,27 @@ test('P5 v2 hides immature scores and cannot publish an ineligible badge', () =>
   assert(!valid({ verified: true, overall: score('scored', 24, 100) }));
   assert(!valid({ verified: true, overall: score('scored', 25, 84) }));
   assert(!valid({ version: 'v1' }));
+});
+
+test('Only moderated reviews can show text or accept a dispute', () => {
+  const item = { rating_id: 'rat_demo', score: 90, submitted_at: '2026-12-13T00:00:00Z',
+    status: 'published', can_dispute: true, review: 'Good work' };
+  validateSchema('ProviderReviews', [item]);
+  for (const status of ['overturned', 'held']) {
+    const hidden = { ...item, status, can_dispute: false, review: null };
+    validateSchema('ProviderReviews', [hidden]);
+    assert.throws(() => validateSchema('ProviderReviews', [{ ...hidden, can_dispute: true }]));
+    assert.throws(() => validateSchema('ProviderReviews', [{ ...hidden, review: 'private' }]));
+  }
+  assert.throws(() => validateSchema('ProviderReviews', [{ ...item, status: 'submitted' }]));
+  assert.throws(() => validateSchema('ProviderReviews', [{ ...item, customer_id: 'usr_test' }]));
+});
+
+test('The rating pilot exposes only the verified decision path and a versioned private preview', () => {
+  const path = contract.paths['/v1/admin/cases/{case_id}/decision'].post;
+  assert(path.parameters.some(h => h.name === 'X-Rating-Approval' && h.required));
+  assert.deepEqual(path.security, [{ plugSession: [] }]);
+  assert.deepEqual(contract.components.schemas.ReputationV2, draft.schemas.ReputationV2);
+  validateSchema('DisputeReceipt', { case_id: 'case_demo', status: 'received' });
+  assert.throws(() => validateSchema('RatingDecision', { reason: 'Yes', revision: 1, outcome: 'dismiss' }));
 });

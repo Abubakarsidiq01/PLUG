@@ -17,12 +17,14 @@ export type ApiResult<T> =
 
 export async function callApi<T>(
   path: string,
-  init: { method?: "GET" | "POST"; body?: unknown; token?: string; forwardedFor?: string | null } = {},
+  init: { method?: "GET" | "POST"; body?: unknown; token?: string; retryKey?: string; approval?: string; forwardedFor?: string | null } = {},
 ): Promise<ApiResult<T>> {
   const origin = apiOrigin();
   if (origin === null) return { ok: false, status: 0, error: null };
   const requestHeaders: Record<string, string> = { Accept: "application/json" };
   if (init.body !== undefined) requestHeaders["Content-Type"] = "application/json";
+  if (init.retryKey) requestHeaders["Idempotency-Key"] = init.retryKey;
+  if (init.approval) requestHeaders["X-Rating-Approval"] = init.approval;
   if (init.token) requestHeaders.Authorization = `Bearer ${init.token}`;
   // The API counts sign-in attempts per caller address. It believes this header only from a
   // server listed in its PLUG_TRUSTED_PROXIES, so every staff member gets their own limit.

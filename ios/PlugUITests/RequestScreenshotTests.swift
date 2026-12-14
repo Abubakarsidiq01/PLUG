@@ -598,6 +598,34 @@ final class RequestScreenshotTests: XCTestCase {
         }
     }
 
+    func testProviderDisputesRatingAndSeesHold() throws {
+        let app = launch(largest: false, ratings: true)
+        enterGuest(app)
+        becomeProvider(app, description: "Haircuts and fades, inbox test")
+        app.buttons["navigation-inbox"].tap()
+        let reviews = app.buttons["Ratings and reviews"]
+        XCTAssertTrue(reviews.waitForExistence(timeout: 15))
+        reveal(reviews, in: app)
+        reviews.tap()
+        let dispute = app.buttons["Dispute rating"]
+        XCTAssertTrue(dispute.waitForExistence(timeout: 15))
+        reveal(dispute, in: app)
+        capture("provider-rating")
+        dispute.tap()
+        let submit = app.buttons["Submit dispute"]
+        XCTAssertTrue(submit.waitForExistence(timeout: 10))
+        XCTAssertFalse(submit.isEnabled)
+        let reason = app.descendants(matching: .any)["dispute-reason"].firstMatch
+        reason.tap()
+        reason.typeText("This is a different booking.")
+        reveal(submit, in: app)
+        capture("dispute-reason")
+        submit.tap()
+        XCTAssertTrue(app.staticTexts["Under review · Not counted"].waitForExistence(timeout: 15))
+        XCTAssertFalse(dispute.exists)
+        capture("dispute-held")
+    }
+
     /// Figure A2, P3.S16: a matched request, the offer composer, the offer-sent state, and the
     /// confirmation the provider owes once the asker chose their offer.
     func testProviderInboxSendsAnOfferAndConfirmsABooking() throws {

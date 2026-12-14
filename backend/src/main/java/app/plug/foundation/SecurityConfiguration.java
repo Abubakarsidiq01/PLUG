@@ -60,6 +60,9 @@ public class SecurityConfiguration {
                             "/v1/providers/me/inbox/*/decline",
                             "/v1/me/devices")
                     .hasAnyAuthority("SCOPE_guest", "SCOPE_member")
+                .requestMatchers(HttpMethod.GET, "/v1/me/reputation/v2", "/v1/providers/me/ratings")
+                    .hasAnyAuthority("SCOPE_guest", "SCOPE_member")
+                .requestMatchers(HttpMethod.POST, "/v1/ratings/*/disputes").hasAnyAuthority("SCOPE_guest", "SCOPE_member")
                 .requestMatchers(HttpMethod.POST, "/v1/requests/*/rating").hasAnyAuthority("SCOPE_guest", "SCOPE_member")
                 .requestMatchers(HttpMethod.GET, "/v1/requests/*/rating").hasAnyAuthority("SCOPE_guest", "SCOPE_member")
                 .requestMatchers(HttpMethod.GET, "/v1/requests/*", "/v1/requests/*/offers", "/v1/providers/me/inbox")
@@ -92,13 +95,14 @@ public class SecurityConfiguration {
                     .hasAuthority("SCOPE_" + PlugPrincipal.SCOPE_MEMBER)
                 // Only reviewed operations get through to the service-level role checks.
                 // New admin endpoints fall through to denyAll in both security chains.
-                .requestMatchers(HttpMethod.GET, "/v1/admin/staff", "/v1/admin/providers",
+                .requestMatchers(HttpMethod.GET, "/v1/admin/staff", "/v1/admin/providers", "/v1/admin/ratings",
                         "/v1/admin/requests/{requestId}/matches", "/v1/admin/skills",
                         "/v1/admin/skills/gaps", "/v1/admin/classifications", "/v1/admin/refusals",
                         "/v1/admin/suppliers", "/v1/admin/suppliers/{supplierId}",
                         "/v1/admin/opt-outs", "/v1/admin/messages")
                     .access(AdminStepUpAuthorization.required())
-                .requestMatchers(HttpMethod.POST, "/v1/admin/staff/invites",
+                .requestMatchers(HttpMethod.POST, "/v1/admin/staff/invites", "/v1/admin/cases/{caseId}/decision",
+                        "/v1/admin/cases/{caseId}/challenge",
                         "/v1/admin/staff/{userId}/disable", "/v1/admin/providers/{userId}/standing",
                         "/v1/admin/suppliers", "/v1/admin/suppliers/{supplierId}",
                         "/v1/admin/suppliers/{supplierId}/verification")

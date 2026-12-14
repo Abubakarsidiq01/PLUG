@@ -212,3 +212,16 @@ for (const [name, path, title] of [
 test("the invitation page does not exist on a site without the console", async ({ request }) => {
   expect((await request.get("/staff/accept")).status()).toBe(404);
 });
+
+test("owner reviews a disputed rating and confirms the decision", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("link", { name: "Ratings" }).click();
+  await expect(page.getByText("Wrong booking", { exact: false })).toBeVisible();
+  await page.getByLabel("Overturn and exclude").check();
+  await page.getByLabel("Reason for the audit record").fill("Wrong booking");
+  await page.getByRole("button", { name: "Email approval token" }).click();
+  await page.getByLabel("Approval token", { exact: true }).fill("approval_" + "x".repeat(43));
+  await page.getByRole("button", { name: "Record decision" }).click();
+  await expect(page.getByRole("status")).toHaveText("Decision recorded.");
+  expect(page.url()).not.toContain("approval_");
+});

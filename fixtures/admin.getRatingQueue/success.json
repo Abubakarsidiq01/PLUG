@@ -1,0 +1,9 @@
+[
+  {
+    "case_id": "case_demo",
+    "status": "held",
+    "score": 75,
+    "revision": 3,
+    "dispute_reason": "Wrong booking"
+  }
+]

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PLUG API
-  version: 0.9.0
+  version: 0.9.1
   description: >
     Phase 0 to Phase 5 contract shared by the PLUG iOS app and the modular-monolith backend.
     Source of truth for method, route, auth, request, response, enums and errors
@@ -1073,6 +1073,191 @@ paths:
   # Phase 3 (0.7.0, frozen; 0.7.1 and 0.7.2 clarifications): selection and reservation, the provider inbox and in-app
   # offers, SMS suppliers, Twilio webhooks, device registration and the admin monitor.
   # ---------------------------------------------------------------------------------------
+  /v1/me/reputation/v2:
+    get:
+      operationId: getReputation
+      summary: Read your private provider score preview
+      description: >
+        Ratings pilot only. Providers see their own history. Owner operations require MFA.
+        Decisions bind the approval to the session, case, outcome, reason and revision.
+        Only published ratings affect the private preview. V1 offer rankings are unchanged.
+      security:
+        - plugSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Read your private provider score preview
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReputationV2' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/providers/me/ratings:
+    get:
+      operationId: getProviderReviews
+      summary: Read your moderated reviews
+      description: >
+        Ratings pilot only. Providers see their own history. Owner operations require MFA.
+        Decisions bind the approval to the session, case, outcome, reason and revision.
+        Only published ratings affect the private preview. V1 offer rankings are unchanged.
+      security:
+        - plugSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Read your moderated reviews
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProviderReviews' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/ratings/{rating_id}/disputes:
+    post:
+      operationId: disputeRating
+      summary: Pause a published rating for human review
+      description: >
+        Ratings pilot only. Providers see their own history. Owner operations require MFA.
+        Decisions bind the approval to the session, case, outcome, reason and revision.
+        Only published ratings affect the private preview. V1 offer rankings are unchanged.
+      security:
+        - plugSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - in: path
+          name: rating_id
+          required: true
+          schema: { type: string, maxLength: 64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DisputeReason' }
+      responses:
+        '200':
+          description: Pause a published rating for human review
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DisputeReceipt' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/RatingConflict' }
+        '413': { $ref: '#/components/responses/ValidationFailed' }
+        '415': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/admin/ratings:
+    get:
+      operationId: getRatingQueue
+      summary: Read the oldest fifty pending reviews as owner
+      description: >
+        Ratings pilot only. Providers see their own history. Owner operations require MFA.
+        Decisions bind the approval to the session, case, outcome, reason and revision.
+        Only published ratings affect the private preview. V1 offer rankings are unchanged.
+      security:
+        - plugSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Read the oldest fifty pending reviews as owner
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RatingQueue' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/admin/cases/{case_id}/challenge:
+    post:
+      operationId: challengeRatingDecision
+      summary: Send a five-minute owner approval to staff mail
+      description: >
+        Ratings pilot only. Providers see their own history. Owner operations require MFA.
+        Decisions bind the approval to the session, case, outcome, reason and revision.
+        Only published ratings affect the private preview. V1 offer rankings are unchanged.
+      security:
+        - plugSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - in: path
+          name: case_id
+          required: true
+          schema: { type: string, maxLength: 64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RatingDecision' }
+      responses:
+        '200':
+          description: Send a five-minute owner approval to staff mail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RatingChallenge' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/RatingConflict' }
+        '413': { $ref: '#/components/responses/ValidationFailed' }
+        '415': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /v1/admin/cases/{case_id}/decision:
+    post:
+      operationId: decideRating
+      summary: Uphold or overturn the rating as owner
+      description: >
+        Ratings pilot only. Providers see their own history. Owner operations require MFA.
+        Decisions bind the approval to the session, case, outcome, reason and revision.
+        Only published ratings affect the private preview. V1 offer rankings are unchanged.
+      security:
+        - plugSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - in: path
+          name: case_id
+          required: true
+          schema: { type: string, maxLength: 64 }
+        - in: header
+          name: X-Rating-Approval
+          required: true
+          schema: { type: string, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RatingDecision' }
+      responses:
+        '200':
+          description: Uphold or overturn the rating as owner
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RatingEvent' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/RatingConflict' }
+        '413': { $ref: '#/components/responses/ValidationFailed' }
+        '415': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /v1/requests/{request_id}/rating:
     parameters:
       - $ref: '#/components/parameters/RequestIdHeader'
@@ -2090,6 +2275,118 @@ components:
       description: Unexpected internal failure; no internal details are exposed
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
   schemas:
+    ProviderReviews:
+      type: array
+      items:
+        type: object
+        additionalProperties: false
+        required: [rating_id, score, status, can_dispute, submitted_at]
+        properties:
+          rating_id: { type: string, pattern: '^rat_[A-Za-z0-9-]{1,60}$' }
+          score: { type: integer, minimum: 0, maximum: 100 }
+          review: { type: [string, 'null'], maxLength: 1000 }
+          status: { enum: [published, held, overturned] }
+          can_dispute: { type: boolean }
+          submitted_at: { type: string, format: date-time }
+        if: { properties: { status: { enum: [held, overturned] } } }
+        then: { properties: { review: { type: 'null' }, can_dispute: { const: false } } }
+    RatingQueue:
+      type: array
+      maxItems: 50
+      items:
+        type: object
+        additionalProperties: false
+        required: [case_id, revision, score, status]
+        properties:
+          case_id: { type: string, pattern: '^case_[A-Za-z0-9-]{1,60}$' }
+          revision: { type: integer, minimum: 1 }
+          status: { enum: [submitted, held] }
+          score: { type: integer, minimum: 0, maximum: 100 }
+          review: { type: [string, 'null'], maxLength: 1000 }
+          dispute_reason: { type: [string, 'null'], maxLength: 500 }
+    RatingChallenge:
+      type: object
+      additionalProperties: false
+      required: [expires_at]
+      properties:
+        expires_at: { type: string, format: date-time }
+    RatingDecision:
+      type: object
+      additionalProperties: false
+      required: [outcome, reason, revision]
+      properties:
+        outcome: { enum: [uphold, overturn] }
+        reason: { type: string, minLength: 1, maxLength: 500, pattern: '\S' }
+        revision: { type: integer, minimum: 1 }
+    RatingEvent:
+      type: object
+      additionalProperties: false
+      required: [event_id, actor_id, role, action, resource_id, request_id, reason, before, after, recorded_at]
+      properties:
+        event_id: { type: string, pattern: '^[a-z]+_[A-Za-z0-9-]{1,60}$' }
+        actor_id: { type: string, pattern: '^[a-z]+_[A-Za-z0-9-]{1,60}$' }
+        role: { enum: [owner, staff, system] }
+        action: { enum: [case_decision, suspension, recovery, flag_change, badge_grant, badge_removal, score_change] }
+        resource_id: { type: string, pattern: '^[a-z]+_[A-Za-z0-9-]{1,60}$' }
+        request_id: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+        reason: { type: string, minLength: 1, maxLength: 500, pattern: '\S' }
+        before: &ratingState { type: string, pattern: '^[a-z0-9_]{1,48}$' }
+        after: *ratingState
+        recorded_at: { type: string, format: date-time }
+    DisputeReason:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500, pattern: '\S' }
+    DisputeReceipt:
+      type: object
+      additionalProperties: false
+      required: [case_id, status]
+      properties:
+        case_id: { type: string, pattern: '^[a-z]+_[A-Za-z0-9-]{1,60}$' }
+        status: { enum: [received, reviewing, resolved] }
+    ReputationV2:
+      type: object
+      additionalProperties: false
+      required: [version, overall, skills, verified, updated_at]
+      properties:
+        version: { const: v2 }
+        updated_at: { type: string, format: date-time }
+        verified: { type: boolean }
+        overall:
+          type: object
+          additionalProperties: false
+          required: [state, completed_jobs, value]
+          properties:
+            state: { enum: [new, scored] }
+            completed_jobs: { type: integer, minimum: 0 }
+            value: &ratingScore { type: [integer, 'null'], minimum: 0, maximum: 100 }
+          if: { properties: { completed_jobs: { type: integer, maximum: 2 } } }
+          then: { properties: { state: { const: new }, value: { type: 'null' } } }
+          else: { properties: { state: { const: scored }, value: { type: integer } } }
+        skills:
+          type: object
+          propertyNames: { pattern: '^[a-z0-9_-]{1,80}$' }
+          additionalProperties:
+            type: object
+            additionalProperties: false
+            required: [state, completed_jobs, value]
+            properties:
+              state: { enum: [too_new, scored] }
+              completed_jobs: { type: integer, minimum: 0 }
+              value: *ratingScore
+            if: { properties: { completed_jobs: { type: integer, maximum: 4 } } }
+            then: { properties: { state: { const: too_new }, value: { type: 'null' } } }
+            else: { properties: { state: { const: scored }, value: { type: integer } } }
+      if: { properties: { verified: { const: true } } }
+      then:
+        properties:
+          overall:
+            type: object
+            properties:
+              completed_jobs: { type: integer, minimum: 25 }
+              value: { type: integer, minimum: 85 }
     Rating:
       type: object
       additionalProperties: false

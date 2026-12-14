@@ -274,3 +274,47 @@ extension RequestService {
         return try await owned(endpoint, as: RatingReceipt.self).validated()
     }
 }
+
+struct ProviderReview: Identifiable, Decodable {
+    let ratingId: String
+    let score: Int
+    let review: String?
+    let status: RatingReceipt.Status
+    let canDispute: Bool
+    let submittedAt: Date
+    var id: String { ratingId }
+}
+
+extension RequestService {
+    func reputation() async throws -> ReputationV2 {
+        let endpoint = Endpoint.get("v1/me/reputation/v2", accessToken: try await token())
+        return try await owned(endpoint, as: ReputationV2.self).validated()
+    }
+
+    func providerReviews() async throws -> [ProviderReview] {
+        let endpoint = Endpoint.get("v1/providers/me/ratings", accessToken: try await token())
+        let reviews = try await owned(endpoint, as: [ProviderReview].self)
+        guard Set(reviews.map(\.id)).count == reviews.count else { throw APIError.contractViolation(requestID: nil) }
+        for item in reviews {
+            _ = try RatingReceipt(ratingId: item.id, status: item.status).validated()
+            guard (0...100).contains(item.score), item.status != .submitted,
+                  item.status == .published || (!item.canDispute && item.review == nil) else {
+                throw APIError.contractViolation(requestID: nil)
+            }
+        }
+        return reviews
+    }
+
+    func dispute(_ item: ProviderReview, reason: String, key: String) async throws {
+        struct Reason: Encodable { let reason: String }
+        struct Receipt: Decodable { let caseId: String; let status: String }
+        _ = try RatingReceipt(ratingId: item.id, status: item.status).validated()
+        guard item.canDispute, item.status == .published else { throw APIError.contractViolation(requestID: nil) }
+        var endpoint = try Endpoint.post("v1/ratings/\(item.id)/disputes", body: Reason(reason: reason), accessToken: await token())
+        endpoint.idempotencyKey = key
+        let receipt = try await owned(endpoint, as: Receipt.self)
+        guard receipt.caseId.hasPrefix("case_"), receipt.status == "received" else {
+            throw APIError.contractViolation(requestID: nil)
+        }
+    }
+}

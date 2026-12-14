@@ -100,7 +100,7 @@ schemas:
     additionalProperties: false
     required: [outcome, reason, revision]
     properties:
-      outcome: { enum: [uphold, overturn, dismiss] }
+      outcome: { enum: [uphold, overturn] }
       reason: *reason
       revision: &revision { type: integer, minimum: 1 }
   Suspension:

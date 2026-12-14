@@ -18,9 +18,19 @@ For G5, seed a failed route in staging. Demonstrate denial with the staff sessio
 
 ## Local rating pilot
 
-The two operations at `/v1/requests/{request_id}/rating` are now in [OpenAPI 0.9.0](../../openapi.yaml). Keep the server switch off in production. For local tests use `PLUG_RATINGS_ENABLED=true` on the server with requests-v2 and provider inbox, and `PLUG_RATINGS_ENABLED=YES` on Debug iOS. The requester can use the guest or member session that made the booking. The GET returns only the rating ID and status. On an interrupted POST, check GET before retrying with the same key. A missing receipt returns 404. The unique request constraint still prevents a second submission after the 24-hour retry window.
+The two operations at `/v1/requests/{request_id}/rating` are now in [OpenAPI 0.9.1](../../openapi.yaml). Keep the server switch off in production. For local tests use `PLUG_RATINGS_ENABLED=true` on the server with requests-v2 and provider inbox, and `PLUG_RATINGS_ENABLED=YES` on Debug iOS. The requester can use the guest or member session that made the booking. The GET returns only the rating ID and status. On an interrupted POST, check GET before retrying with the same key. A missing receipt returns 404. The unique request constraint still prevents a second submission after the 24-hour retry window.
 
-The review remains private. Submission records an audit event in the same transaction. The provider cannot read or edit the review through these routes. Publishing, dispute decisions and score integration are pending.
+Submission records an audit event in the same transaction. A submitted review is visible only to the owner. The provider can read an approved review from Inbox → Ratings and reviews. The requester identity stays out of the response. Published means visible to the affected provider in this pilot. No review is public.
+
+### Moderation and dispute verification
+
+Set `PLUG_RATINGS_ENABLED=true` on the local staff console with its API configured. Use the existing development staff mailbox on local builds. The moderation tests use synthetic mail only.
+
+1. As an owner with MFA, visit `/admin/ratings`. The oldest 50 submitted or held cases appear. Select a decision about the rating and enter a reason.
+2. Request an approval. A challenge expires after five minutes and is bound to the staff session, case, revision, decision and reason. Only the latest token works. The issuance cooldown is one minute. A missing mail service blocks approval.
+3. Uphold publishes the rating. Overturn preserves the record and excludes it. Both write an append-only decision with the reason and a separate audit event with the transition. Refresh after a conflict.
+4. Only the booked provider may dispute a published rating, once. This immediately hides the review text and removes its contribution from the private score. The original review and dispute remain available to the owner. Upholding restores the rating. Overturning keeps it excluded.
+5. The provider preview computes from current approved ratings at read time. A dispute does not undo a completed booking. Only unambiguous single-skill jobs count toward a skill score. Completion uses the same known outcomes as v1. Reliability stays absent until arrival and price evidence exists. Verification stays off until identity and continuous eligibility can be proven.
 
 ## Ratings and standing
 
@@ -32,7 +42,7 @@ Before enabling the new routes, resolve retention durations, review moderation, 
 
 ### Versioned provider preview
 
-The proposed provider-only read at `GET /v1/me/reputation/v2` returns a snapshot for the authenticated provider. An example follows.
+The pilot provider-only read at `GET /v1/me/reputation/v2` returns a snapshot for the authenticated provider. An example follows.
 
 ```json
 {
@@ -49,4 +59,4 @@ The proposed provider-only read at `GET /v1/me/reputation/v2` returns a snapshot
 
 Return explicit nulls for immature scores. Aggregate each skill independently. No skill can have more completions than the overall total. An empty skill map is valid. The server evaluates eligibility before rounding to the nearest integer for display. Clients may reject inconsistent badges but cannot award one.
 
-The isolated Java calculator proposes half weight for customers without independent history, a 90-day rating half-life and a conservative reset on identity loss or a confirmed no-show. It expects distinct, adjudicated jobs and the most recent upheld dispute or confirmed no-show. Reevaluate on changes and time boundaries, storing the start of continuous eligibility. Hold a suspicious score at the last approved snapshot for review. The storage, review queue, audit integration, scheduling and route are pending. V1 remains in use.
+The preview calculator uses half weight for customers without independent history, a 90-day rating half-life and a conservative reset on identity loss or a confirmed no-show. It expects distinct, adjudicated jobs and the most recent upheld dispute or confirmed no-show. Reevaluate on changes and time boundaries, storing the start of continuous eligibility. Hold a suspicious score at the last approved snapshot for review. Scheduled snapshots, score transition auditing, anti-collusion holds and badge history remain pending. V1 remains in use for live ranking.

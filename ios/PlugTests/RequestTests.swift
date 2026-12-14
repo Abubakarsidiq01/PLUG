@@ -1095,3 +1095,30 @@ extension RequestTests {
         XCTAssertThrowsError(try RatingReceipt(ratingId: "usr_fake", status: .submitted).validated())
     }
 }
+
+extension RequestTests {
+    func testProviderCanDisputeOnlyPublishedRatings() async throws {
+        let client = try await liveService()
+        let key = UUID().uuidString
+        TestTransport.handler = { request in
+            let response = try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 200,
+                httpVersion: nil, headerFields: ["Content-Type": "application/json"]))
+            if request.httpMethod == "POST" {
+                XCTAssertEqual(request.url?.path, "/v1/ratings/rat_demo/disputes")
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Idempotency-Key"), key)
+                return (response, Data(#"{"case_id":"case_test","status":"received"}"#.utf8))
+            }
+            XCTAssertEqual(request.url?.path, "/v1/providers/me/ratings")
+            return (response, Data(#"[{"rating_id":"rat_demo","score":55,"status":"published","can_dispute":true,"submitted_at":"2026-12-13T00:00:00Z"}]"#.utf8))
+        }
+        let reviews = try await client.providerReviews()
+        let first = try XCTUnwrap(reviews.first)
+        try await client.dispute(first, reason: "Wrong booking", key: key)
+        let held = ProviderReview(ratingId: first.id, score: 55, review: nil, status: .held,
+                                  canDispute: false, submittedAt: first.submittedAt)
+        do {
+            try await client.dispute(held, reason: "Again", key: key)
+            XCTFail("A held rating cannot be disputed again")
+        } catch let error as APIError { XCTAssertEqual(error.code, "internal_error") }
+    }
+}

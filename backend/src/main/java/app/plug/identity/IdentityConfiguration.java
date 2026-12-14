@@ -122,6 +122,9 @@ public class IdentityConfiguration {
     }
 
     @Bean
+    RatingApproval ratingApproval(JdbcTemplate jdbc, StaffMailer mailer) { return new RatingApproval(jdbc, mailer); }
+
+    @Bean
     StaffAccounts staffAccounts(JdbcTemplate jdbc, IdentityRepository identities, SessionService sessions, AuditLog audit,
             Secrets secrets, StaffMailer mailer, IdentitySettings settings, Clock clock, Environment environment) {
         return new StaffAccounts(jdbc, identities, sessions, audit, secrets, mailer, settings, clock,

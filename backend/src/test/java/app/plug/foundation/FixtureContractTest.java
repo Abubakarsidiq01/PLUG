@@ -56,6 +56,12 @@ class FixtureContractTest {
             Map.entry("me.consent", "Consent"),
             Map.entry("me.sessions", "SessionList"),
             // Phase 3, contract 0.7.0 (proposed).
+            Map.entry("me.getReputation", "ReputationV2"),
+            Map.entry("providers.getProviderReviews", "ProviderReviews"),
+            Map.entry("ratings.disputeRating", "DisputeReceipt"),
+            Map.entry("admin.getRatingQueue", "RatingQueue"),
+            Map.entry("admin.challengeRatingDecision", "RatingChallenge"),
+            Map.entry("admin.decideRating", "RatingEvent"),
             Map.entry("requests.rating-get", "RatingReceipt"),
             Map.entry("requests.rating-post", "RatingReceipt"),
             Map.entry("requests.select", "RequestResource"),
