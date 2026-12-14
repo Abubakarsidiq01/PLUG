@@ -318,3 +318,34 @@ extension RequestService {
         }
     }
 }
+
+struct AccountSession: Decodable, Identifiable {
+    let sessionId: String
+    let current: Bool
+    let createdAt, lastUsedAt, expiresAt: Date
+    var id: String { sessionId }
+
+    var validID: Bool {
+        sessionId.range(of: #"^ses_[A-Za-z0-9-]{1,60}\z"#, options: .regularExpression) != nil
+    }
+}
+
+extension RequestService {
+    func activeSessions() async throws -> [AccountSession] {
+        struct ListResponse: Decodable { let sessions: [AccountSession] }
+        let endpoint = Endpoint.get("v1/me/sessions", accessToken: try await token())
+        let rows = try await owned(endpoint, as: ListResponse.self).sessions
+        guard rows.count <= 50, rows.allSatisfy(\.validID),
+              Set(rows.map(\.id)).count == rows.count, rows.filter(\.current).count <= 1 else {
+            throw APIError.contractViolation(requestID: nil)
+        }
+        return rows
+    }
+
+    func revokeOtherSession(_ row: AccountSession) async throws {
+        guard row.validID, !row.current else { throw APIError.contractViolation(requestID: nil) }
+        let endpoint = Endpoint.delete("v1/me/sessions/\(row.id)", accessToken: try await token())
+        try await client.sendExpectingNoContent(endpoint)
+        guard await sessions.current()?.account.userId == userId else { throw APIError.signedOut() }
+    }
+}

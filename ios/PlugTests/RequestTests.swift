@@ -7,6 +7,36 @@ final class RequestTests: XCTestCase {
 
     override func tearDown() { TestTransport.handler = nil; super.tearDown() }
 
+    func testSessionListAndRemoteSignOut() async throws {
+        let service = try await liveService()
+        let row = #"{"session_id":"ses_remote","created_at":"2026-12-01T00:00:00Z","last_used_at":"2026-12-02T00:00:00Z","expires_at":"2026-12-31T00:00:00Z","current":false}"#
+        let here = row.replacingOccurrences(of: "ses_remote", with: "ses_here").replacingOccurrences(of: "false", with: "true")
+        TestTransport.handler = { request in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer pat_test")
+            let url = try XCTUnwrap(request.url)
+            if request.httpMethod == "GET" {
+                XCTAssertEqual(url.path, "/v1/me/sessions")
+                return (try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                    headerFields: ["Content-Type": "application/json"])), Data(#"{"sessions":[\#(here),\#(row)]}"#.utf8))
+            }
+            XCTAssertEqual(request.httpMethod, "DELETE")
+            XCTAssertEqual(url.path, "/v1/me/sessions/ses_remote")
+            return (try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 204, httpVersion: nil, headerFields: nil)), Data())
+        }
+        let list = try await service.activeSessions()
+        XCTAssertEqual(list.map(\.current), [true, false])
+        try await service.revokeOtherSession(try XCTUnwrap(list.last))
+        TestTransport.handler = { _ in XCTFail("Invalid target must not reach the server"); throw CancellationError() }
+        let invalid = try PlugJSON.decoder.decode(AccountSession.self,
+            from: Data(row.replacingOccurrences(of: "ses_remote", with: "ses_../invalid").utf8))
+        for target in [try XCTUnwrap(list.first), invalid] {
+            do {
+                try await service.revokeOtherSession(target)
+                XCTFail("Unexpected sign-out")
+            } catch is APIError {}
+        }
+    }
+
     func testNowEvidenceAndExplicitWebFlag() throws {
         func read(_ json: String) throws -> NowResult {
             try PlugJSON.decoder.decode(NowResult.self, from: Data(json.utf8)).validated()

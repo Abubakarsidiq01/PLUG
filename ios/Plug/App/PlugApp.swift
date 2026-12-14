@@ -359,7 +359,9 @@ struct ProfileView: View {
                     Button("Settings and help") { showingSettings = true }
                         .buttonStyle(FlowActionStyle(primary: false))
                         .sheet(isPresented: $showingSettings) {
-                            AccountSettings(userId: session.account.userId, matches: environment.requestsEnabled)
+                            AccountSettings(userId: session.account.userId, matches: environment.requestsEnabled,
+                                service: session.account.isGuest ? nil : RequestService(client: APIClient(environment: environment),
+                                    sessions: model.sessions, userId: session.account.userId))
                                 .id(session.account.userId)
                         }
                     #if DEBUG
@@ -430,7 +432,10 @@ private struct AccountSettings: View {
     @State private var permission = "Checking…"
     let matches: Bool
 
-    init(userId: String, matches: Bool) {
+    let service: RequestService?
+
+    init(userId: String, matches: Bool, service: RequestService?) {
+        self.service = service
         _muted = AppStorage(wrappedValue: false, LocalMatchAlertCoordinator.muteKey(for: userId))
         self.matches = matches
     }
@@ -452,6 +457,11 @@ private struct AccountSettings: View {
                 } footer: {
                     if matches {
                         Text("Mute affects local match alerts for this account on this iPhone. You can still review requests in Inbox.")
+                    }
+                }
+                if let service {
+                    Section("Security") {
+                        NavigationLink("Active sessions") { ActiveSessionsView(service: service) }
                     }
                 }
                 Section("Privacy and support") {
@@ -480,5 +490,64 @@ private struct AccountSettings: View {
             }
         }
         .tint(PlugTokens.Color.ink900)
+    }
+}
+
+private struct ActiveSessionsView: View {
+    let service: RequestService
+    @State private var rows: [AccountSession] = []
+    @State private var pending: AccountSession?
+    @State private var busy = false
+    @State private var failure: String?
+
+    var body: some View {
+        List {
+            if busy {
+                ProgressView("Checking sessions…")
+            } else if let failure {
+                Text(failure)
+                Button("Check again") { Task { await refresh() } }
+            } else if rows.isEmpty {
+                Text("No active sessions found.")
+            } else {
+                ForEach(rows) { row in
+                    Section {
+                        Text(row.current ? "This session" : "Other session").font(.headline)
+                        LabeledContent("Signed in", value: row.createdAt.formatted())
+                        LabeledContent("Last used", value: row.lastUsedAt.formatted())
+                        LabeledContent("Expires", value: row.expiresAt.formatted())
+                        if !row.current {
+                            Button("Sign out this session", role: .destructive) { pending = row }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Active sessions")
+        .task { await refresh() }
+        .refreshable { await refresh() }
+        .alert("Sign out this session?", isPresented: Binding(get: { pending != nil },
+            set: { if !$0 { pending = nil } }), presenting: pending) { row in
+            Button("Sign out", role: .destructive) { Task { await refresh(revoking: row) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { row in
+            Text("The session started on \(row.createdAt.formatted()) will lose access. You’ll stay signed in here.")
+        }
+    }
+
+    private func refresh(revoking row: AccountSession? = nil) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        failure = nil
+        if let row {
+            do { try await service.revokeOtherSession(row) }
+            catch {
+                failure = "Couldn’t confirm sign-out. Check the session list before trying again."
+                return
+            }
+        }
+        do { rows = try await service.activeSessions() }
+        catch { failure = "Couldn’t load sessions. Check your connection or sign in again." }
     }
 }
