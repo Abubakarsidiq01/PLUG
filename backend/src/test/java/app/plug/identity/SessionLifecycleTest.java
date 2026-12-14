@@ -18,6 +18,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 class SessionLifecycleTest extends IdentityTestSupport {
     @Autowired AccountService accounts;
 
+    @org.junit.jupiter.api.AfterEach
+    void removeDeletionPlace() {
+        jdbc.update("DELETE FROM scout_tasks WHERE check_id='chk_deletion'");
+        jdbc.update("DELETE FROM live_checks WHERE id='chk_deletion'");
+        jdbc.update("DELETE FROM scout_presence WHERE place_id='plc_deletion'");
+        jdbc.update("DELETE FROM live_places WHERE place_id='plc_deletion'");
+        jdbc.update("DELETE FROM places WHERE id='plc_deletion'");
+    }
+
     @Test
     void accountDeletionRevokesEveryDeviceWithoutAffectingAnotherAccount() throws Exception {
         var first = memberSession("+15551260006");
@@ -32,10 +41,9 @@ class SessionLifecycleTest extends IdentityTestSupport {
                 """, userId);
         jdbc.update("""
                 INSERT INTO places(id,name,address,category,location)
-                VALUES('plc_deletion','Demo','Test','barber',ST_Point(-92,32,4326)::geography)
-                ON CONFLICT DO NOTHING
+                VALUES('plc_deletion','Removal fixture','Test','barber',ST_Point(-92,32,4326)::geography)
                 """);
-        jdbc.update("INSERT INTO live_places(place_id,approved) VALUES('plc_deletion',true) ON CONFLICT DO NOTHING");
+        jdbc.update("INSERT INTO live_places(place_id,approved) VALUES('plc_deletion',true)");
         jdbc.update("INSERT INTO scout_presence VALUES (?,'plc_deletion',now()+interval '10 minutes')", userId);
         jdbc.update("""
                 INSERT INTO live_checks(id,requester,place_id,topic,started_at,expires_at)
