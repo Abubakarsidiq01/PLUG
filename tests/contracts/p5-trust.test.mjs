@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { parse } from 'yaml';
-import { root, contract, validateSchema } from './validate.mjs';
+import { root, contract, validateSchema, responseSchema, readJSON } from './validate.mjs';
 
 const draft = parse(readFileSync(new URL('contracts/proposals/p5/trust.yaml', root), 'utf8'));
 const ajv = new Ajv2020();
@@ -147,4 +147,37 @@ test('Provider and supplier suspension both require a reason and positive revisi
   }
   assert(check.Suspension({ ...account.Suspension, suspended: false }));
   for (const patch of [{ reason: ' ' }, { revision: 0 }, { suspended: 1 }]) assert(!check.Suspension({ ...account.Suspension, ...patch }));
+});
+
+test('Safety operations require authenticated reads and retry keys on writes', () => {
+  for (const [name, schema, path] of [
+    ['Block', 'InteractionBlock', '/v1/me/blocks/{interaction_id}'],
+    ['Preferences', 'NotificationPreferences', '/v1/me/notifications'],
+    ['Privacy', 'ProviderPrivacy', '/v1/me/privacy'],
+    ['Report', 'SafetyReport', '/v1/reports'],
+  ]) {
+    const item = contract.paths[path];
+    const result = name === 'Report' ? 'SafetyCaseReceipt' : schema;
+    assert.deepEqual(contract.components.schemas[schema], draft.schemas[name]);
+    validateSchema(result, readJSON(`fixtures/account.${name}/success.json`));
+    for (const method of name === 'Report' ? ['post'] : ['get', 'put']) {
+      const op = item[method];
+      assert.deepEqual(op.security, [{ plugSession: [] }]);
+      assert.equal(responseSchema(path, method, method === 'post' ? 201 : 200), result);
+      for (const status of [401, 403, 404, 429, 500]) assert.equal(responseSchema(path, method, status), 'Error');
+      if (method === 'get') continue;
+      assert.equal(op.requestBody.content['application/json'].schema.$ref, '#/components/schemas/' + schema);
+      assert(op.parameters.some(p => p.$ref === '#/components/parameters/IdempotencyKeyHeader'));
+      assert.equal(responseSchema(path, method, 409), 'Error');
+    }
+  }
+});
+
+test('Safety reports and receipts cannot use account IDs as interaction references', () => {
+  validateSchema('SafetyReport', account.Report);
+  assert.throws(() => validateSchema('SafetyReport', { ...account.Report, reference_id: 'usr_other' }));
+  assert.throws(() => validateSchema('SafetyCaseReceipt', { ...account.CaseReceipt, case_id: 'usr_other' }));
+  const pattern = new RegExp(contract.paths['/v1/me/blocks/{interaction_id}'].parameters[0].schema.pattern);
+  assert(pattern.test('off_demo') && pattern.test('mat_demo'));
+  assert(!pattern.test('usr_other') && !pattern.test('mat_../other'));
 });

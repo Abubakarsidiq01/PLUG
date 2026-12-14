@@ -52,6 +52,10 @@ class FixtureContractTest {
             Map.entry("auth.phone.start", "PhoneChallenge"),
             Map.entry("auth.phone.verify", "Session"),
             Map.entry("auth.refresh", "Session"),
+            Map.entry("account.Report", "SafetyCaseReceipt"),
+            Map.entry("account.Block", "InteractionBlock"),
+            Map.entry("account.Preferences", "NotificationPreferences"),
+            Map.entry("account.Privacy", "ProviderPrivacy"),
             Map.entry("me.get", "Me"),
             Map.entry("me.consent", "Consent"),
             Map.entry("me.sessions", "SessionList"),
@@ -120,12 +124,15 @@ class FixtureContractTest {
     // two sessions. The contract must therefore not promise replay on any identity route,
     // while the Phase 0 request route keeps the guarantee it already had.
     @Test
-    void onlyTheRequestRouteAcceptsAnIdempotencyKey() throws Exception {
+    void identityChangesDoNotPromiseReplayButAccountSettingsRequireIt() throws Exception {
         JsonNode paths = new ObjectMapper(new YAMLFactory())
                 .readTree(Path.of("../contracts/openapi.yaml").toFile()).get("paths");
         assertTrue(declaresIdempotencyKey(paths.get("/v1/requests")), "/v1/requests lost its Idempotency-Key");
         paths.fieldNames().forEachRemaining(route -> {
-            if (route.startsWith("/v1/auth") || route.startsWith("/v1/me")) {
+            if (List.of("/v1/me/notifications", "/v1/me/privacy", "/v1/me/blocks/{interaction_id}").contains(route)) {
+                assertTrue(declaresIdempotencyKey(paths.get(route).get("put")), route);
+                assertFalse(declaresIdempotencyKey(paths.get(route).get("get")), route);
+            } else if (route.startsWith("/v1/auth") || route.startsWith("/v1/me")) {
                 assertFalse(declaresIdempotencyKey(paths.get(route)), route + " promises an unimplemented replay");
             }
         });
