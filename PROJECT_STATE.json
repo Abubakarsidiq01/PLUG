@@ -1,7 +1,7 @@
 {
   "schema_version": "plug-state/1",
   "product": "PLUG",
-  "updated_at": "2026-12-14T16:06:10+00:00",
+  "updated_at": "2026-12-14T16:23:03+00:00",
   "updated_by": "person_one (sole owner, iOS first)",
   "completed_phases": [
     "P0",
@@ -414,8 +414,13 @@
   "latest_validation": {
     "p5_deletion_cleanup": {
       "date": "2026-12-14",
-      "results": "Internal member deletion revokes sessions, removes login bindings, clears Scout presence, cancels outstanding Live Check tasks and pauses provider availability. Isolated database suite passed, then all 12 session lifecycle tests passed with extra cleanup assertions.",
+      "results": "Internal member deletion revokes sessions, removes login bindings, clears Scout presence, cancels outstanding Live Check tasks and pauses provider availability. 349 isolated database tests passed after fixture cleanup.",
       "pending": "Public endpoint disabled. Challenge, historical de-identification, retention, handling open bookings and restoration checks remain open."
+    },
+    "p5_account_openapi": {
+      "date": "2026-12-14",
+      "results": "Proposed 0.10.0 report, block, visibility and notification operations. 698 Node tests, backend contract tests and generated web typecheck passed.",
+      "pending": "Contract merged in #87. Separate deletion and retention review remains open."
     },
     "p5_sessions_headers": {
       "date": "2026-12-14",

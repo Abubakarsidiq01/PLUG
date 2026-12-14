@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PLUG API
-  version: 0.9.2
+  version: 0.10.0
   description: >
     Phase 0 to Phase 5 contract shared by the PLUG iOS app and the modular-monolith backend.
     Source of truth for method, route, auth, request, response, enums and errors
@@ -2116,6 +2116,156 @@ paths:
         '404': *missing
         '409': *conflict
         '429': *limit
+  /v1/me/notifications:
+    get:
+      operationId: getNotificationPreferences
+      summary: Read the caller's notification preferences
+      description: Optional push categories start off. Changing them never grants OS permission, enrolls a Scout or enables SMS.
+      security: *session
+      responses:
+        '200':
+          description: Current state and revision, initially 1
+          content: { application/json: { schema: { $ref: '#/components/schemas/NotificationPreferences' } } }
+        '401': *auth
+        '403': *denied
+        '404': *missing
+        '429': *limit
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      operationId: updateNotificationPreferences
+      summary: Replace the caller's notification preferences
+      description: >
+        Optional push categories start off. Changing them never grants OS permission, enrolls a Scout or enables SMS.
+        Require the revision from GET. Increment on change. Recheck authorization before replay.
+        On conflict reload and reconcile. The retry key covers method, target and body.
+      security: *session
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKeyHeader' }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/NotificationPreferences' } } }
+      responses:
+        '200':
+          description: Saved state and revision
+          content: { application/json: { schema: { $ref: '#/components/schemas/NotificationPreferences' } } }
+        '400': *invalid
+        '401': *auth
+        '403': *denied
+        '404': *missing
+        '409':
+          description: Stale revision or conflicting retry key
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429': *limit
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/me/privacy:
+    get:
+      operationId: getProviderPrivacy
+      summary: Read the caller's privacy settings
+      description: Only providers can change listing visibility. Restoring visibility cannot change availability or override suspension.
+      security: *session
+      responses:
+        '200':
+          description: Current state and revision, initially 1
+          content: { application/json: { schema: { $ref: '#/components/schemas/ProviderPrivacy' } } }
+        '401': *auth
+        '403': *denied
+        '404': *missing
+        '429': *limit
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      operationId: updateProviderPrivacy
+      summary: Replace the caller's privacy settings
+      description: >
+        Only providers can change listing visibility. Restoring visibility cannot change availability or override suspension.
+        Require the revision from GET. Increment on change. Recheck authorization before replay.
+        On conflict reload and reconcile. The retry key covers method, target and body.
+      security: *session
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKeyHeader' }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ProviderPrivacy' } } }
+      responses:
+        '200':
+          description: Saved state and revision
+          content: { application/json: { schema: { $ref: '#/components/schemas/ProviderPrivacy' } } }
+        '400': *invalid
+        '401': *auth
+        '403': *denied
+        '404': *missing
+        '409':
+          description: Stale revision or conflicting retry key
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429': *limit
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/me/blocks/{interaction_id}:
+    parameters:
+      - name: interaction_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^(off|mat)_[A-Za-z0-9-]{1,60}$' }
+    get:
+      operationId: getInteractionBlock
+      summary: Read the caller's block decision
+      description: Resolve an offer visible to the requester or an inbox match belonging to the provider. Return only the caller’s direction. All interactions with that counterpart share one revision. Either direction stops future matches and pending invitations. Unblocking never revives an invitation.
+      security: *session
+      responses:
+        '200':
+          description: Current state and revision, initially 1
+          content: { application/json: { schema: { $ref: '#/components/schemas/InteractionBlock' } } }
+        '401': *auth
+        '403': *denied
+        '404': *missing
+        '429': *limit
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      operationId: updateInteractionBlock
+      summary: Update the caller's block decision
+      description: >
+        Resolve an offer visible to the requester or an inbox match belonging to the provider. Return only the caller’s direction. All interactions with that counterpart share one revision. Either direction stops future matches and pending invitations. Unblocking never revives an invitation.
+        Require the revision from GET. Increment on change. Recheck authorization before replay.
+        On conflict reload and reconcile. The retry key covers method, target and body.
+      security: *session
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKeyHeader' }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/InteractionBlock' } } }
+      responses:
+        '200':
+          description: Saved state and revision
+          content: { application/json: { schema: { $ref: '#/components/schemas/InteractionBlock' } } }
+        '400': *invalid
+        '401': *auth
+        '403': *denied
+        '404': *missing
+        '409':
+          description: Stale revision or conflicting retry key
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429': *limit
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/reports:
+    post:
+      operationId: submitSafetyReport
+      summary: Submit a private report for human review
+      description: >
+        Use an offer or inbox match for an interaction or profile, a provider-visible rating
+        for a review, or an assigned task for a Scout report. Resolve the subject on the server.
+        Unrelated and missing references both return 404. A block does not prevent reporting.
+        A report does not automatically block or suspend anyone. Replay returns the original receipt.
+      security: *session
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKeyHeader' }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/SafetyReport' } } }
+      responses:
+        '201':
+          description: Private receipt without participant IDs or report text
+          content: { application/json: { schema: { $ref: '#/components/schemas/SafetyCaseReceipt' } } }
+        '400': *invalid
+        '401': *auth
+        '403': *denied
+        '404': *missing
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '429': *limit
+        '500': { $ref: '#/components/responses/InternalError' }
 components:
   securitySchemes:
     stagingJwt:
@@ -2275,6 +2425,92 @@ components:
       description: Unexpected internal failure; no internal details are exposed
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
   schemas:
+    NotificationPreferences:
+      type: object
+      additionalProperties: false
+      required:
+        - request_updates
+        - provider_matches
+        - scout_tasks
+        - revision
+      properties:
+        request_updates:
+          type: boolean
+        provider_matches:
+          type: boolean
+        scout_tasks:
+          type: boolean
+        revision:
+          type: integer
+          minimum: 1
+    ProviderPrivacy:
+      type: object
+      additionalProperties: false
+      required:
+        - profile_visible
+        - revision
+      properties:
+        profile_visible:
+          type: boolean
+        revision:
+          type: integer
+          minimum: 1
+    InteractionBlock:
+      type: object
+      additionalProperties: false
+      required:
+        - blocked
+        - revision
+      properties:
+        blocked:
+          type: boolean
+        revision:
+          type: integer
+          minimum: 1
+    SafetyReport:
+      type: object
+      additionalProperties: false
+      required:
+        - subject
+        - reference_id
+        - category
+      properties:
+        subject:
+          enum:
+            - interaction
+            - profile
+            - review
+            - scout_task
+        reference_id:
+          type: string
+          pattern: ^(off|mat|rat|tsk)_[A-Za-z0-9-]{1,60}$
+        category:
+          enum:
+            - unsafe
+            - harassment
+            - fraud
+            - privacy
+            - other
+        detail:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: \S
+    SafetyCaseReceipt:
+      type: object
+      additionalProperties: false
+      required:
+        - case_id
+        - status
+      properties:
+        case_id:
+          type: string
+          pattern: ^case_[A-Za-z0-9-]{1,60}$
+        status:
+          enum:
+            - received
+            - reviewing
+            - resolved
     ProviderReviews:
       type: array
       items:
