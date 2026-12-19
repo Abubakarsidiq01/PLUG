@@ -18,3 +18,19 @@ export function review(snapshot, { kept = null, spendCents = null } = {}) {
     state_review: mismatches ? 'investigate_p1' : sampled ? 'verify_with_participants' : 'no_sample',
   };
 }
+
+// One observation per question in the selected cohort, after resolving live evidence.
+export function placeReview(observations) {
+  const seen = new Set();
+  let unknown = 0;
+  let asking = 0;
+  for (const { id, status } of observations) {
+    assert(typeof id === 'string' && id.length && !seen.has(id));
+    seen.add(id);
+    assert(['unknown', 'asking', 'answered'].includes(status));
+    if (status === 'unknown') unknown++;
+    if (status === 'asking') asking++;
+  }
+  const resolved = seen.size - asking;
+  return { resolved, asking, unknown, unknown_rate: resolved ? unknown / resolved : null };
+}

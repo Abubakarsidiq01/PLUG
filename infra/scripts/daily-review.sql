@@ -15,6 +15,14 @@ WITH period AS (
            count(*) FILTER (WHERE m.declined_at IS NOT NULL) AS declined
     FROM request_matches m, period
     WHERE m.notified_at >= since_at AND m.notified_at < until_at
+),
+recipients AS (
+    SELECT channel, coalesce(provider_id,supplier_id) AS recipient,
+           bool_or(replied_at IS NOT NULL) AS replied,
+           bool_and(silence_checked_at IS NOT NULL) AS elapsed
+    FROM request_matches, period
+    WHERE notified_at >= since_at AND notified_at < until_at AND NOT safety_closed
+    GROUP BY channel, coalesce(provider_id,supplier_id)
 ), sampled AS (
     SELECT id FROM requests WHERE status='completed' ORDER BY random() LIMIT 10
 ), checked AS (
@@ -38,6 +46,10 @@ SELECT json_build_object(
         (ORDER BY extract(epoch FROM delay)))::numeric, 3) FROM verified),
     'invitations', notified, 'replies', answered, 'declines', declined,
     'supplier_response_rate', round(answered::numeric / nullif(notified,0),4),
+    'providers_matched', (SELECT count(*) FROM recipients),
+    'providers_replied', (SELECT count(*) FROM recipients WHERE replied),
+    'providers_silent', (SELECT count(*) FROM recipients WHERE NOT replied AND elapsed),
+    'providers_waiting', (SELECT count(*) FROM recipients WHERE NOT replied AND NOT elapsed),
     'completed_sample_size', (SELECT count(*) FROM checked),
     'state_mismatches', (SELECT count(*) FROM checked WHERE NOT consistent),
     'manual_recoveries', (SELECT count(*) FROM audit_events WHERE action='recovery'

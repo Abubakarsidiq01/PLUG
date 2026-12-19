@@ -1,12 +1,14 @@
 # PLUG roadmap
 
+[Person One](../OWNERSHIP.md) owns both checklists and all release decisions. After P7 use the [expansion plan](expansion.md).
+
 Eight phases. Each ends with a gate. A gate is signed only when a connected
 demonstration has been run and its evidence attached.
 
 Find the last signed gate in `PROJECT_STATE.json`. The next phase is where you
 are.
 
-| Phase | Name | Gate | Duration | Person One (Mac) | Person Two (Windows) |
+| Phase | Name | Gate | Duration | Main checklist | Supporting checklist |
 |---|---|---|---|---|---|
 | P0 | Foundations | G0 | ~1 wk | Monorepo, Spring Boot skeleton, health, CI | Windows clone proof, web shell, Playwright, Bruno, fixtures |
 | P1 | Identity and consent | G1 | ~1 wk | Apple, phone OTP, guest, sessions | Legal pages, admin shell, auth test suites |
@@ -23,12 +25,12 @@ are.
 G3 PASSED 2026-04-25
   evidence:    evidence/P3/  (18 screenshots, 2 failure recordings, CI run #611)
   request_id:  req_01H9AB3M2K  (visible in ios.log:2211 and api.log:88431)
-  signed:      person_one ✓   person_two ✓
+  signed:      person_one ✓
   open:        supplier fan-out cap not load-tested above 40 req/min
 ```
 
-A gate line with no request ID, or with only one signature, is not a gate.
+Record the request ID and the sole owner’s decision. The example above is illustrative only.
 
 ## Per-phase READMEs
 
-`docs/phases/P0-ONE.md` … `docs/phases/P7-TWO.md` — one per person per phase.
+`docs/phases/P0-ONE.md` … `docs/phases/P7-TWO.md` — two checklists per phase, both owned by Person One.
