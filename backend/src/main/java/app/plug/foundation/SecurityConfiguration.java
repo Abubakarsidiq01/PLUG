@@ -51,7 +51,12 @@ public class SecurityConfiguration {
             org.springframework.security.config.annotation.web.configurers.AuthorizeHttpRequestsConfigurer<HttpSecurity>
                     .AuthorizationManagerRequestMatcherRegistry auth) {
         if (requestsV2) {
-            auth.requestMatchers("/v1/scout/**").hasAuthority("SCOPE_member")
+            auth.requestMatchers(HttpMethod.GET, "/v1/me/notifications", "/v1/me/privacy", "/v1/me/blocks/*")
+                    .hasAnyAuthority("SCOPE_guest", "SCOPE_member")
+                .requestMatchers(HttpMethod.PUT, "/v1/me/notifications", "/v1/me/privacy", "/v1/me/blocks/*")
+                    .hasAnyAuthority("SCOPE_guest", "SCOPE_member")
+                .requestMatchers(HttpMethod.POST, "/v1/reports").hasAnyAuthority("SCOPE_guest", "SCOPE_member")
+                .requestMatchers("/v1/scout/**").hasAuthority("SCOPE_member")
                 .requestMatchers("/v1/now", "/v1/live-checks", "/v1/live-checks/**")
                     .hasAnyAuthority("SCOPE_guest", "SCOPE_member")
                 .requestMatchers(HttpMethod.POST, "/v1/requests", "/v1/requests/*/clarifications", "/v1/requests/*/cancel",

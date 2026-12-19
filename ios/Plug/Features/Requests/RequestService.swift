@@ -349,3 +349,69 @@ extension RequestService {
         guard await sessions.current()?.account.userId == userId else { throw APIError.signedOut() }
     }
 }
+
+struct PushPreferences: Codable, Equatable {
+    var requestUpdates, providerMatches, scoutTasks: Bool
+    let revision: Int
+}
+
+struct ListingPrivacy: Codable, Equatable {
+    var profileVisible: Bool
+    let revision: Int
+}
+
+struct InteractionBlock: Codable, Equatable {
+    var blocked: Bool
+    let revision: Int
+}
+
+struct SafetyReceipt: Decodable {
+    let caseId, status: String
+}
+
+extension RequestService {
+    static var safetyEnabled: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.environment["PLUG_ACCOUNT_SAFETY_ENABLED"] == "YES"
+        #else
+        return false
+        #endif
+    }
+
+    private func setting<T: Codable>(_ resource: String, change: T?, key: String?) async throws -> T {
+        let path = "v1/me/" + resource
+        var endpoint = Endpoint.get(path, accessToken: try await token())
+        if let change, let key {
+            endpoint = Endpoint(method: "PUT", path: path, body: try PlugJSON.encoder.encode(change),
+                                accessToken: endpoint.accessToken, idempotencyKey: key)
+        }
+        return try await owned(endpoint, as: T.self)
+    }
+
+    func notifications(_ change: PushPreferences? = nil, key: String? = nil) async throws -> PushPreferences {
+        try await setting("notifications", change: change, key: key)
+    }
+
+    func privacy(_ change: ListingPrivacy? = nil, key: String? = nil) async throws -> ListingPrivacy {
+        try await setting("privacy", change: change, key: key)
+    }
+
+    func block(_ reference: String, change: InteractionBlock? = nil, key: String? = nil) async throws -> InteractionBlock {
+        guard reference.range(of: #"^(off|mat)_[A-Za-z0-9-]{1,60}\z"#, options: .regularExpression) != nil else {
+            throw APIError.contractViolation(requestID: nil)
+        }
+        return try await setting("blocks/" + reference, change: change, key: key)
+    }
+
+    func report(_ reference: String, category: String, detail: String?, key: String) async throws -> SafetyReceipt {
+        struct Report: Encodable {
+            let subject = "interaction"
+            let referenceId, category: String
+            let detail: String?
+        }
+        let report = Report(referenceId: reference, category: category, detail: detail)
+        var endpoint = try Endpoint.post("v1/reports", body: report, accessToken: await token())
+        endpoint.idempotencyKey = key
+        return try await owned(endpoint, as: SafetyReceipt.self)
+    }
+}

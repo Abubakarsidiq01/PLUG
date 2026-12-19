@@ -21,6 +21,66 @@ final class RequestScreenshotTests: XCTestCase {
     func testRequestStatesDefaultText() throws { try walk(largest: false) }
     func testRequestStatesLargestText() throws { try walk(largest: true) }
 
+    func testSafetyPreferences() {
+        let app = launch(largest: false, safety: true)
+        enterGuest(app)
+        app.buttons["navigation-profile"].tap()
+        let settings = app.buttons["Settings and help"]
+        reveal(settings, in: app)
+        settings.tap()
+        let choices = app.buttons["Notification choices"]
+        XCTAssertTrue(choices.waitForExistence(timeout: 8))
+        choices.tap()
+        let toggle = app.switches["Provider matches"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 8))
+        let control = toggle.switches.firstMatch
+        (control.exists ? control : toggle).tap()
+        app.buttons["Save changes"].tap()
+        XCTAssertTrue(app.staticTexts["Changes saved."].waitForExistence(timeout: 8))
+        capture("settings-notifications")
+        app.navigationBars.buttons.firstMatch.tap()
+        choices.tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 8))
+        XCTAssertEqual(toggle.value as? String, "1")
+    }
+
+    func testInteractionSafety() {
+        let app = launch(largest: false, safety: true)
+        enterGuest(app)
+        becomeProvider(app, description: "Haircuts and fades, inbox test")
+        app.buttons["navigation-inbox"].tap()
+        let open = app.buttons["inbox-item-open"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 20))
+        open.tap()
+        let safety = app.buttons["Report or block"]
+        reveal(safety, in: app)
+        safety.tap()
+        XCTAssertTrue(app.buttons["Block"].waitForExistence(timeout: 8))
+        app.buttons["Send report"].tap()
+        XCTAssertTrue(app.staticTexts["Report received"].waitForExistence(timeout: 8))
+        app.buttons["Block"].tap()
+        app.buttons["Cancel"].tap()
+        app.buttons["Block"].tap()
+        app.buttons["Block this person"].tap()
+        XCTAssertTrue(app.buttons["Unblock"].waitForExistence(timeout: 8))
+        capture("settings-blocked")
+        app.buttons["Done"].firstMatch.tap()
+        app.buttons["navigation-profile"].tap()
+        let settings = app.buttons["Settings and help"]
+        reveal(settings, in: app)
+        settings.tap()
+        let blocks = app.buttons["Blocks on this iPhone"]
+        XCTAssertTrue(blocks.waitForExistence(timeout: 8))
+        blocks.tap()
+        let entry = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Reference ending")).firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 8))
+        entry.tap()
+        XCTAssertTrue(app.buttons["Unblock"].waitForExistence(timeout: 8))
+        app.buttons["Unblock"].tap()
+        app.buttons["Unblock this person"].tap()
+        XCTAssertTrue(app.buttons["Block"].waitForExistence(timeout: 8))
+    }
+
     func testAccountSettings() {
         for largest in [false, true] {
             let app = launch(largest: largest)
@@ -1002,7 +1062,7 @@ final class RequestScreenshotTests: XCTestCase {
         capture("cached-error-\(suffix)")
     }
 
-    private func launch(largest: Bool, ratings: Bool = false, live: Bool = false, scout: Bool = false, closed: Bool = false) -> XCUIApplication {
+    private func launch(largest: Bool, safety: Bool = false, ratings: Bool = false, live: Bool = false, scout: Bool = false, closed: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-plug-ui-test-reset"]
         if largest { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
@@ -1014,6 +1074,7 @@ final class RequestScreenshotTests: XCTestCase {
         }
         if scout { api += "/scout-fixture" }
         if closed { api += "/closed-fixture" }
+        if safety { app.launchEnvironment["PLUG_ACCOUNT_SAFETY_ENABLED"] = "YES" }
         if ratings { app.launchEnvironment["PLUG_RATINGS_ENABLED"] = "YES" }
         if live { app.launchEnvironment["PLUG_LIVE_CHECKS_ENABLED"] = "YES" }
         app.launchEnvironment["PLUG_API_URL"] = api

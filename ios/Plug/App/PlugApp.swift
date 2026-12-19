@@ -360,7 +360,7 @@ struct ProfileView: View {
                         .buttonStyle(FlowActionStyle(primary: false))
                         .sheet(isPresented: $showingSettings) {
                             AccountSettings(userId: session.account.userId, matches: environment.requestsEnabled,
-                                service: session.account.isGuest ? nil : RequestService(client: APIClient(environment: environment),
+                                member: !session.account.isGuest, service: RequestService(client: APIClient(environment: environment),
                                     sessions: model.sessions, userId: session.account.userId))
                                 .id(session.account.userId)
                         }
@@ -432,9 +432,11 @@ private struct AccountSettings: View {
     @State private var permission = "Checking…"
     let matches: Bool
 
-    let service: RequestService?
+    let member: Bool
+    let service: RequestService
 
-    init(userId: String, matches: Bool, service: RequestService?) {
+    init(userId: String, matches: Bool, member: Bool, service: RequestService) {
+        self.member = member
         self.service = service
         _muted = AppStorage(wrappedValue: false, LocalMatchAlertCoordinator.muteKey(for: userId))
         self.matches = matches
@@ -459,7 +461,10 @@ private struct AccountSettings: View {
                         Text("Mute affects local match alerts for this account on this iPhone. You can still review requests in Inbox.")
                     }
                 }
-                if let service {
+                if matches && RequestService.safetyEnabled {
+                    AccountControls(service: service)
+                }
+                if member {
                     Section("Security") {
                         NavigationLink("Active sessions") { ActiveSessionsView(service: service) }
                     }

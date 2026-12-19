@@ -44,7 +44,8 @@ public class RequestLimitsFilter extends OncePerRequestFilter {
         // Match the decoded application path, as the controller does. Comparing the
         // raw URI lets /v1/%72equests reach the same controller without these limits.
         String path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
-        boolean v2Route = requestsV2 && (path.equals("/v1/now") || path.startsWith("/v1/scout/")
+        boolean v2Route = requestsV2 && (path.equals("/v1/reports") || path.equals("/v1/me/privacy")
+                || path.equals("/v1/me/notifications") || path.startsWith("/v1/me/blocks/") || path.equals("/v1/now") || path.startsWith("/v1/scout/")
                 || path.startsWith("/v1/ratings/") || path.startsWith("/v1/admin/cases/") || path.equals("/v1/me/reputation/v2")
                 || path.equals("/v1/live-checks") || path.startsWith("/v1/live-checks/") || path.startsWith("/v1/requests/") || path.equals("/v1/asks")
                 || path.startsWith("/v1/asks/") || path.startsWith("/v1/providers/") || path.equals("/v1/me/devices"));

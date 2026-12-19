@@ -44,7 +44,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /// standing is 100 or 0; the value is their weighted mean (25, 15, 10, 10) over the non-null ones.
 @Tag("database")
 @SpringBootTest(properties = {"plug.requests-v2.enabled=true", "plug.requests-v2.worker-enabled=false",
-        "plug.provider-inbox.enabled=true", "plug.ratings.enabled=true", "plug.identity.pepper=phase2-testing-pepper-not-used-in-production"})
+        "plug.account-safety.enabled=true", "plug.provider-inbox.enabled=true", "plug.ratings.enabled=true", "plug.identity.pepper=phase2-testing-pepper-not-used-in-production"})
 @ActiveProfiles("db")
 @AutoConfigureMockMvc
 @Import({TrustScoreTest.TimeConfiguration.class, app.plug.identity.RatingTestMail.class})
@@ -72,6 +72,7 @@ class TrustScoreTest {
     @AfterEach void removeOnlyThisTestsRecords() {
         new TransactionTemplate(transactions).executeWithoutResult(ignored -> {
             for (String user : users) {
+                jdbc.update("DELETE FROM live_blocks WHERE blocker=? OR blocked=?", user, user);
                 jdbc.update("DELETE FROM request_reservations WHERE request_id IN (SELECT id FROM requests WHERE user_id=?)", user);
                 jdbc.update("DELETE FROM request_idempotency WHERE user_id=?", user);
                 jdbc.update("DELETE FROM requests WHERE user_id=?", user);
@@ -160,6 +161,112 @@ class TrustScoreTest {
         assertThat(requestStatus(a.id())).isEqualTo("confirmed");
         return a;
     }
+    ResultActions putAccount(JsonNode who, String path, String body, String retry) throws Exception {
+        return mvc.perform(signed(who, MockMvcRequestBuilders.put(path)).contentType(MediaType.APPLICATION_JSON)
+                .header("Idempotency-Key", retry).content(body));
+    }
+
+    @Test void preferencesArePrivateRevisionedAndIdempotent() throws Exception {
+        var user = guest();
+        var other = guest();
+        String path = "/v1/me/notifications";
+        String input = """
+                {"revision":1,"request_updates":true,"provider_matches":false,"scout_tasks":false}
+                """;
+        get(null, path).andExpect(status().isUnauthorized());
+        get(user, "/v1/me/privacy").andExpect(status().isForbidden());
+        var initial = json(get(user,path).andExpect(status().isOk()), "NotificationPreferences");
+        assertThat(initial.get("request_updates").asBoolean()).isFalse();
+        String retry = key();
+        var saved = json(putAccount(user,path,input,retry).andExpect(status().isOk()), "NotificationPreferences");
+        assertThat(saved.get("revision").intValue()).isEqualTo(2);
+        assertThat(json(putAccount(user,path,input,retry).andExpect(status().isOk()), "NotificationPreferences")).isEqualTo(saved);
+        String reordered = """
+                {"request_updates":true,"revision":1,"scout_tasks":false,"provider_matches":false}
+                """;
+        assertThat(json(putAccount(user,path,reordered,retry),"NotificationPreferences")).isEqualTo(saved);
+        putAccount(user,path,input,key()).andExpect(status().isConflict());
+        putAccount(user,path,input.replace("true","false"),retry).andExpect(status().isConflict());
+        putAccount(user,path,input.replace("true","1"),key()).andExpect(status().isBadRequest());
+        assertThat(json(get(other,path), "NotificationPreferences")).isEqualTo(initial);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE actor_id=? AND action='notifications.updated'",
+                Integer.class,userId(user))).isEqualTo(1);
+    }
+
+    @Test void visibilityStopsMatchingAndDoesNotReviveOldInvitations() throws Exception {
+        var provider = guest();
+        provide(provider);
+        Ask open = ask();
+        var second = guest();
+        provide(second);
+        String path = "/v1/me/privacy";
+        var hidden = json(putAccount(provider,path,"{\"revision\":1,\"profile_visible\":false}",key())
+                .andExpect(status().isOk()), "ProviderPrivacy");
+        assertThat(hidden.get("profile_visible").asBoolean()).isFalse();
+        assertThat(matchId(ask().id(),provider)).isNull();
+        putAccount(provider,path,"{\"revision\":2,\"profile_visible\":true}",key()).andExpect(status().isOk());
+        sendOffer(provider,open.id()).andExpect(status().isNotFound());
+        assertThat(matchId(ask().id(),provider)).isNotNull();
+    }
+
+    @Test void reportsAndDirectionalBlocksRequireAnOwnedInteraction() throws Exception {
+        var provider = guest();
+        provide(provider);
+        var open = ask();
+        var outsider = guest();
+        String match = matchId(open.id(),provider);
+        String offer = offerOk(provider,open.id());
+        String block = "/v1/me/blocks/" + offer;
+        String reverse = "/v1/me/blocks/" + match;
+        String input = "{\"blocked\":true,\"revision\":1}";
+        String report = """
+                {"subject":"profile","reference_id":"%s","category":"privacy","detail":"private evidence"}
+                """.formatted(offer);
+        get(outsider,block).andExpect(status().isNotFound());
+        putAccount(outsider,block,input,key()).andExpect(status().isNotFound());
+        post(outsider,"/v1/reports",report,key()).andExpect(status().isNotFound());
+        post(open.asker(),"/v1/reports",report,null).andExpect(status().isBadRequest());
+        String retry = key();
+        var blocked = json(putAccount(open.asker(),block,input,retry).andExpect(status().isOk()), "InteractionBlock");
+        assertThat(blocked.get("revision").intValue()).isEqualTo(2);
+        assertThat(json(putAccount(open.asker(),block,input,retry),"InteractionBlock")).isEqualTo(blocked);
+        assertThat(json(get(provider,reverse),"InteractionBlock").get("blocked").asBoolean()).isFalse();
+        assertThat(jdbc.queryForObject("SELECT withdrawn_at IS NOT NULL FROM request_offers WHERE id=?",Boolean.class,offer)).isTrue();
+        String receiptKey = key();
+        var receipt = json(post(open.asker(),"/v1/reports",report,receiptKey).andExpect(status().isCreated()),"SafetyCaseReceipt");
+        assertThat(json(post(open.asker(),"/v1/reports",report,receiptKey),"SafetyCaseReceipt")).isEqualTo(receipt);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM safety_reports WHERE reporter=?", Integer.class,userId(open.asker()))).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT resulting_state::text FROM audit_events WHERE resource_id=?",
+                String.class,receipt.get("case_id").asText())).doesNotContain("private evidence");
+        putAccount(provider,reverse,input,key()).andExpect(status().isOk());
+        putAccount(open.asker(),block,"{\"blocked\":false,\"revision\":2}",key()).andExpect(status().isOk());
+        assertThat(json(get(provider,reverse),"InteractionBlock").get("blocked").asBoolean()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT safety_closed FROM request_matches WHERE match_id=?",Boolean.class,match)).isTrue();
+        String next = json(post(open.asker(),"/v1/requests", ASK,key()).andExpect(status().isCreated()),"RequestResource")
+                .get("request_id").asText();
+        for (int i=0; i<3; i++) service.workOnce();
+        assertThat(matchId(next,provider)).isNull();
+        assertThat(matchId(ask().id(),provider)).isNotNull();
+    }
+
+    @Test void blockingReleasesOnlyPendingBookings() throws Exception {
+        var provider = guest();
+        provide(provider);
+        Ask chosen = ask();
+        String offer = offerOk(provider, chosen.id());
+        service.workOnce();
+        post(chosen.asker(), "/v1/requests/" + chosen.id() + "/select", "{\"offer_id\":\"" + offer + "\"}", key())
+                .andExpect(status().isOk());
+        String path = "/v1/me/blocks/" + matchId(chosen.id(), provider);
+        putAccount(provider, path, "{\"blocked\":true,\"revision\":1}", key()).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT status FROM request_reservations WHERE request_id=?", String.class,
+                chosen.id())).isEqualTo("released");
+        var booked = confirmedBooking(provider);
+        putAccount(provider, "/v1/me/blocks/" + matchId(booked.id(),provider),
+                "{\"blocked\":true,\"revision\":1}", key()).andExpect(status().isOk());
+        assertThat(requestStatus(booked.id())).isEqualTo("confirmed");
+    }
+
     @Autowired ReputationLedger ledger;
 
     private String syntheticCompletion(String provider, String customer) {

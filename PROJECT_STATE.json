@@ -158,7 +158,7 @@
       "id": "P5.S1",
       "owner": "person_one",
       "manual_section": "27.6",
-      "task": "Complete the contract review for profile, account controls, trust, ratings and audited recovery. Keep P3 and P4 gates open.",
+      "task": "Complete deletion, moderation and audited recovery contract review. Keep P3 and P4 gates open.",
       "acceptance": "Versioned score responses, moderation and retention rules, role and challenge checks, examples and required integration CI."
     },
     {
@@ -421,6 +421,12 @@
       "date": "2026-12-14",
       "results": "Internal member deletion revokes sessions, removes login bindings, clears Scout presence, cancels outstanding Live Check tasks and pauses provider availability. 349 isolated database tests passed after fixture cleanup.",
       "pending": "Public endpoint disabled. Challenge, historical de-identification, retention, handling open bookings and restoration checks remain open."
+    },
+    "p5_safety_pilot": {
+      "date": "2026-12-14",
+      "results": "Seven account operations behind PLUG_ACCOUNT_SAFETY_ENABLED. 126 backend, 10 contract and 352 isolated database tests passed. All 23 trust tests passed again with canonical retries and redacted reports. 698 Node checks and 106 iOS tests passed, 4 skipped.",
+      "evidence": "evidence/P5/ios/README.md",
+      "pending": "Owner case queue, cross-device block history, remote notification delivery, retention and physical verification. G5 remains open."
     },
     "p5_account_openapi": {
       "date": "2026-12-14",
