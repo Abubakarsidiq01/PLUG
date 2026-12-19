@@ -405,6 +405,11 @@
     "production": "not-yet-provisioned"
   },
   "latest_validation": {
+    "p5_recovery_contract": {
+      "date": "2026-12-18",
+      "results": "0.12.0 proposes inspection and scoped retry of stalled submissions. 757 shared tests, OpenAPI lint, backend contract tests and web type checking passed.",
+      "pending": "Merge the contract before implementation. Preserve matching caps and lock against worker and cancellation. G5 needs the staging recovery drill."
+    },
     "p5_report_decisions": {
       "date": "2026-12-18",
       "results": "Owner report queue and scoped approval pilot. Local checks passed for 126 backend unit tests, 10 contract tests, 354 disposable PostGIS tests, 728 shared contract checks and 69 staff console browser tests across three viewport sizes.",

@@ -1,0 +1,12 @@
+{
+  "event_id": "evt_demo",
+  "actor_id": "usr_owner",
+  "role": "owner",
+  "action": "recovery",
+  "resource_id": "req_demo",
+  "request_id": "req_trace",
+  "reason": "Routing worker interrupted",
+  "before": "submitted",
+  "after": "routed",
+  "recorded_at": "2026-12-13T14:55:20Z"
+}
