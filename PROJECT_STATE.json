@@ -1,7 +1,7 @@
 {
   "schema_version": "plug-state/1",
   "product": "PLUG",
-  "updated_at": "2026-12-14T15:53:36+00:00",
+  "updated_at": "2026-12-19T00:31:40+00:00",
   "updated_by": "person_one (sole owner, iOS first)",
   "completed_phases": [
     "P0",
@@ -412,6 +412,11 @@
     "production": "not-yet-provisioned"
   },
   "latest_validation": {
+    "p5_moderation_contract": {
+      "date": "2026-12-18",
+      "results": "OpenAPI 0.11.0 proposal for owner report review. 728 Node tests, Spectral, backend build, backend contract tests and web type checking passed.",
+      "pending": "Review and merge the proposed contract before enabling the queue, approval challenge or decision endpoint. G5 remains open."
+    },
     "p5_account_openapi": {
       "date": "2026-12-14",
       "results": "Proposed 0.10.0 report, block, visibility and notification operations. 698 Node tests, backend contract tests and generated web typecheck passed.",

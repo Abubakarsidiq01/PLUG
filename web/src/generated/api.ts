@@ -799,6 +799,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the oldest fifty unresolved safety reports as owner
+         * @description Only owners with MFA may read this queue. Audit every read. Order by submission time and case ID. Return only unresolved reports. Treat details as private untrusted text. Exclude participant and interaction IDs.
+         */
+        get: operations["getSafetyReportQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/reports/{case_id}/challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a five-minute owner approval to staff mail
+         * @description Require owner MFA. Bind a single-use approval to this staff session, report, outcome, reason and revision. Only the latest challenge works for five minutes. Mail the approval, never include it in the response or logs. Audit issuance. Identical retries must not resend mail.
+         */
+        post: operations["challengeSafetyReportDecision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/reports/{case_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve a safety report as owner
+         * @description Require owner MFA and the matching single-use report approval. Consume it atomically with resolution and an immutable audit event. Preserve the original report. Never change standing or blocks here. Recheck authorization before replay. Identical retries return the original event. A stale revision or a changed payload under the same key returns 409.
+         */
+        post: operations["decideSafetyReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/ratings": {
         parameters: {
             query?: never;
@@ -1562,6 +1622,46 @@ export interface components {
             /** @enum {unknown} */
             risk_signal?: "reciprocal" | "rating_loop" | "repeat_customer" | "rapid_ratings" | null;
         }[];
+        SafetyReportQueue: {
+            case_id: string;
+            /** @enum {unknown} */
+            subject: "interaction" | "profile" | "review" | "scout_task";
+            /** @enum {unknown} */
+            category: "unsafe" | "harassment" | "fraud" | "privacy" | "other";
+            detail?: string;
+            /** Format: date-time */
+            submitted_at: string;
+            revision: number;
+            /** @enum {unknown} */
+            status: "received" | "reviewing";
+        }[];
+        SafetyReportChallenge: {
+            /** Format: date-time */
+            expires_at: string;
+        };
+        SafetyReportDecision: {
+            /** @enum {unknown} */
+            outcome: "substantiated" | "dismissed";
+            reason: string;
+            revision: number;
+        };
+        SafetyReportEvent: {
+            event_id: string;
+            actor_id: string;
+            /** @constant */
+            role: "owner";
+            /** @constant */
+            action: "report_resolved";
+            resource_id: string;
+            request_id: string;
+            reason: string;
+            /** @enum {unknown} */
+            before: "received" | "reviewing";
+            /** @enum {unknown} */
+            after: "substantiated" | "dismissed";
+            /** Format: date-time */
+            recorded_at: string;
+        };
         RatingChallenge: {
             /** Format: date-time */
             expires_at: string;
@@ -2769,6 +2869,15 @@ export interface components {
         };
         /** @description conflict. The request is not in a state that allows this action, or the Idempotency-Key was reused. details[0].code is one of not_awaiting_clarification, not_cancelable, idempotency_key_reused, request_in_progress. The client reloads GET /v1/requests/{request_id} and follows its next_action. */
         RequestStateConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description Report already resolved, stale revision or retry key reused with different input. */
+        SafetyReportConflict: {
             headers: {
                 [name: string]: unknown;
             };
@@ -4100,6 +4209,116 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["RatingConflict"];
+            413: components["responses"]["ValidationFailed"];
+            415: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getSafetyReportQueue: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read the oldest fifty unresolved safety reports as owner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SafetyReportQueue"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    challengeSafetyReportDecision: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+                /** @description Client-generated, stable across every retry of the same logical action (a UUID works). Stored per account with a hash of the body: the same key and body return the original response unchanged; the same key with a different body is 409 conflict with details[0].code = idempotency_key_reused; a duplicate arriving while the first is still running is 409 with request_in_progress. Missing or malformed is 400 with details[0].field = Idempotency-Key. Keys are kept for 24 hours (manual.docx §19.2). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SafetyReportDecision"];
+            };
+        };
+        responses: {
+            /** @description Send a five-minute owner approval to staff mail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SafetyReportChallenge"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["SafetyReportConflict"];
+            413: components["responses"]["ValidationFailed"];
+            415: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["DependencyUnavailable"];
+        };
+    };
+    decideSafetyReport: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+                /** @description Client-generated, stable across every retry of the same logical action (a UUID works). Stored per account with a hash of the body: the same key and body return the original response unchanged; the same key with a different body is 409 conflict with details[0].code = idempotency_key_reused; a duplicate arriving while the first is still running is 409 with request_in_progress. Missing or malformed is 400 with details[0].field = Idempotency-Key. Keys are kept for 24 hours (manual.docx §19.2). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+                "X-Report-Approval": string;
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SafetyReportDecision"];
+            };
+        };
+        responses: {
+            /** @description Resolve a safety report as owner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SafetyReportEvent"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["SafetyReportConflict"];
             413: components["responses"]["ValidationFailed"];
             415: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];

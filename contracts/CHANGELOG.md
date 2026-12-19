@@ -10,6 +10,12 @@ Migration note: <none | what must happen, in what order>
 Rollback: <what turning the flag off does>
 ```
 
+### 0.11.0 — 2026-12-18 — additive — P5.S1
+
+Propose an owner-only safety report queue, challenge and resolution. The approval is specific to the report decision. A resolution leaves blocks and provider standing unchanged.
+
+Fixtures live in `fixtures/admin.getSafetyReportQueue`, `fixtures/admin.challengeSafetyReportDecision` and `fixtures/admin.decideSafetyReport`. No runtime migration is included. Keep the console disabled until authorization, replay, audit and redaction tests pass.
+
 ### 0.10.0 — 2026-12-14 — additive — P5.S1
 
 Propose authenticated reporting and revisioned blocks, provider visibility and notification preferences. The examples in fixtures/account.* use opaque offer and match references. Deploy services before enabling clients. Keep all four features disabled until authorization, replay and delivery checks pass. Account deletion remains a separate proposal.

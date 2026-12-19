@@ -1,0 +1,12 @@
+{
+  "event_id": "evt_demo",
+  "actor_id": "usr_owner",
+  "role": "owner",
+  "action": "report_resolved",
+  "resource_id": "case_demo",
+  "request_id": "req_demo",
+  "reason": "The review confirmed the disclosure.",
+  "before": "received",
+  "after": "substantiated",
+  "recorded_at": "2026-12-13T15:00:00Z"
+}

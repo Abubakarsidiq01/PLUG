@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PLUG API
-  version: 0.10.0
+  version: 0.11.0
   description: >
     Phase 0 to Phase 5 contract shared by the PLUG iOS app and the modular-monolith backend.
     Source of truth for method, route, auth, request, response, enums and errors
@@ -1152,6 +1152,102 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/RatingConflict' }
+        '413': { $ref: '#/components/responses/ValidationFailed' }
+        '415': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/admin/reports:
+    get:
+      operationId: getSafetyReportQueue
+      summary: Read the oldest fifty unresolved safety reports as owner
+      description: >
+        Only owners with MFA may read this queue. Audit every read. Order by submission time and case ID. Return only unresolved reports. Treat details as private untrusted text. Exclude participant and interaction IDs.
+      security:
+        - plugSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Read the oldest fifty unresolved safety reports as owner
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SafetyReportQueue' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/admin/reports/{case_id}/challenge:
+    post:
+      operationId: challengeSafetyReportDecision
+      summary: Send a five-minute owner approval to staff mail
+      description: >
+        Require owner MFA. Bind a single-use approval to this staff session, report, outcome, reason and revision. Only the latest challenge works for five minutes. Mail the approval, never include it in the response or logs. Audit issuance. Identical retries must not resend mail.
+      security:
+        - plugSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - in: path
+          name: case_id
+          required: true
+          schema: { type: string, pattern: '^case_[A-Za-z0-9-]{1,60}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SafetyReportDecision' }
+      responses:
+        '200':
+          description: Send a five-minute owner approval to staff mail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SafetyReportChallenge' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/SafetyReportConflict' }
+        '413': { $ref: '#/components/responses/ValidationFailed' }
+        '415': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /v1/admin/reports/{case_id}/decision:
+    post:
+      operationId: decideSafetyReport
+      summary: Resolve a safety report as owner
+      description: >
+        Require owner MFA and the matching single-use report approval. Consume it atomically with resolution and an immutable audit event. Preserve the original report. Never change standing or blocks here. Recheck authorization before replay. Identical retries return the original event. A stale revision or a changed payload under the same key returns 409.
+      security:
+        - plugSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - in: path
+          name: case_id
+          required: true
+          schema: { type: string, pattern: '^case_[A-Za-z0-9-]{1,60}$' }
+        - in: header
+          name: X-Report-Approval
+          required: true
+          schema: { type: string, pattern: '^report_[A-Za-z0-9_-]{43,120}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SafetyReportDecision' }
+      responses:
+        '200':
+          description: Resolve a safety report as owner
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SafetyReportEvent' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/SafetyReportConflict' }
         '413': { $ref: '#/components/responses/ValidationFailed' }
         '415': { $ref: '#/components/responses/ValidationFailed' }
         '429': { $ref: '#/components/responses/RateLimited' }
@@ -2390,6 +2486,9 @@ components:
         not_cancelable, idempotency_key_reused, request_in_progress. The client reloads
         GET /v1/requests/{request_id} and follows its next_action.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    SafetyReportConflict:
+      description: Report already resolved, stale revision or retry key reused with different input.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     RatingConflict:
       description: Booking is ineligible, already rated or the submission key was reused with changed input.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
@@ -2541,6 +2640,50 @@ components:
           review: { type: [string, 'null'], maxLength: 1000 }
           dispute_reason: { type: [string, 'null'], maxLength: 500 }
           risk_signal: { enum: [reciprocal, rating_loop, repeat_customer, rapid_ratings, null] }
+    SafetyReportQueue:
+      type: array
+      maxItems: 50
+      items:
+        type: object
+        additionalProperties: false
+        required: [case_id, subject, category, submitted_at, revision, status]
+        properties:
+          case_id: { type: string, pattern: '^case_[A-Za-z0-9-]{1,60}$' }
+          subject: { enum: [interaction, profile, review, scout_task] }
+          category: { enum: [unsafe, harassment, fraud, privacy, other] }
+          detail: { type: string, minLength: 1, maxLength: 500, pattern: '\S' }
+          submitted_at: { type: string, format: date-time }
+          revision: { type: integer, minimum: 1 }
+          status: { enum: [received, reviewing] }
+    SafetyReportChallenge:
+      type: object
+      additionalProperties: false
+      required: [expires_at]
+      properties:
+        expires_at: { type: string, format: date-time }
+    SafetyReportDecision:
+      type: object
+      additionalProperties: false
+      required: [outcome, reason, revision]
+      properties:
+        outcome: { enum: [substantiated, dismissed] }
+        reason: { type: string, minLength: 1, maxLength: 500, pattern: '\S' }
+        revision: { type: integer, minimum: 1 }
+    SafetyReportEvent:
+      type: object
+      additionalProperties: false
+      required: [event_id, actor_id, role, action, resource_id, request_id, reason, before, after, recorded_at]
+      properties:
+        event_id: { type: string, pattern: '^evt_[A-Za-z0-9-]{1,60}$' }
+        actor_id: { type: string, pattern: '^usr_[A-Za-z0-9-]{1,60}$' }
+        role: { const: owner }
+        action: { const: report_resolved }
+        resource_id: { type: string, pattern: '^case_[A-Za-z0-9-]{1,60}$' }
+        request_id: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+        reason: { type: string, minLength: 1, maxLength: 500, pattern: '\S' }
+        before: { enum: [received, reviewing] }
+        after: { enum: [substantiated, dismissed] }
+        recorded_at: { type: string, format: date-time }
     RatingChallenge:
       type: object
       additionalProperties: false
