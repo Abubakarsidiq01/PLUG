@@ -1,5 +1,5 @@
 {
-  "contract_version": "0.10.0",
+  "contract_version": "0.11.0",
   "status": "proposed",
   "clock": "2026-10-01T20:00:10Z",
   "responses": [
@@ -2742,6 +2742,192 @@
       "file": "fixtures/admin.decideRating/transient-error.json",
       "method": "post",
       "path": "/v1/admin/cases/{case_id}/decision",
+      "status": 500,
+      "error_code": "internal_error"
+    },
+    {
+      "file": "fixtures/admin.getSafetyReportQueue/success.json",
+      "method": "get",
+      "path": "/v1/admin/reports",
+      "status": 200
+    },
+    {
+      "file": "fixtures/admin.getSafetyReportQueue/auth-error.json",
+      "method": "get",
+      "path": "/v1/admin/reports",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/admin.getSafetyReportQueue/forbidden.json",
+      "method": "get",
+      "path": "/v1/admin/reports",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/admin.getSafetyReportQueue/ownership-denied.json",
+      "method": "get",
+      "path": "/v1/admin/reports",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/admin.getSafetyReportQueue/rate-limited.json",
+      "method": "get",
+      "path": "/v1/admin/reports",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/admin.getSafetyReportQueue/transient-error.json",
+      "method": "get",
+      "path": "/v1/admin/reports",
+      "status": 500,
+      "error_code": "internal_error"
+    },
+    {
+      "file": "fixtures/admin.challengeSafetyReportDecision/success.json",
+      "method": "post",
+      "path": "/v1/admin/reports/{case_id}/challenge",
+      "status": 200
+    },
+    {
+      "file": "fixtures/admin.challengeSafetyReportDecision/validation-error.json",
+      "method": "post",
+      "path": "/v1/admin/reports/{case_id}/challenge",
+      "status": 400,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/admin.challengeSafetyReportDecision/auth-error.json",
+      "method": "post",
+      "path": "/v1/admin/reports/{case_id}/challenge",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/admin.challengeSafetyReportDecision/forbidden.json",
+      "method": "post",
+      "path": "/v1/admin/reports/{case_id}/challenge",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/admin.challengeSafetyReportDecision/ownership-denied.json",
+      "method": "post",
+      "path": "/v1/admin/reports/{case_id}/challenge",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/admin.challengeSafetyReportDecision/conflict.json",
+      "method": "post",
+      "path": "/v1/admin/reports/{case_id}/challenge",
+      "status": 409,
+      "error_code": "conflict"
+    },
+    {
+      "file": "fixtures/admin.challengeSafetyReportDecision/payload-too-large.json",
+      "method": "post",
+      "path": "/v1/admin/reports/{case_id}/challenge",
+      "status": 413,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/admin.challengeSafetyReportDecision/unsupported-media-type.json",
+      "method": "post",
+      "path": "/v1/admin/reports/{case_id}/challenge",
+      "status": 415,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/admin.challengeSafetyReportDecision/rate-limited.json",
+      "method": "post",
+      "path": "/v1/admin/reports/{case_id}/challenge",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/admin.challengeSafetyReportDecision/transient-error.json",
+      "method": "post",
+      "path": "/v1/admin/reports/{case_id}/challenge",
+      "status": 500,
+      "error_code": "internal_error"
+    },
+    {
+      "file": "fixtures/admin.challengeSafetyReportDecision/unavailable.json",
+      "method": "post",
+      "path": "/v1/admin/reports/{case_id}/challenge",
+      "status": 503,
+      "error_code": "dependency_unavailable"
+    },
+    {
+      "file": "fixtures/admin.decideSafetyReport/success.json",
+      "method": "post",
+      "path": "/v1/admin/reports/{case_id}/decision",
+      "status": 200
+    },
+    {
+      "file": "fixtures/admin.decideSafetyReport/validation-error.json",
+      "method": "post",
+      "path": "/v1/admin/reports/{case_id}/decision",
+      "status": 400,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/admin.decideSafetyReport/auth-error.json",
+      "method": "post",
+      "path": "/v1/admin/reports/{case_id}/decision",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/admin.decideSafetyReport/forbidden.json",
+      "method": "post",
+      "path": "/v1/admin/reports/{case_id}/decision",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/admin.decideSafetyReport/ownership-denied.json",
+      "method": "post",
+      "path": "/v1/admin/reports/{case_id}/decision",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/admin.decideSafetyReport/conflict.json",
+      "method": "post",
+      "path": "/v1/admin/reports/{case_id}/decision",
+      "status": 409,
+      "error_code": "conflict"
+    },
+    {
+      "file": "fixtures/admin.decideSafetyReport/payload-too-large.json",
+      "method": "post",
+      "path": "/v1/admin/reports/{case_id}/decision",
+      "status": 413,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/admin.decideSafetyReport/unsupported-media-type.json",
+      "method": "post",
+      "path": "/v1/admin/reports/{case_id}/decision",
+      "status": 415,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/admin.decideSafetyReport/rate-limited.json",
+      "method": "post",
+      "path": "/v1/admin/reports/{case_id}/decision",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/admin.decideSafetyReport/transient-error.json",
+      "method": "post",
+      "path": "/v1/admin/reports/{case_id}/decision",
       "status": 500,
       "error_code": "internal_error"
     }

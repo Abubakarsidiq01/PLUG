@@ -60,9 +60,39 @@ class IdentityRepository {
         jdbc.update("UPDATE users SET account_type = ?, updated_at = now() WHERE id = ?", type.storage(), userId);
     }
 
+    // Take the same account lock as provider and Scout writes before checking the session.
+    Optional<UserRow> lockForDeletion(String userId, String sessionId) {
+        var user = jdbc.query("""
+                SELECT id,account_type,status,created_at FROM users
+                WHERE id=? AND status='active' AND account_type NOT IN ('guest','staff') FOR UPDATE
+                """, USER, userId).stream().findFirst();
+        if (user.isEmpty() || jdbc.queryForList("""
+                SELECT id FROM sessions WHERE id=? AND user_id=? AND revoked_at IS NULL
+                AND access_expires_at>clock_timestamp() FOR UPDATE
+                """, sessionId, userId).isEmpty()) return Optional.empty();
+        return user;
+    }
+
     void markDeleted(String userId) {
         jdbc.update("UPDATE users SET status = 'deleted', deleted_at = now(), updated_at = now()"
                 + " WHERE id = ? AND status = 'active'", userId);
+    }
+
+    void clearLiveAccountData(String userId) {
+        jdbc.update("DELETE FROM identities WHERE user_id=?", userId);
+        jdbc.update("DELETE FROM scout_presence WHERE user_id=?", userId);
+        jdbc.update("DELETE FROM scout_preferences WHERE user_id=?", userId);
+        jdbc.update("UPDATE live_checks SET stopped=true WHERE requester=? AND NOT stopped", userId);
+        jdbc.update("""
+                UPDATE scout_tasks SET canceled=true WHERE reply IS NULL AND
+                (scout=? OR check_id IN (SELECT id FROM live_checks WHERE requester=?))
+                """, userId, userId);
+        jdbc.update("UPDATE scout_tasks SET initials=NULL WHERE scout=?", userId);
+        // Preserve historical score references. Exclude the profile from new work.
+        jdbc.update("""
+                UPDATE provider_profiles SET accepting=false,business='{}'::jsonb,licence_ref=NULL,
+                updated_at=now() WHERE user_id=?
+                """, userId);
     }
 
     // Recording the same version twice is not an error: a client that retries after a

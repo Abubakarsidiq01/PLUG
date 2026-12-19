@@ -42,6 +42,7 @@
 		C10000000000000000000004 /* Resources/provider_match.caf in Resources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000003 /* Resources/provider_match.caf */; };
 		D20000000000000000001001 /* Features/Requests/RequestModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000001 /* Features/Requests/RequestModels.swift */; };
 		D20000000000000000001002 /* Features/Requests/RequestService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000002 /* Features/Requests/RequestService.swift */; };
+		D50000000000000000991002 /* Features/Profile/AccountControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50000000000000000990002 /* Features/Profile/AccountControls.swift */; };
 		D20000000000000000001003 /* Features/Requests/RequestModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000003 /* Features/Requests/RequestModel.swift */; };
 		D20000000000000000001004 /* Features/Requests/RequestLocationModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000004 /* Features/Requests/RequestLocationModel.swift */; };
 		D20000000000000000001005 /* Features/Requests/AskView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000005 /* Features/Requests/AskView.swift */; };
@@ -131,6 +132,7 @@
 		C10000000000000000000003 /* Resources/provider_match.caf */ = {isa = PBXFileReference; lastKnownFileType = audio.caf; path = Resources/provider_match.caf; sourceTree = "<group>"; };
 		D20000000000000000000001 /* Features/Requests/RequestModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/RequestModels.swift; sourceTree = "<group>"; };
 		D20000000000000000000002 /* Features/Requests/RequestService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/RequestService.swift; sourceTree = "<group>"; };
+		D50000000000000000990002 /* Features/Profile/AccountControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Profile/AccountControls.swift; sourceTree = "<group>"; };
 		D20000000000000000000003 /* Features/Requests/RequestModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/RequestModel.swift; sourceTree = "<group>"; };
 		D20000000000000000000004 /* Features/Requests/RequestLocationModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/RequestLocationModel.swift; sourceTree = "<group>"; };
 		D20000000000000000000005 /* Features/Requests/AskView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/AskView.swift; sourceTree = "<group>"; };
@@ -212,6 +214,7 @@
 				D20000000000000000000004 /* Features/Requests/RequestLocationModel.swift */,
 				D20000000000000000000003 /* Features/Requests/RequestModel.swift */,
 				D20000000000000000000002 /* Features/Requests/RequestService.swift */,
+				D50000000000000000990002 /* Features/Profile/AccountControls.swift */,
 				D20000000000000000000001 /* Features/Requests/RequestModels.swift */,
 				000000000000000000047006 /* App */,
 				000000000000000000047007 /* Core/Networking */,
@@ -497,6 +500,7 @@
 				D20000000000000000001004 /* Features/Requests/RequestLocationModel.swift in Sources */,
 				D20000000000000000001003 /* Features/Requests/RequestModel.swift in Sources */,
 				D20000000000000000001002 /* Features/Requests/RequestService.swift in Sources */,
+				D50000000000000000991002 /* Features/Profile/AccountControls.swift in Sources */,
 				D20000000000000000001001 /* Features/Requests/RequestModels.swift in Sources */,
 				000000000000000000041001 /* PlugApp.swift in Sources */,
 				000000000000000000041002 /* AppEnvironment.swift in Sources */,

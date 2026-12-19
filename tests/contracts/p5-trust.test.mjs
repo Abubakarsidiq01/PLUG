@@ -181,3 +181,52 @@ test('Safety reports and receipts cannot use account IDs as interaction referenc
   assert(pattern.test('off_demo') && pattern.test('mat_demo'));
   assert(!pattern.test('usr_other') && !pattern.test('mat_../other'));
 });
+
+test('Safety queue exposes only pending reports and omits structured participant references', () => {
+  const path = '/v1/admin/reports';
+  assert.deepEqual(contract.paths[path].get.security, [{ plugSession: [] }]);
+  assert.equal(responseSchema(path, 'get', 200), 'SafetyReportQueue');
+  const [row] = readJSON('fixtures/admin.getSafetyReportQueue/success.json');
+  for (const field of ['subject', 'category', 'detail']) {
+    assert.deepEqual(contract.components.schemas.SafetyReportQueue.items.properties[field],
+      contract.components.schemas.SafetyReport.properties[field]);
+  }
+  validateSchema('SafetyReportQueue', []);
+  validateSchema('SafetyReportQueue', [{ ...row, status: 'reviewing' }]);
+  for (const patch of [{ status: 'resolved' }, { reporter: 'usr_demo' }, { reference_id: 'off_demo' },
+    { target_id: 'usr_other' }, { revision: 0 }, { detail: ' ' }]) {
+    assert.throws(() => validateSchema('SafetyReportQueue', [{ ...row, ...patch }]));
+  }
+  assert.throws(() => validateSchema('SafetyReportQueue', Array(51).fill(row)));
+});
+
+test('Report approval is separate from rating approval and uses the same decision body at both steps', () => {
+  const path = '/v1/admin/reports/{case_id}/';
+  for (const step of ['challenge', 'decision']) {
+    const op = contract.paths[path + step].post;
+    assert.deepEqual(op.security, [{ plugSession: [] }]);
+    assert(op.parameters.some(p => p.$ref === '#/components/parameters/IdempotencyKeyHeader'));
+    assert.equal(op.requestBody.content['application/json'].schema.$ref, '#/components/schemas/SafetyReportDecision');
+    assert.equal(responseSchema(path + step, 'post', 409), 'Error');
+  }
+  const approval = contract.paths[path + 'decision'].post.parameters.find(p => p.name === 'X-Report-Approval');
+  assert(approval.required);
+  const valid = new RegExp(approval.schema.pattern);
+  assert(valid.test('report_' + 'x'.repeat(43)));
+  assert(!valid.test('approval_' + 'x'.repeat(43)));
+  assert.throws(() => validateSchema('SafetyReportChallenge', { expires_at: '2026-12-18T00:00:00Z', token: 'secret' }));
+  const body = { outcome: 'substantiated', reason: 'Disclosure verified', revision: 1 };
+  validateSchema('SafetyReportDecision', body);
+  validateSchema('SafetyReportDecision', { ...body, outcome: 'dismissed' });
+  for (const patch of [{ reason: ' ' }, { reason: undefined }, { revision: 0 }, { outcome: 'suspend' }, { role: 'owner' }]) {
+    assert.throws(() => validateSchema('SafetyReportDecision', { ...body, ...patch }));
+  }
+});
+
+test('Safety events identify the deciding owner and preserve only the permitted transition', () => {
+  const event = readJSON('fixtures/admin.decideSafetyReport/success.json');
+  for (const patch of [{ role: 'staff' }, { before: 'resolved' }, { after: 'suspended' },
+    { action: 'case_decision' }, { detail: 'private' }, { request_id: '' }]) {
+    assert.throws(() => validateSchema('SafetyReportEvent', { ...event, ...patch }));
+  }
+});

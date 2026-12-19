@@ -171,9 +171,12 @@ public class AccountService {
     // one of the two leaves a live credential pointing at a deleted account.
     @Transactional
     public void deleteAccount(PlugPrincipal principal) {
-        UserRow user = requireActive(principal.userId());
+        if (!principal.hasScope(PlugPrincipal.SCOPE_MEMBER)) throw ApiException.forbidden("Member session required.");
+        UserRow user = identities.lockForDeletion(principal.userId(), principal.sessionId()).orElseThrow(
+                () -> ApiException.unauthenticated("Your session has ended. Sign in again."));
         sessions.revokeAllForUser(user.id(), user.type(), "account_deleted");
         identities.markDeleted(user.id());
+        identities.clearLiveAccountData(user.id());
         audit.record(user.id(), user.type().storage(), "account.deleted", "user", user.id(), null);
     }
 

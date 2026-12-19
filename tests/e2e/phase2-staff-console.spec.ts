@@ -186,14 +186,15 @@ for (const [name, path, title] of [
   ["staff-sign-in", "/admin/login", "Admin"],
   ["staff-invitation", "/staff/accept", "Staff invitation"],
   ["staff-console", "/admin", "Classifier inspector"],
+  ["staff-providers", "/admin/providers", "Providers"],
   ["staff-people", "/admin/staff", "Staff"],
 ] as const) {
   test(`${name} has no accessibility violations and no sideways page scroll`, async ({ page }, testInfo) => {
     test.slow();
-    if (path === "/admin" || path === "/admin/staff") {
+    if (path === "/admin" || path === "/admin/staff" || path === "/admin/providers") {
       await signIn(page);
       await expect(page).toHaveURL(`${site}/admin`);
-      if (path === "/admin/staff") await page.goto(`${site}${path}`);
+      if (path !== "/admin") await page.goto(`${site}${path}`);
     } else await page.goto(`${site}${path}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     // After signing in, the new page's title arrives a moment after its heading.
@@ -226,4 +227,25 @@ test("owner reviews a disputed rating and confirms the decision", async ({ page 
   await dispute.getByRole("button", { name: "Record decision" }).click();
   await expect(dispute.getByRole("status")).toHaveText("Decision recorded.");
   expect(page.url()).not.toContain("approval_");
+});
+
+test("owner inspects provider scores without treating missing evidence as zero", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("link", { name: "Providers" }).click();
+  await expect(page.getByText("Fresh Line Studio")).toBeVisible();
+  await page.getByText("Trust score · 94/100").click();
+  await expect(page.getByText("Not enough evidence").first()).toBeVisible();
+  await expect(page.getByText("Trust score · Too new")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.getByRole("link", { name: "Next providers" }).click();
+  await expect(page.getByText("No providers on this page.")).toBeVisible();
+  await page.getByRole("link", { name: "Back to first page" }).click();
+  await expect(page.getByText("Fresh Line Studio")).toBeVisible();
+});
+
+test("a staff reader cannot see provider records", async ({ page }) => {
+  await signIn(page, "reader@example.com");
+  await page.getByRole("link", { name: "Providers" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "An owner account is required." })).toBeVisible();
+  await expect(page.getByText("Fresh Line Studio")).toHaveCount(0);
 });

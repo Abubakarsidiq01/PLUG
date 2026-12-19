@@ -1,0 +1,11 @@
+[
+  {
+    "case_id": "case_demo",
+    "subject": "interaction",
+    "category": "privacy",
+    "detail": "Contact details were shared.",
+    "submitted_at": "2026-12-13T14:00:00Z",
+    "revision": 1,
+    "status": "received"
+  }
+]

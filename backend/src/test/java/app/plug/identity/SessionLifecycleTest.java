@@ -2,11 +2,13 @@ package app.plug.identity;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import app.plug.foundation.ApiException;
 import app.plug.security.PlugPrincipal;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +18,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 class SessionLifecycleTest extends IdentityTestSupport {
     @Autowired AccountService accounts;
 
+    @org.junit.jupiter.api.AfterEach
+    void removeDeletionPlace() {
+        jdbc.update("DELETE FROM scout_tasks WHERE check_id='chk_deletion'");
+        jdbc.update("DELETE FROM live_checks WHERE id='chk_deletion'");
+        jdbc.update("DELETE FROM scout_presence WHERE place_id='plc_deletion'");
+        jdbc.update("DELETE FROM live_places WHERE place_id='plc_deletion'");
+        jdbc.update("DELETE FROM places WHERE id='plc_deletion'");
+    }
+
     @Test
     void accountDeletionRevokesEveryDeviceWithoutAffectingAnotherAccount() throws Exception {
         var first = memberSession("+15551260006");
@@ -23,6 +34,30 @@ class SessionLifecycleTest extends IdentityTestSupport {
         var unrelated = memberSession("+15551260007");
         String userId = first.get("account").get("user_id").asText();
         assertEquals(userId, second.get("account").get("user_id").asText());
+
+        jdbc.update("""
+                INSERT INTO scout_preferences(user_id,enabled,initials,available_until)
+                VALUES (?, true, 'AB', now()+interval '10 minutes')
+                """, userId);
+        jdbc.update("""
+                INSERT INTO places(id,name,address,category,location)
+                VALUES('plc_deletion','Removal fixture','Test','barber',ST_Point(-92,32,4326)::geography)
+                """);
+        jdbc.update("INSERT INTO live_places(place_id,approved) VALUES('plc_deletion',true)");
+        jdbc.update("INSERT INTO scout_presence VALUES (?,'plc_deletion',now()+interval '10 minutes')", userId);
+        jdbc.update("""
+                INSERT INTO live_checks(id,requester,place_id,topic,started_at,expires_at)
+                VALUES('chk_deletion',?,'plc_deletion','line',now(),now()+interval '10 minutes')
+                """, userId);
+        jdbc.update("""
+                INSERT INTO scout_tasks(id,check_id,scout,invited_at)
+                VALUES('tsk_deletion','chk_deletion',?,now())
+                """, unrelated.get("account").get("user_id").asText());
+        jdbc.update("""
+                INSERT INTO provider_profiles(user_id,travel_radius_m,base_location,location_precision,
+                    time_zone,created_at,updated_at,licence_ref,business)
+                VALUES (?,500,ST_Point(-92,32,4326)::geography,'coarse','UTC',now(),now(),'test','{"name":"Pilot"}')
+                """, userId);
 
         // Exercise the transactional service; a public deletion endpoint is not yet
         // in the frozen contract. Verify its effects through real HTTP authentication.
@@ -36,12 +71,39 @@ class SessionLifecycleTest extends IdentityTestSupport {
                     .andExpect(status().isUnauthorized());
         }
         get("/v1/me", accessTokenOf(unrelated)).andExpect(status().isOk());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM identities WHERE user_id=?", Integer.class, userId));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM scout_presence WHERE user_id=?", Integer.class, userId));
+        assertEquals(true, jdbc.queryForObject("SELECT stopped FROM live_checks WHERE id='chk_deletion'", Boolean.class));
+        assertEquals(true, jdbc.queryForObject("SELECT canceled FROM scout_tasks WHERE id='tsk_deletion'", Boolean.class));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM scout_preferences WHERE user_id=?", Integer.class, userId));
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM provider_profiles WHERE user_id=? AND NOT accepting
+                AND licence_ref IS NULL AND business='{}'::jsonb
+                """, Integer.class, userId));
         assertEquals("deleted", jdbc.queryForObject(
                 "SELECT status FROM users WHERE id = ?", String.class, userId));
         assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM sessions WHERE user_id = ?"
                 + " AND revoked_at IS NOT NULL AND revoked_reason = 'account_deleted'", Integer.class, userId));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM audit_events"
                 + " WHERE action = 'account.deleted' AND resource_id = ?", Integer.class, userId));
+    }
+
+    @Test
+    void staleOrUnrelatedSessionCannotTriggerDeletion() throws Exception {
+        var mine = memberSession("+15551260008");
+        var other = memberSession("+15551260009");
+        String id = mine.get("account").get("user_id").asText();
+        String session = sessionIdOf(mine);
+        String unrelated = sessionIdOf(other);
+        assertThrows(ApiException.class, () -> accounts.deleteAccount(
+                new PlugPrincipal(id, unrelated, Set.of(PlugPrincipal.SCOPE_MEMBER), false)));
+        get("/v1/me", accessTokenOf(mine)).andExpect(status().isOk());
+        delete("/v1/me/sessions/" + session, accessTokenOf(mine)).andExpect(status().isNoContent());
+        assertThrows(ApiException.class, () -> accounts.deleteAccount(
+                new PlugPrincipal(id, session, Set.of(PlugPrincipal.SCOPE_MEMBER), false)));
+        assertEquals("active", jdbc.queryForObject("SELECT status FROM users WHERE id=?", String.class, id));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM identities WHERE user_id=?", Integer.class, id));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE action='account.deleted'", Integer.class));
     }
 
     @Test
