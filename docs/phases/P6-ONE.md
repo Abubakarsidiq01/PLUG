@@ -15,7 +15,7 @@ This is the phase that decides whether the beta is a product or a demonstration.
 - **Load-test the session lookup.** PLUG's access tokens are opaque and resolved
   against the `sessions` table on every authenticated request — one indexed read
   plus one `last_used_at` write (ADR-006). That was a deliberate trade for
-  instant revocation and it has never been measured. If it turns out to be a
+  instant revocation. Local session reads are measured in the [load drill](../../evidence/P6/local-load.md). Confirm the results on staging. If it turns out to be a
   bottleneck, the answer is a cache in front of the read, not claims the server
   cannot withdraw.
 - **Confirm the opportunistic sweeps hold under load.** `phone_challenges` and
@@ -54,6 +54,15 @@ you go, and open one pull request per step or per small group of related steps.
 - [ ] **P6.S8** — Define the deployment and rollback strategy and rehearse the rollback in staging. Do not claim zero downtime until it is proven.
 
 ---
+
+### Local rehearsals on December 19, 2026
+
+- [API load and worker rotation](../../evidence/P6/local-load.md)
+- [Pool saturation and recovery](../../evidence/P6/local-saturation.md)
+- [Webhook replay and outbound backlog](../../evidence/P6/webhook-burst.md)
+- [Backup restore](../../evidence/P6/local-restore.md)
+
+Keep the staging checks below open. The local drills use disposable databases and simulated dependencies.
 
 ## 3. Owner review
 

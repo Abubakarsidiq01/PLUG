@@ -12,13 +12,13 @@ See [simulator evidence](../../evidence/P4/ios/README.md) for source initials, r
 
 ## 0. Before any code — the contract
 
-The owner approved the [P4.S1 rules](../../contracts/proposals/p4/README.md) on December 13, 2026 with four new Live Checks per requester per rolling hour. Local version 0.8.0 awaits CI and merge. Person One prepares a contract pull request with examples and regression tests covering the following items.
+The owner approved the [P4.S1 rules](../../contracts/proposals/p4/README.md) on December 13, 2026 with four new Live Checks per requester per rolling hour. PR #85 merged OpenAPI 0.8.0 with examples and regression tests for the following items.
 
 - Observation and evidence schema, place identifiers
 - Live Check states, structured answer options, freshness windows
 - Scout eligibility, notification payload, credit rules
 - `GET /v1/now` and the Live Check creation and status endpoints
-- Reuse existing place IDs, `PlaceQuestion`, `PlaceAnswer` and `WebAnswer`. Resolve the manual’s explicit `verified: false` requirement alongside the existing `truth_label: not_verified` in the contract PR.
+- Reuse existing place IDs, `PlaceQuestion`, `PlaceAnswer` and `WebAnswer`. Keep `verified: false` alongside `truth_label: not_verified` for web results.
 - Specify contributor initials and answer ages without disclosing requester identity, exact coordinates or account identifiers.
 
 Merge the contract through the existing review and CI process before implementing changes. Keep branch protections in place.
@@ -27,7 +27,7 @@ Merge the contract through the existing review and CI process before implementin
 
 ## Local pilot progress
 
-[Simulator screenshots and local test instructions](../../evidence/P4/ios/README.md) cover the requester flow, nearby assignment, ten-minute opt-in, task answers, expiry, duplicate receipts and rolling quota. These changes are isolated behind a disabled flag. S1 still needs the integration PR and CI. Local work has reached S9. The app handles a validated task link and refreshes open questions in the foreground. APNs delivery is deferred with the Apple team setup. The public directory is a pilot allowlist. Ask now reads current evidence and offers a branch review for recognized public place questions. Only the explicit Start Live Check button sends invitations.
+[Simulator screenshots and local test instructions](../../evidence/P4/ios/README.md) cover the requester flow, nearby assignment, ten-minute opt-in, task answers, expiry, duplicate receipts and rolling quota. These changes are isolated behind a disabled flag. The app handles a validated task link and refreshes open questions in the foreground. APNs delivery is deferred with the Apple team setup. The public directory is a pilot allowlist. Ask now reads current evidence and offers a branch review for recognized public place questions. Only the explicit Start Live Check button sends invitations.
 
 ## 1. Environment
 
@@ -45,7 +45,7 @@ Use the Plug scheme and [local iOS configuration](../../ios/README.md). For data
 Each line is one state token. Do them in order, update `PROJECT_STATE.json` as
 you go, and open one pull request per step or per small group of related steps.
 
-- [ ] **P4.S1** — Freeze the observation and evidence schema, place IDs, Live Check states, structured answer options, freshness windows and credit rules.
+- [x] **P4.S1** — Freeze the observation and evidence schema, place IDs, Live Check states, structured answer options, freshness windows and credit rules.
 - [ ] **P4.S2** — Implement the observation source hierarchy and deterministic truth labels. Expired evidence cannot remain Confirmed.
 - [ ] **P4.S3** — Implement the eligible-scout query with privacy protection and notification caps.
 - [ ] **P4.S4** — Implement an append-only, idempotent credit ledger with anti-reward-farming checks.

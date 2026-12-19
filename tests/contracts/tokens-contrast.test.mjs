@@ -12,8 +12,9 @@ function luminance(hex) {
   const [r, g, b] = [1, 3, 5].map((i) => lin(parseInt(hex.slice(i, i + 2), 16) / 255));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
-const ratio = (a, b) => {
-  const [hi, lo] = [luminance(get(a)), luminance(get(b))].sort((x, y) => y - x);
+const ratio = (a, b) => contrast(get(a), get(b));
+const contrast = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 };
 
@@ -49,4 +50,15 @@ for (const fg of ["ink.400", "brand.brass"]) {
 test("the self-check matches the WCAG reference ratio", () => {
   color.__black = "#000000"; color.__white = "#FFFFFF";
   assert.equal(ratio("__black", "__white").toFixed(1), "21.0");
+});
+
+test("Signal styles resolve their design tokens and keep AA text contrast", () => {
+  const read = path => readFileSync(new URL("../../" + path, import.meta.url), "utf8");
+  const styles = ["web/src/app/globals.css", "web/src/app/signal.css", "design/generated/tokens.css"].map(read).join("\n");
+  const defined = new Set([...styles.matchAll(/(--[\w-]+)\s*:/g)].map(match => match[1]));
+  defined.add("--font-bricolage"); // next/font
+  for (const [, name] of styles.matchAll(/var\((--[\w-]+)/g)) assert.ok(defined.has(name), name);
+  const { signal } = JSON.parse(read("design/tokens.json")).web;
+  assert.ok(contrast(signal.ink, signal[500]) >= 4.5);
+  assert.ok(contrast(signal.deep, color.paper) >= 4.5);
 });

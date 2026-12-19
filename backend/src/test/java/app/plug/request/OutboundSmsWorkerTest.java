@@ -115,6 +115,25 @@ class OutboundSmsWorkerTest extends TwilioWebhookBase {
                 "sms_keyword", s.phone().substring(s.phone().length() - 2));
     }
 
+    @Test void unrenderableHeadOfBacklogFailsOnceAndDoesNotBlockLaterBatches() throws Exception {
+        Sup s = supplier("granted");
+        String bad = queue(s, "outreach", "{}", "now() - interval '2 minutes'");
+        List<String> valid = new ArrayList<>();
+        for (int n = 0; n < 29; n++) valid.add(queue(s, "offer_incomplete"));
+
+        assertThat(worker.sendDue()).isEqualTo(9);
+        assertThat(status(bad)).isEqualTo("failed");
+        assertThat(worker.sendDue()).isEqualTo(10);
+        assertThat(worker.sendDue()).isEqualTo(10);
+        assertThat(worker.sendDue()).isZero();
+        assertThat(attempts(bad)).isOne();
+        assertThat(gateway.sent).hasSize(valid.size());
+        for (String id : valid) {
+            assertThat(status(id)).isEqualTo("sent");
+            assertThat(attempts(id)).isOne();
+        }
+    }
+
     @Test void aTickSendsAtMostTenDueRowsAndTheNextTickTheRest() throws Exception {
         Sup s = supplier("granted");
         List<String> ids = new ArrayList<>();

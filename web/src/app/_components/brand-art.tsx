@@ -33,10 +33,18 @@ export function PlugMarkAnimated({ className }: { className?: string }) {
 export function Logo() {
   return (
     <Link href="/" className="logo">
-      <svg className="logo-type" viewBox="34 0 674 256" aria-hidden="true" focusable="false">
-        <g fill="currentColor">
+      <Wordmark />
+      <span className="visually-hidden">PLUG home</span>
+    </Link>
+  );
+}
+
+export function Wordmark({ width, ink = "currentColor", dot }: { width?: number; ink?: string; dot?: string }) {
+  return (
+      <svg className="logo-type" width={width} height={width && width * 256 / 674} viewBox="34 0 674 256" aria-hidden="true" focusable="false">
+        <g fill={ink}>
           <path fillRule="evenodd" d={BODY} />
-          <circle cx="134" cy="104" r="21" />
+          <circle cx="134" cy="104" r="21" fill={dot} />
           <path transform="translate(234 0)" d="M0 32H44V136H100V176H0Z" />
           <path transform="translate(358 0)" d="M0 32H44V112A22 22 0 0 0 88 112V32H132V112A66 66 0 0 1 0 112Z" />
           <g transform="translate(514 0)">
@@ -45,7 +53,5 @@ export function Logo() {
           </g>
         </g>
       </svg>
-      <span className="visually-hidden">PLUG home</span>
-    </Link>
   );
 }

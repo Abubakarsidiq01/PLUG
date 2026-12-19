@@ -262,6 +262,46 @@ class TwilioWebhookTest extends TwilioWebhookBase {
                 Integer.class)).isPositive();
     }
 
+    // Launch only against a new isolated PostGIS instance. Delivery stays on the simulator.
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "PLUG_LOCAL_WEBHOOK_DRILL", matches = "YES")
+    void oneMinuteOfConcurrentRetriesClaimsEveryMessageOnce() throws Exception {
+        int concurrency = 100;
+        long started = System.nanoTime();
+        int rounds = 0;
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(concurrency)) {
+            do {
+                long tick = System.nanoTime();
+                var supplier = seed("granted");
+                int before = events(supplier);
+                String sid = newSid();
+                boolean carrierReplies = rounds % 2 == 0;
+                var form = inboundForm(sid, supplier.phone(), carrierReplies ? "STOP" : "please stop texting me");
+                var barrier = new java.util.concurrent.CountDownLatch(1);
+                var calls = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+                for (int n = 0; n < concurrency; n++) {
+                    calls.add(pool.submit(() -> {
+                        barrier.await();
+                        emptyTwiml(signed(INBOUND, form));
+                        return null;
+                    }));
+                }
+                barrier.countDown();
+                for (var call : calls) call.get(15, java.util.concurrent.TimeUnit.SECONDS);
+                assertThat(claims(sid)).isOne();
+                assertThat(consent(supplier)).isEqualTo("revoked");
+                assertThat(events(supplier)).isEqualTo(before + 1);
+                assertThat(outbox(supplier, "stop_confirm", "queued")).isEqualTo(carrierReplies ? 0 : 1);
+                rounds++;
+                long remaining = 1_000_000_000L - (System.nanoTime() - tick);
+                if (remaining > 0) java.util.concurrent.TimeUnit.NANOSECONDS.sleep(remaining);
+            } while (System.nanoTime() - started < 60_000_000_000L);
+        }
+        assertThat(logRows()).isEqualTo(rounds * concurrency);
+        System.out.printf("Webhook drill: %d deliveries, %d transitions, %d duplicates%n",
+                rounds * concurrency, rounds, rounds * (concurrency - 1));
+    }
+
     @Test void aClaimOlderThanSevenDaysIsSweptAndThatMessageSidIsProcessedAgain() throws Exception {
         Sup s = seed("granted");
         String old = newSid(), reused = newSid();

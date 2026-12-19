@@ -68,6 +68,12 @@ for (const [name, spring] of namedSprings()) {
   cssLines.push(`  --motion-spring-${kebabCase(name)}-response: ${spring.response};`);
   cssLines.push(`  --motion-spring-${kebabCase(name)}-damping: ${spring.damping};`);
 }
+for (const [name, value] of Object.entries(tokens.web.signal)) {
+  cssLines.push(`  --color-signal-${name}: ${value};`);
+}
+for (const [name, value] of Object.entries(tokens.web.mark)) {
+  cssLines.push(`  --motion-mark-${kebabCase(name)}: ${value}ms;`);
+}
 cssLines.push(`  --motion-easing: ${tokens.motion.easing};`);
 cssLines.push(`  --elevation-flat: ${resolveRef(tokens.elevation.flat)};`);
 for (const [name, value] of edges()) {

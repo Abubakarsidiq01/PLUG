@@ -766,7 +766,7 @@ public class RequestService {
                         + " AND v.status='pending' AND v.confirm_by<=?))"
                         + " OR (status='confirmed' AND EXISTS (SELECT 1 FROM request_reservations v JOIN request_offers o ON o.id=v.offer_id"
                         + " WHERE v.request_id=requests.id AND v.status='confirmed' AND o.available_at + interval '3 hours'<=?)))"
-                        + " AND NOT (id = ANY(?)) ORDER BY updated_at,id LIMIT 1 FOR UPDATE SKIP LOCKED", String.class,
+                        + " AND NOT (id = ANY(?)) ORDER BY greatest(updated_at,worker_checked_at),id LIMIT 1 FOR UPDATE SKIP LOCKED", String.class,
                         time(now), time(now), time(now.minus(MatchService.FANOUT_STOP)), time(now), time(now),
                         (Object) done.toArray(String[]::new));
                 if (ids.isEmpty()) return null;
@@ -783,6 +783,8 @@ public class RequestService {
                     case "ranked" -> matches.expand(resource);
                     default -> { }
                 }
+                // Rotate even when no reply arrived. Otherwise one full waiting batch blocks new work.
+                jdbc.update("UPDATE requests SET worker_checked_at=clock_timestamp() WHERE id=?", id);
                 return id;
             });
             if (worked == null) break;

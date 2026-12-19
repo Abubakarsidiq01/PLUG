@@ -13,7 +13,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 // Turns a bearer token into an authenticated caller, or leaves the request anonymous so
-// the filter chain's deny-by-default rule refuses it. It never writes a response itself:
+// the filter chain's deny-by-default rule refuses it. Invalid credentials stay anonymous:
 // one entry point produces every 401 in the service, which is how the body, the status and
 // the WWW-Authenticate header stay identical whatever the reason for the refusal.
 //
@@ -24,7 +24,15 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
 
     private final ObjectProvider<SessionAuthenticator> authenticator;
 
-    public SessionAuthenticationFilter(ObjectProvider<SessionAuthenticator> authenticator) {
+    @FunctionalInterface
+    public interface LookupFailure {
+        void respond(HttpServletRequest request, HttpServletResponse response) throws IOException;
+    }
+
+    private final LookupFailure lookupFailure;
+
+    public SessionAuthenticationFilter(ObjectProvider<SessionAuthenticator> authenticator, LookupFailure lookupFailure) {
+        this.lookupFailure = lookupFailure;
         this.authenticator = authenticator;
     }
 
@@ -34,7 +42,15 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
         SessionAuthenticator sessions = authenticator.getIfAvailable();
         String token = bearerToken(request);
         if (sessions != null && token != null && isUnauthenticated()) {
-            sessions.authenticate(token).ifPresent(principal -> {
+            java.util.Optional<PlugPrincipal> resolved;
+            try {
+                resolved = sessions.authenticate(token);
+            } catch (org.springframework.dao.DataAccessException | org.springframework.transaction.TransactionException failure) {
+                // A failed lookup cannot authenticate or invalidate a session. Stop before controller dispatch.
+                lookupFailure.respond(request, response);
+                return;
+            }
+            resolved.ifPresent(principal -> {
                 var authorities = principal.scopes().stream()
                         .map(scope -> (org.springframework.security.core.GrantedAuthority)
                                 new SimpleGrantedAuthority("SCOPE_" + scope))

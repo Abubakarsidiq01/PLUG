@@ -1,12 +1,13 @@
+import { publicMetadata } from "../../lib/public-metadata";
 import type { Metadata } from "next";
 import { LegalPage } from "../_components/legal-page";
 import { CONTACT_EMAIL } from "../_components/site-chrome";
 import legal from "../../content/legal-starter.json";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = publicMetadata("/support", {
   title: "Support",
   description: "How to contact PLUG about the private test, your account, privacy or a security concern.",
-};
+});
 
 // §15.2: Support's one primary action is "Contact support". It opens a real
 // mailto: to the operator's confirmed inbox; there is no form or ticket system.

@@ -110,6 +110,14 @@
   --motion-spring-key-damping: 0.85;
   --motion-spring-sheet-response: 0.45;
   --motion-spring-sheet-damping: 0.9;
+  --color-signal-500: #FF2E8B;
+  --color-signal-deep: #B5064C;
+  --color-signal-ink: #15110F;
+  --motion-mark-dot: 240ms;
+  --motion-mark-ring-delay: 200ms;
+  --motion-mark-ring: 400ms;
+  --motion-mark-body-delay: 450ms;
+  --motion-mark-body: 650ms;
   --motion-easing: cubic-bezier(0.2, 0, 0, 1);
   --elevation-flat: 1px solid var(--color-rule-200);
   --elevation-key-edge: 0px;

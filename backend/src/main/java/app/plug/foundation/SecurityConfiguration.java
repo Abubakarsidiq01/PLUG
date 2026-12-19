@@ -128,7 +128,8 @@ public class SecurityConfiguration {
     // then be skipped inside the chain because OncePerRequestFilter had already seen the
     // request. Constructing it in place keeps it in exactly one chain.
     private SessionAuthenticationFilter sessionFilter(ObjectProvider<SessionAuthenticator> authenticator) {
-        return new SessionAuthenticationFilter(authenticator);
+        return new SessionAuthenticationFilter(authenticator, (request, response) ->
+                HttpErrors.write(request, response, 500, "internal_error", "The request could not be completed."));
     }
 
     @Bean

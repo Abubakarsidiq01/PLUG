@@ -1,7 +1,7 @@
 # PLUG web
 
-Person Two owns this Next.js public site and protected admin shell. Read
-`PROJECT_STATE.json` and `docs/phases/P2-TWO.md` before making changes.
+[Person One](../docs/OWNERSHIP.md) owns this Next.js public site and protected admin shell. Read
+`PROJECT_STATE.json` and `docs/phases/P6-TWO.md` before making changes.
 The current site includes the home, Terms, Privacy and Support pages and the staff
 console under `/admin`, which is closed unless the server is given `PLUG_API_URL`.
 Phase 2 request screens belong to iOS.
@@ -31,6 +31,12 @@ production-built copy of the site on port 3101 that points at it, so the first l
 includes one `next build`. Set `PLUG_WEB_URL` explicitly to test an existing deployment
 without starting a local server. In PowerShell, set environment variables using
 `$env:CI = "true"` or `$env:PLUG_WEB_URL = "https://your-current-web-deployment"`.
+
+## Public metadata
+
+Set `NEXT_PUBLIC_SITE_URL` at build time to the approved public HTTPS origin, without a path, only for a site intended for indexing. Leave it unset for private builds. Local builds default to localhost and tell crawlers to stay out. Rebuild when the origin changes.
+
+The sitemap lists Home, Privacy, Terms and Support. Their canonical and social URLs come from that configuration. The shared 1200 × 630 preview uses the same SVG wordmark as the site. Staff and preview routes retain separate access and indexing rules. Robots directives never authorize access.
 
 ## Staff console
 
