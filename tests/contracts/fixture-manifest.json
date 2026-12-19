@@ -1,5 +1,5 @@
 {
-  "contract_version": "0.11.0",
+  "contract_version": "0.12.0",
   "status": "proposed",
   "clock": "2026-10-01T20:00:10Z",
   "responses": [
@@ -2928,6 +2928,192 @@
       "file": "fixtures/admin.decideSafetyReport/transient-error.json",
       "method": "post",
       "path": "/v1/admin/reports/{case_id}/decision",
+      "status": 500,
+      "error_code": "internal_error"
+    },
+    {
+      "file": "fixtures/admin.getRecoveryQueue/success.json",
+      "method": "get",
+      "path": "/v1/admin/recovery",
+      "status": 200
+    },
+    {
+      "file": "fixtures/admin.getRecoveryQueue/auth-error.json",
+      "method": "get",
+      "path": "/v1/admin/recovery",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/admin.getRecoveryQueue/forbidden.json",
+      "method": "get",
+      "path": "/v1/admin/recovery",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/admin.getRecoveryQueue/ownership-denied.json",
+      "method": "get",
+      "path": "/v1/admin/recovery",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/admin.getRecoveryQueue/rate-limited.json",
+      "method": "get",
+      "path": "/v1/admin/recovery",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/admin.getRecoveryQueue/transient-error.json",
+      "method": "get",
+      "path": "/v1/admin/recovery",
+      "status": 500,
+      "error_code": "internal_error"
+    },
+    {
+      "file": "fixtures/admin.challengeRequestRecovery/success.json",
+      "method": "post",
+      "path": "/v1/admin/requests/{request_id}/recovery/challenge",
+      "status": 200
+    },
+    {
+      "file": "fixtures/admin.challengeRequestRecovery/validation-error.json",
+      "method": "post",
+      "path": "/v1/admin/requests/{request_id}/recovery/challenge",
+      "status": 400,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/admin.challengeRequestRecovery/auth-error.json",
+      "method": "post",
+      "path": "/v1/admin/requests/{request_id}/recovery/challenge",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/admin.challengeRequestRecovery/forbidden.json",
+      "method": "post",
+      "path": "/v1/admin/requests/{request_id}/recovery/challenge",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/admin.challengeRequestRecovery/ownership-denied.json",
+      "method": "post",
+      "path": "/v1/admin/requests/{request_id}/recovery/challenge",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/admin.challengeRequestRecovery/conflict.json",
+      "method": "post",
+      "path": "/v1/admin/requests/{request_id}/recovery/challenge",
+      "status": 409,
+      "error_code": "conflict"
+    },
+    {
+      "file": "fixtures/admin.challengeRequestRecovery/payload-too-large.json",
+      "method": "post",
+      "path": "/v1/admin/requests/{request_id}/recovery/challenge",
+      "status": 413,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/admin.challengeRequestRecovery/unsupported-media-type.json",
+      "method": "post",
+      "path": "/v1/admin/requests/{request_id}/recovery/challenge",
+      "status": 415,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/admin.challengeRequestRecovery/rate-limited.json",
+      "method": "post",
+      "path": "/v1/admin/requests/{request_id}/recovery/challenge",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/admin.challengeRequestRecovery/transient-error.json",
+      "method": "post",
+      "path": "/v1/admin/requests/{request_id}/recovery/challenge",
+      "status": 500,
+      "error_code": "internal_error"
+    },
+    {
+      "file": "fixtures/admin.challengeRequestRecovery/unavailable.json",
+      "method": "post",
+      "path": "/v1/admin/requests/{request_id}/recovery/challenge",
+      "status": 503,
+      "error_code": "dependency_unavailable"
+    },
+    {
+      "file": "fixtures/admin.recoverRequest/success.json",
+      "method": "post",
+      "path": "/v1/admin/requests/{request_id}/recovery",
+      "status": 200
+    },
+    {
+      "file": "fixtures/admin.recoverRequest/validation-error.json",
+      "method": "post",
+      "path": "/v1/admin/requests/{request_id}/recovery",
+      "status": 400,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/admin.recoverRequest/auth-error.json",
+      "method": "post",
+      "path": "/v1/admin/requests/{request_id}/recovery",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/admin.recoverRequest/forbidden.json",
+      "method": "post",
+      "path": "/v1/admin/requests/{request_id}/recovery",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/admin.recoverRequest/ownership-denied.json",
+      "method": "post",
+      "path": "/v1/admin/requests/{request_id}/recovery",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/admin.recoverRequest/conflict.json",
+      "method": "post",
+      "path": "/v1/admin/requests/{request_id}/recovery",
+      "status": 409,
+      "error_code": "conflict"
+    },
+    {
+      "file": "fixtures/admin.recoverRequest/payload-too-large.json",
+      "method": "post",
+      "path": "/v1/admin/requests/{request_id}/recovery",
+      "status": 413,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/admin.recoverRequest/unsupported-media-type.json",
+      "method": "post",
+      "path": "/v1/admin/requests/{request_id}/recovery",
+      "status": 415,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/admin.recoverRequest/rate-limited.json",
+      "method": "post",
+      "path": "/v1/admin/requests/{request_id}/recovery",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/admin.recoverRequest/transient-error.json",
+      "method": "post",
+      "path": "/v1/admin/requests/{request_id}/recovery",
       "status": 500,
       "error_code": "internal_error"
     }

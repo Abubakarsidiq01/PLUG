@@ -10,6 +10,12 @@ Migration note: <none | what must happen, in what order>
 Rollback: <what turning the flag off does>
 ```
 
+### 0.12.0 — 2026-12-18 — additive — P5.S1
+
+Define owner-only inspection and retry of stalled submissions. The first recovery action is retry_routing. Existing matches, seed work, expired requests and closed fan-out windows exclude retry. Manual cancellation remains outside this contract.
+
+Fixtures live in `fixtures/admin.getRecoveryQueue`, `fixtures/admin.challengeRequestRecovery` and `fixtures/admin.recoverRequest`. No runtime change. Keep the feature off until replay, access control, audit and concurrency tests pass.
+
 ### 0.11.0 — 2026-12-18 — additive — P5.S1
 
 Propose an owner-only safety report queue, challenge and resolution. The approval is specific to the report decision. A resolution leaves blocks and provider standing unchanged.

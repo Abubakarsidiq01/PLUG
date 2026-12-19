@@ -799,6 +799,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/recovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List stalled submissions eligible for routing retry
+         * @description Require owner MFA and audit reads. Return up to fifty unexpired submitted requests stalled for at least 30 seconds, before the original 300 second fan-out deadline, without matches or seed work. Order by update time then ID. Omit text, locations and participant IDs.
+         */
+        get: operations["getRecoveryQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/requests/{request_id}/recovery/challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request approval for one routing retry
+         * @description Require owner MFA. Verify eligibility and revision. Mail a single-use five-minute approval bound to the staff session, request, action, reason and revision. Audit issuance. Never log or return proof. Identical retries do not resend mail.
+         */
+        post: operations["challengeRequestRecovery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/requests/{request_id}/recovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry a stalled submission under the request lock
+         * @description Require owner MFA before replay. Lock and recheck eligibility, revision and approval. Use normal routing with all existing limits. Commit token consumption, matching and one immutable recovery event together. An uncovered request expires normally. Identical retries return the original event. Changed input under the same key or lost eligibility returns 409.
+         */
+        post: operations["recoverRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/reports": {
         parameters: {
             query?: never;
@@ -1622,6 +1682,43 @@ export interface components {
             /** @enum {unknown} */
             risk_signal?: "reciprocal" | "rating_loop" | "repeat_customer" | "rapid_ratings" | null;
         }[];
+        RecoveryQueue: {
+            request_id: string;
+            /** @constant */
+            status: "submitted";
+            revision: number;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            retry_before: string;
+        }[];
+        RecoveryChallenge: {
+            /** Format: date-time */
+            expires_at: string;
+        };
+        RecoveryDecision: {
+            /** @constant */
+            action: "retry_routing";
+            reason: string;
+            revision: number;
+        };
+        RecoveryEvent: {
+            event_id: string;
+            actor_id: string;
+            /** @constant */
+            role: "owner";
+            /** @constant */
+            action: "recovery";
+            resource_id: string;
+            request_id: string;
+            reason: string;
+            /** @constant */
+            before: "submitted";
+            /** @enum {unknown} */
+            after: "routed" | "expired";
+            /** Format: date-time */
+            recorded_at: string;
+        };
         SafetyReportQueue: {
             case_id: string;
             /** @enum {unknown} */
@@ -2869,6 +2966,15 @@ export interface components {
         };
         /** @description conflict. The request is not in a state that allows this action, or the Idempotency-Key was reused. details[0].code is one of not_awaiting_clarification, not_cancelable, idempotency_key_reused, request_in_progress. The client reloads GET /v1/requests/{request_id} and follows its next_action. */
         RequestStateConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The routing window closed, the request changed or the retry key was reused with different input. */
+        RecoveryConflict: {
             headers: {
                 [name: string]: unknown;
             };
@@ -4209,6 +4315,116 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["RatingConflict"];
+            413: components["responses"]["ValidationFailed"];
+            415: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getRecoveryQueue: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List stalled submissions eligible for routing retry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryQueue"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    challengeRequestRecovery: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+                /** @description Client-generated, stable across every retry of the same logical action (a UUID works). Stored per account with a hash of the body: the same key and body return the original response unchanged; the same key with a different body is 409 conflict with details[0].code = idempotency_key_reused; a duplicate arriving while the first is still running is 409 with request_in_progress. Missing or malformed is 400 with details[0].field = Idempotency-Key. Keys are kept for 24 hours (manual.docx §19.2). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoveryDecision"];
+            };
+        };
+        responses: {
+            /** @description Request approval for one routing retry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryChallenge"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["RecoveryConflict"];
+            413: components["responses"]["ValidationFailed"];
+            415: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["DependencyUnavailable"];
+        };
+    };
+    recoverRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+                /** @description Client-generated, stable across every retry of the same logical action (a UUID works). Stored per account with a hash of the body: the same key and body return the original response unchanged; the same key with a different body is 409 conflict with details[0].code = idempotency_key_reused; a duplicate arriving while the first is still running is 409 with request_in_progress. Missing or malformed is 400 with details[0].field = Idempotency-Key. Keys are kept for 24 hours (manual.docx §19.2). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+                "X-Recovery-Approval": string;
+            };
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoveryDecision"];
+            };
+        };
+        responses: {
+            /** @description Retry a stalled submission under the request lock */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryEvent"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["RecoveryConflict"];
             413: components["responses"]["ValidationFailed"];
             415: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];

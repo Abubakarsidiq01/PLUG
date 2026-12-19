@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PLUG API
-  version: 0.11.0
+  version: 0.12.0
   description: >
     Phase 0 to Phase 5 contract shared by the PLUG iOS app and the modular-monolith backend.
     Source of truth for method, route, auth, request, response, enums and errors
@@ -1152,6 +1152,102 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/RatingConflict' }
+        '413': { $ref: '#/components/responses/ValidationFailed' }
+        '415': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/admin/recovery:
+    get:
+      operationId: getRecoveryQueue
+      summary: List stalled submissions eligible for routing retry
+      description: >
+        Require owner MFA and audit reads. Return up to fifty unexpired submitted requests stalled for at least 30 seconds, before the original 300 second fan-out deadline, without matches or seed work. Order by update time then ID. Omit text, locations and participant IDs.
+      security:
+        - plugSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: List stalled submissions eligible for routing retry
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecoveryQueue' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/admin/requests/{request_id}/recovery/challenge:
+    post:
+      operationId: challengeRequestRecovery
+      summary: Request approval for one routing retry
+      description: >
+        Require owner MFA. Verify eligibility and revision. Mail a single-use five-minute approval bound to the staff session, request, action, reason and revision. Audit issuance. Never log or return proof. Identical retries do not resend mail.
+      security:
+        - plugSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - in: path
+          name: request_id
+          required: true
+          schema: { type: string, pattern: '^req_[A-Za-z0-9-]{1,60}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecoveryDecision' }
+      responses:
+        '200':
+          description: Request approval for one routing retry
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecoveryChallenge' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/RecoveryConflict' }
+        '413': { $ref: '#/components/responses/ValidationFailed' }
+        '415': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /v1/admin/requests/{request_id}/recovery:
+    post:
+      operationId: recoverRequest
+      summary: Retry a stalled submission under the request lock
+      description: >
+        Require owner MFA before replay. Lock and recheck eligibility, revision and approval. Use normal routing with all existing limits. Commit token consumption, matching and one immutable recovery event together. An uncovered request expires normally. Identical retries return the original event. Changed input under the same key or lost eligibility returns 409.
+      security:
+        - plugSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - in: path
+          name: request_id
+          required: true
+          schema: { type: string, pattern: '^req_[A-Za-z0-9-]{1,60}$' }
+        - in: header
+          name: X-Recovery-Approval
+          required: true
+          schema: { type: string, pattern: '^recovery_[A-Za-z0-9_-]{43,120}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecoveryDecision' }
+      responses:
+        '200':
+          description: Retry a stalled submission under the request lock
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecoveryEvent' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/RecoveryConflict' }
         '413': { $ref: '#/components/responses/ValidationFailed' }
         '415': { $ref: '#/components/responses/ValidationFailed' }
         '429': { $ref: '#/components/responses/RateLimited' }
@@ -2486,6 +2582,9 @@ components:
         not_cancelable, idempotency_key_reused, request_in_progress. The client reloads
         GET /v1/requests/{request_id} and follows its next_action.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    RecoveryConflict:
+      description: The routing window closed, the request changed or the retry key was reused with different input.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     SafetyReportConflict:
       description: Report already resolved, stale revision or retry key reused with different input.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
@@ -2640,6 +2739,48 @@ components:
           review: { type: [string, 'null'], maxLength: 1000 }
           dispute_reason: { type: [string, 'null'], maxLength: 500 }
           risk_signal: { enum: [reciprocal, rating_loop, repeat_customer, rapid_ratings, null] }
+    RecoveryQueue:
+      type: array
+      maxItems: 50
+      items:
+        type: object
+        additionalProperties: false
+        required: [request_id, status, revision, updated_at, retry_before]
+        properties:
+          request_id: { type: string, pattern: '^req_[A-Za-z0-9-]{1,60}$' }
+          status: { const: submitted }
+          revision: { type: integer, minimum: 1 }
+          updated_at: { type: string, format: date-time }
+          retry_before: { type: string, format: date-time }
+    RecoveryChallenge:
+      type: object
+      additionalProperties: false
+      required: [expires_at]
+      properties:
+        expires_at: { type: string, format: date-time }
+    RecoveryDecision:
+      type: object
+      additionalProperties: false
+      required: [action, reason, revision]
+      properties:
+        action: { const: retry_routing }
+        reason: { type: string, minLength: 1, maxLength: 500, pattern: '\S' }
+        revision: { type: integer, minimum: 1 }
+    RecoveryEvent:
+      type: object
+      additionalProperties: false
+      required: [event_id, actor_id, role, action, resource_id, request_id, reason, before, after, recorded_at]
+      properties:
+        event_id: { type: string, pattern: '^evt_[A-Za-z0-9-]{1,60}$' }
+        actor_id: { type: string, pattern: '^usr_[A-Za-z0-9-]{1,60}$' }
+        role: { const: owner }
+        action: { const: recovery }
+        resource_id: { type: string, pattern: '^req_[A-Za-z0-9-]{1,60}$' }
+        request_id: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+        reason: { type: string, minLength: 1, maxLength: 500, pattern: '\S' }
+        before: { const: submitted }
+        after: { enum: [routed, expired] }
+        recorded_at: { type: string, format: date-time }
     SafetyReportQueue:
       type: array
       maxItems: 50

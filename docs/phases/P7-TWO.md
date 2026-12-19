@@ -1,20 +1,6 @@
-# P7 · Person Two (Windows) — One-zone beta launch
+# P7 · One-zone beta launch · web, admin and QA
 
-> **Before you start:** read `PROJECT_STATE.json` at the repository root.
-> If `current_phase` is not `P7`, you are in the wrong file.
-> If `owner` is not `person_two`, check `next_actions` — there may
-> still be an entry assigned to you further down the list.
-
-| | |
-|---|---|
-| **Phase** | P7 — One-zone beta launch |
-| **Gate** | G7 |
-| **Duration** | ongoing |
-| **You own** | public web, admin console, contracts, fixtures, QA, security testing |
-| **Your directories** | `/web, /tests, /fixtures, /design` |
-| **You never** | Xcode, SwiftUI builds, Keychain implementation, TestFlight, Apple signing, APNs certificates, production database access, or any change to /backend, /ios, /infra, /db |
-| **Manual section** | §27.8 |
-| **Other lane** | `docs/phases/P7-ONE.md` |
+[Person One](../OWNERSHIP.md) owns both the [main](P7-ONE.md) and [supporting](P7-TWO.md) checklists. Use the main checklist for state tokens. Read PROJECT_STATE.json and manual §27.8 before starting. Retain Windows CI coverage and [physical device verification](../FINAL_DEVICE_CHECKS.md).
 
 **Outcome this phase must reach**
 The daily smoke transaction passes, every incident has a runbook and an owner, no silent database edits occur, and expansion happens only on evidence.
@@ -22,39 +8,21 @@ The daily smoke transaction passes, every incident has a runbook and an owner, n
 **Why it matters**
 A beta is an operating discipline, not a launch event. This phase is about what happens every day, and about resisting the pull to expand before the first zone actually works.
 
-Everything in this file runs on Windows. If a task here appears to need a Mac, it has been written wrong — raise it rather than working around it.
-
 ---
 
 ## 0. Before any code — the contract
 
-This phase does not start with code. It starts with a fifteen-minute session
-with the other person, which produces one merged pull request in `/contracts`
-covering:
+Review the merged contract before any changes. Keep the beta operational. Version any required corrections. Merge corrections through a checked pull request before implementation.
 
-- No new contracts. Operational changes only, versioned as usual.
+## 1. Local verification
 
-Nothing below this line begins until that pull request has merged with both
-approvals. If you find yourself writing an endpoint that is not in the contract,
-stop and open a contract pull request instead.
-
----
-
-## 1. Environment
-
-```powershell
-docker compose up -d postgres redis
-pnpm install
-pnpm --filter @plug/web dev          # http://localhost:3000
-bru run tests/api --env staging
+```sh
+pnpm --filter @plug/web typecheck
+pnpm --filter @plug/web lint
 pnpm --filter @plug/web test:e2e
 ```
 
-If any of those commands fails on a clean machine, that is a bug in
-`docs/onboarding/windows.md`, and fixing the
-documentation is part of the work.
-
----
+Keep local fixtures separate from staging and release evidence.
 
 ## 2. Your steps
 
@@ -66,20 +34,13 @@ you go, and open one pull request per step or per small group of related steps.
 - [ ] **P7.S3** — Check broken links, support routes, legal pages, analytics and public status messaging after every web deployment.
 - [ ] **P7.S4** — Review supplier response copy and customer confusion; create tickets with evidence rather than making silent fixes.
 - [ ] **P7.S5** — Update the issue tracker with reproducible steps, severity, screenshots or log IDs, and the affected phase and contract.
-- [ ] **P7.S6** — Join the daily and weekly go/no-go review. Person One remains the final technical release owner.
+- [ ] **P7.S6** — Run the daily and weekly go/no-go review. Person One remains the final technical release owner.
 
 ---
 
-## 3. When you work with the other person
+## 3. Owner review
 
-1. Daily, briefly — the go/no-go review and the defect triage.
-2. Weekly, longer — the metrics review and the expansion decision.
-
-Outside these moments, work asynchronously. The fixtures in `/fixtures` are the
-shared truth while the lanes are split — not a screenshot, not a message, not a
-verbal description.
-
----
+Review incidents, smoke results and the go/no-go decision daily. Review metrics and expansion eligibility weekly.
 
 ## 4. Tests that must pass
 
@@ -140,12 +101,9 @@ Store everything under `evidence/P7/`:
 1. Run the audit prompt from §8.4 of the manual against your surface.
 2. Fix or formally except every critical and high finding. An exception needs an
    owner, a mitigation and an expiry date.
-3. Run the connected checkpoint with the other person. Both of you, at the same
-   time, against real staging.
-4. Append the `G7` entry to `gate_log` in `PROJECT_STATE.json`, with both
-   signatures, the evidence path and any known limitation.
-5. Set `current_phase` to the next phase and rewrite `next_actions`.
-6. Book the next phase's contract session before you close the laptop.
+3. Use separate authorized and denied sessions for the staging checkpoint. Record the server outcomes, correlation IDs and actual tester.
+4. Record G7 in `gate_log` only after the owner decision. Include evidence, limitations and any dated exceptions.
+5. Keep daily monitoring active and record the next review. Expansion requires an explicit owner decision.
 
 **Watch:** The first quiet week will feel like permission to expand. It is not. Expansion before the verified fulfilment rate is stable turns one solvable problem into two unsolvable ones.
 
@@ -154,7 +112,6 @@ Store everything under `evidence/P7/`:
 ## 9. Contributor handoff
 
 Read `PROJECT_STATE.json` and confirm the current phase, step, owner and next
-accepted task before making changes. Coordinate changes to another engineer's
-paths. Propose contract changes before adding fields, endpoints, enums or error
+accepted task before making changes. Propose contract changes before adding fields, endpoints, enums or error
 codes. Record verification, outstanding work and assumptions in the PR.
 Follow [the contributor workflow](../CONTRIBUTOR_WORKFLOW.md).

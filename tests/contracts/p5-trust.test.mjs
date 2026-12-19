@@ -230,3 +230,40 @@ test('Safety events identify the deciding owner and preserve only the permitted 
     assert.throws(() => validateSchema('SafetyReportEvent', { ...event, ...patch }));
   }
 });
+
+test('Recovery shows stalled requests without text, location or participant identifiers', () => {
+  const [entry] = readJSON('fixtures/admin.getRecoveryQueue/success.json');
+  validateSchema('RecoveryQueue', []);
+  for (const patch of [{ user_id: 'usr_private' }, { text: 'private' }, { location: {} },
+    { status: 'confirmed' }, { revision: 0 }, { request_id: 'case_demo' }]) {
+    assert.throws(() => validateSchema('RecoveryQueue', [{ ...entry, ...patch }]));
+  }
+  assert.throws(() => validateSchema('RecoveryQueue', Array(51).fill(entry)));
+});
+
+test('Routing recovery requires a distinct approval, exact retry payload and original state', () => {
+  const path = '/v1/admin/requests/{request_id}/recovery';
+  for (const step of [path, path + '/challenge']) {
+    const op = contract.paths[step].post;
+    assert.deepEqual(op.security, [{ plugSession: [] }]);
+    assert(op.parameters.some(p => p.$ref === '#/components/parameters/IdempotencyKeyHeader'));
+    assert.equal(op.requestBody.content['application/json'].schema.$ref, '#/components/schemas/RecoveryDecision');
+    assert.equal(responseSchema(step, 'post', 409), 'Error');
+  }
+  const approval = contract.paths[path].post.parameters.find(p => p.name === 'X-Recovery-Approval');
+  assert(approval.required);
+  const valid = new RegExp(approval.schema.pattern);
+  assert(valid.test('recovery_' + 'x'.repeat(43)));
+  assert(!valid.test('report_' + 'x'.repeat(43)));
+  assert.throws(() => validateSchema('RecoveryChallenge', { expires_at: '2026-12-18T00:00:00Z', proof: 'secret' }));
+  const body = { action: 'retry_routing', reason: 'Worker interrupted', revision: 1 };
+  validateSchema('RecoveryDecision', body);
+  for (const patch of [{ reason: ' ' }, { revision: 0 }, { action: 'cancel' }, { force: true }]) {
+    assert.throws(() => validateSchema('RecoveryDecision', { ...body, ...patch }));
+  }
+  const event = readJSON('fixtures/admin.recoverRequest/success.json');
+  validateSchema('RecoveryEvent', { ...event, after: 'expired' });
+  for (const patch of [{ role: 'staff' }, { before: 'confirmed' }, { after: 'confirmed' }, { reason: '' }]) {
+    assert.throws(() => validateSchema('RecoveryEvent', { ...event, ...patch }));
+  }
+});

@@ -100,7 +100,7 @@ public class SecurityConfiguration {
                     .hasAuthority("SCOPE_" + PlugPrincipal.SCOPE_MEMBER)
                 // Only reviewed operations get through to the service-level role checks.
                 // New admin endpoints fall through to denyAll in both security chains.
-                .requestMatchers(HttpMethod.GET, "/v1/admin/staff", "/v1/admin/providers", "/v1/admin/ratings",
+                .requestMatchers(HttpMethod.GET, "/v1/admin/staff", "/v1/admin/providers", "/v1/admin/ratings", "/v1/admin/reports",
                         "/v1/admin/requests/{requestId}/matches", "/v1/admin/skills",
                         "/v1/admin/skills/gaps", "/v1/admin/classifications", "/v1/admin/refusals",
                         "/v1/admin/suppliers", "/v1/admin/suppliers/{supplierId}",
@@ -108,6 +108,7 @@ public class SecurityConfiguration {
                     .access(AdminStepUpAuthorization.required())
                 .requestMatchers(HttpMethod.POST, "/v1/admin/staff/invites", "/v1/admin/cases/{caseId}/decision",
                         "/v1/admin/cases/{caseId}/challenge",
+                        "/v1/admin/reports/{caseId}/challenge", "/v1/admin/reports/{caseId}/decision",
                         "/v1/admin/staff/{userId}/disable", "/v1/admin/providers/{userId}/standing",
                         "/v1/admin/suppliers", "/v1/admin/suppliers/{supplierId}",
                         "/v1/admin/suppliers/{supplierId}/verification")
