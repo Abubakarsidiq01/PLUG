@@ -157,3 +157,7 @@ The drill pauses the request worker only on a new local API with disposable Post
 The internal member deletion transaction revokes sessions, removes identities, preferences and request replay data, stops active Scout work and retires the provider profile. V30 permits an absent service location only on a retired, non-accepting profile. Historical score and booking references remain intact. The provider console excludes retired profiles. The session and deletion success events roll back with the transaction.
 
 Keep public deletion unavailable pending the verified-channel challenge, handling of active bookings, historical de-identification, retention review and restore reconciliation. No cleanup deadline has been approved for production.
+
+### Local retention review
+
+V32 adds read-only [retention review counts and pilot targets](../legal/retention-pilot.md). Deletion rollback leaves no history review entry. A closed case without an audit timestamp needs immediate review. The view does not purge history, apply a hold, expire backups or complete a consumer request.

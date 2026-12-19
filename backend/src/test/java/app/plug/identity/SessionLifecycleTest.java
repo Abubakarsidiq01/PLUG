@@ -95,6 +95,11 @@ class SessionLifecycleTest extends IdentityTestSupport {
         }
         assertEquals("deleted", jdbc.queryForObject(
                 "SELECT status FROM users WHERE id = ?", String.class, userId));
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM retention_review WHERE category='history' AND reference_id=?
+                  AND due_at - started_at = interval '24 hours'
+                """, Integer.class, userId));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM retention_review WHERE reference_id=?", Integer.class, other));
         assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM sessions WHERE user_id = ?"
                 + " AND revoked_at IS NOT NULL AND revoked_reason = 'account_deleted'", Integer.class, userId));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM audit_events"
@@ -110,11 +115,46 @@ class SessionLifecycleTest extends IdentityTestSupport {
             accounts.deleteAccount(new PlugPrincipal(userId, sessionIdOf(member), Set.of(PlugPrincipal.SCOPE_MEMBER), false));
             status.setRollbackOnly();
         });
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM retention_review WHERE reference_id=?", Integer.class, userId));
         get("/v1/me", accessTokenOf(member)).andExpect(status().isOk());
         assertEquals(0, jdbc.queryForObject("""
                 SELECT count(*) FROM audit_events WHERE resource_id=? AND
                 (action='account.deleted' OR (action='session.revoked_all' AND reason LIKE 'account_deleted%'))
                 """, Integer.class, userId));
+    }
+
+    @Test
+    void caseReviewUsesClosureEvidenceAndFlagsMissingDecisions() throws Exception {
+        String reporter = memberSession("+15551260011").at("/account/user_id").asText();
+        String id = "case_" + java.util.UUID.randomUUID();
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            tx.setRollbackOnly();
+            jdbc.update("""
+                    INSERT INTO safety_reports(id,reporter,subject,reference_id,category,submitted_at)
+                    VALUES(?,?,'interaction','synthetic','privacy',now()-interval '31 days')
+                    """, id, reporter);
+            assertEquals(1, jdbc.queryForObject("""
+                    SELECT count(*) FROM retention_review WHERE category='open_case'
+                      AND reference_id=? AND due_at < now()
+                    """, Integer.class, id));
+            jdbc.update("UPDATE safety_reports SET status='dismissed' WHERE id=?", id);
+            assertEquals(1, jdbc.queryForObject("""
+                    SELECT count(*) FROM retention_review WHERE category='closed_case'
+                      AND reference_id=? AND due_at IS NULL
+                    """, Integer.class, id));
+            assertEquals(true, jdbc.queryForObject("""
+                    SELECT review_due >= missing_evidence AND missing_evidence > 0
+                    FROM retention_review_counts WHERE category='closed_case'
+                    """, Boolean.class));
+            jdbc.update("""
+                    INSERT INTO audit_events(actor_id,actor_role,action,resource,resource_id,occurred_at)
+                    VALUES('synthetic','owner','report_resolved','safety_report',?,now())
+                    """, id);
+            assertEquals(1, jdbc.queryForObject("""
+                    SELECT count(*) FROM retention_review WHERE category='closed_case'
+                      AND reference_id=? AND due_at = now() + interval '720 hours'
+                    """, Integer.class, id));
+        });
     }
 
     @Test

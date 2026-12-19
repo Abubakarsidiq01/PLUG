@@ -24,14 +24,15 @@ PushEvent is the custom data alongside a generic APNs alert. Recheck current cat
 
 ## Proposed retention schedule
 
-All deadlines run from deletion unless specified. These proposed limits require owner review.
+Use the [US local pilot targets and implementation limits](../../../docs/legal/retention-pilot.md). Production applicability and enforcement remain under review.
 
 | Data | Deadline and operation |
 | --- | --- |
 | Profile, login identifiers, device tokens, preferences, presence, pending notifications and active sessions | Remove or revoke at commit. Invalidate cached access immediately. |
 | Requests, messages, bookings, ratings and score history | Within 24 hours erase free text, contact and location fields, break identity links and retain only anonymous aggregates. |
 | Open safety cases | Isolate minimal evidence for owner review. Purge within 30 days of closure. Review unresolved cases every 30 days. |
-| Security audit and deletion receipts | Use opaque references without contact data. Expire after 365 days through partition retirement. |
-| Backups | Expire within 30 days. Replay deletion records before restoring access. |
+| Security audit | Minimize and expire within 365 days of the event, subject to documented holds. |
+| Privacy-request register | Where required, retain minimal compliance receipts for 24 calendar months after final response. Keep separate from customer history. |
+| Backups | Expire within 30 days of snapshot creation. Replay deletion records before restoring access. |
 
 Track cleanup by deletion ID and data class. Retry failed jobs idempotently and alert on missed deadlines. Verify with a restore drill, interrupted cleanup, multiple sessions and pending deliveries. Reconcile immutable audit and permanent score history constraints with anonymization and expiry before enabling DELETE.
