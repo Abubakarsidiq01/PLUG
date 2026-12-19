@@ -1,6 +1,6 @@
 # Runbook — A third-party provider (Twilio, model, Places) is failing or hanging
 
-**Owner:** Person One  ·  **Escalation:** both people
+[Person One](../OWNERSHIP.md) owns incident response and the recovery decision.
 
 ## Steps
 

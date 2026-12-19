@@ -134,3 +134,20 @@ Enable `PLUG_ACCOUNT_SAFETY_ENABLED=true` on the local web console and backend. 
 Compare the receipt with the audited event. Check the actor, event ID, reason, time and state change. Refresh the queue and verify the report has left it. Confirm that a staff reader cannot see the evidence. Closing a report leaves blocks, provider standing and bookings unchanged. The G5 broken-request recovery drill remains separate.
 
 Run `./backend/dev databaseTest --tests '*TrustScoreTest'` against a disposable PostGIS database. Run `pnpm --filter @plug/web test:e2e phase2-staff-console` for the browser scenarios. These use an in-memory mailbox and a fixture API respectively.
+
+### Retry a stalled request
+
+The recovery pilot uses OpenAPI 0.12.0 and migration V29. Enable `PLUG_REQUEST_RECOVERY_ENABLED=true` on the backend and console, with requests v2 enabled. The default is off. Disabling it removes the console entry and denies routing recovery. Existing audit rows and routing outcomes remain intact.
+
+From **Recovery**, choose a submitted request that has stalled for at least 30 seconds. The queue excludes existing matches and seed work. Retry ends at the earlier of request expiry and five minutes after creation. Select the retry, explain the interruption without personal data and request a one-time approval. Confirm with the staff mailbox token. Refresh on conflict. Never retry a canceled request or extend the deadline.
+
+An owner should see the receipt with the actor, reason, transition, time, event ID and trace. A routed request may progress immediately when workers run. Where there is no coverage, normal routing expires the request. Verify the actual recipient count and that an identical replay creates no additional work.
+
+For a local rehearsal, install the web workspace and Playwright Chromium. Run these from the repository root with Docker and Java 21 available.
+
+```sh
+pnpm --filter @plug/web build
+node tools/local-recovery-drill.mjs
+```
+
+The drill pauses the request worker only on a new local API with disposable PostGIS and development mail. It creates separate customer, provider, owner and staff accounts. The staff reader must be denied and the owner must recover the request through the console. Check the customer status and provider inbox using the API. Retain only the synthetic audit receipt. Run the staging checkpoint separately before accepting G5.

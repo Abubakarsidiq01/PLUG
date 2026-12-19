@@ -51,7 +51,7 @@ export default defineConfig({
       reuseExistingServer: false,
       cwd: "..",
       timeout: 300_000,
-      env: { PLUG_API_URL: stubApiURL, PLUG_RATINGS_ENABLED: "true", PLUG_ACCOUNT_SAFETY_ENABLED: "true" },
+      env: { PLUG_API_URL: stubApiURL, PLUG_RATINGS_ENABLED: "true", PLUG_ACCOUNT_SAFETY_ENABLED: "true", PLUG_REQUEST_RECOVERY_ENABLED: "true" },
     },
   ],
   projects: [

@@ -1,14 +1,14 @@
 # Runbook — A release is failing in production
 
-**Owner:** Person One  ·  **Escalation:** both people
+[Person One](../OWNERSHIP.md) owns incident response and the recovery decision.
 
 ## Steps
 
-1. Do not debug in production first. Roll back, then debug.
-2. Try feature flags first — faster and less disruptive than a redeploy.
-3. If flags are insufficient: ./infra/scripts/rollback.sh production
-4. Verify with a real transaction, not a 200 from the health endpoint.
-5. Confirm no migration ran that the previous version cannot tolerate. If one did, this is a data incident.
+1. Stop the rollout. Record the incident time, failing artifact digest, environment, migration version and last known healthy digest.
+2. Disable the affected feature if a tested switch exists. Confirm whether the error rate falls.
+3. Check the previous artifact against the current schema in staging. If incompatible, isolate writes and plan a forward fix. Never undo an applied migration in place.
+4. Use the deployment platform to redeploy the previous verified artifact with the intended environment configuration. Verify the active digest. If the target or previous digest is unknown, keep the rollout paused.
+5. Verify readiness, a real transaction and its correlated server trace. Record recovery time, errors and latency. Keep the incident open if the transaction fails.
 6. Tell testers, briefly and honestly.
 7. Only then reproduce in staging and find the cause.
 8. Write the incident note, including which test would have caught it.

@@ -187,6 +187,7 @@ for (const [name, path, title] of [
   ["staff-invitation", "/staff/accept", "Staff invitation"],
   ["staff-console", "/admin", "Classifier inspector"],
   ["staff-providers", "/admin/providers", "Providers"],
+  ["staff-recovery", "/admin/recovery", "Request recovery"],
   ["staff-reports", "/admin/reports", "Safety reports"],
   ["staff-people", "/admin/staff", "Staff"],
 ] as const) {
@@ -276,5 +277,39 @@ test("a staff reader cannot see report evidence", async ({ page }) => {
   await page.goto(`${site}/admin/reports`);
   await expect(page.getByText("An owner account is required.")).toBeVisible();
   await expect(page.getByText("Contact details were shared.")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Email approval token" })).toHaveCount(0);
+});
+
+test("owner retries stalled routing and receives a traceable decision", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("link", { name: "Recovery" }).click();
+  await expect(page.getByRole("heading", { name: "req_demo" })).toBeVisible();
+  await page.getByLabel("Retry routing for this request").check();
+  const reason = page.getByLabel("Reason for the audit record");
+  await reason.fill("   ");
+  await page.getByRole("button", { name: "Email approval token" }).click();
+  await expect(page.getByRole("status")).toHaveText(/Check the decision/);
+  await reason.fill("Routing worker interrupted");
+  await page.getByRole("button", { name: "Email approval token" }).click();
+  const token = page.getByLabel("Approval token", { exact: true });
+  await token.fill("report_" + "x".repeat(43));
+  await page.getByRole("button", { name: "Retry routing" }).click();
+  await expect(page.getByRole("status")).toHaveText(/Check the decision/);
+  await token.fill("recovery_" + "x".repeat(43));
+  await page.getByRole("button", { name: "Retry routing" }).click();
+  await expect(page.getByRole("status")).toHaveText("Routing retry recorded.");
+  await expect(page.getByText("submitted → routed · usr_owner")).toBeVisible();
+  await expect(page.getByText("Trace req_trace")).toBeVisible();
+  await expect(page.getByText("Routing worker interrupted")).toBeVisible();
+  await expect(token).toHaveCount(0);
+  expect(page.url()).not.toContain("recovery_");
+});
+
+test("reader cannot inspect or retry stalled requests", async ({ page }) => {
+  await signIn(page, "reader@example.com");
+  await expect(page).toHaveURL(`${site}/admin`);
+  await page.goto(`${site}/admin/recovery`);
+  await expect(page.getByText("An owner account is required.")).toBeVisible();
+  await expect(page.getByText("req_demo")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Email approval token" })).toHaveCount(0);
 });

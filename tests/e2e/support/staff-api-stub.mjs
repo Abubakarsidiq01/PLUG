@@ -75,6 +75,10 @@ createServer(async (request, response) => {
     if (url.searchParams.has('cursor')) return send(200, { items: [], next_cursor: null });
     return send(200, { ...fixture('admin.providers.list', 'success'), next_cursor: 'next' });
   }
+  if (request.method === 'GET' && url.pathname === '/v1/admin/recovery') {
+    if (!signedIn || !owner) return send(403, fixture('admin.getRecoveryQueue', 'forbidden'));
+    return send(200, fixture('admin.getRecoveryQueue', 'success'));
+  }
   if (request.method === 'GET' && url.pathname === '/v1/admin/reports') {
     if (!signedIn || !owner) return send(403, fixture('admin.getSafetyReportQueue', 'forbidden'));
     return send(200, fixture('admin.getSafetyReportQueue', 'success'));
@@ -105,6 +109,16 @@ createServer(async (request, response) => {
   if (data === null) return send(400, error('validation_failed', 'Malformed JSON.'));
 
   switch (url.pathname) {
+    case '/v1/admin/requests/req_demo/recovery/challenge':
+    case '/v1/admin/requests/req_demo/recovery': {
+      if (!signedIn || !owner) return send(403, fixture('admin.getRecoveryQueue', 'forbidden'));
+      if (!request.headers['idempotency-key'] || data.revision !== 1 || data.action !== 'retry_routing' || !data.reason)
+        return send(400, fixture('admin.recoverRequest', 'validation-error'));
+      if (url.pathname.endsWith('/challenge')) return send(200, fixture('admin.challengeRequestRecovery', 'success'));
+      if (request.headers['x-recovery-approval'] !== 'recovery_' + 'x'.repeat(43))
+        return send(403, fixture('admin.recoverRequest', 'forbidden'));
+      return send(200, fixture('admin.recoverRequest', 'success'));
+    }
     case '/v1/admin/reports/case_demo/challenge':
     case '/v1/admin/reports/case_demo/decision': {
       if (!signedIn || !owner) return send(403, fixture('admin.getSafetyReportQueue', 'forbidden'));

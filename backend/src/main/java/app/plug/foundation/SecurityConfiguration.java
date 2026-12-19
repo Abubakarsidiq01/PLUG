@@ -30,6 +30,8 @@ import org.springframework.security.web.access.intercept.RequestAuthorizationCon
 public class SecurityConfiguration {
     @Value("${plug.requests-v2.enabled:false}")
     private boolean requestsV2;
+    @Value("${plug.request-recovery.enabled:false}")
+    private boolean recoveryEnabled;
     private HttpSecurity base(HttpSecurity http) throws Exception {
         // This API uses explicit bearer headers, not browser cookies or sessions, so a
         // cross-site request cannot carry a caller's credentials in the first place.
@@ -50,6 +52,11 @@ public class SecurityConfiguration {
     private void identityRules(
             org.springframework.security.config.annotation.web.configurers.AuthorizeHttpRequestsConfigurer<HttpSecurity>
                     .AuthorizationManagerRequestMatcherRegistry auth) {
+        if (requestsV2 && recoveryEnabled) {
+            auth.requestMatchers(HttpMethod.GET, "/v1/admin/recovery").access(AdminStepUpAuthorization.required())
+                .requestMatchers(HttpMethod.POST, "/v1/admin/requests/{requestId}/recovery/challenge",
+                        "/v1/admin/requests/{requestId}/recovery").access(AdminStepUpAuthorization.required());
+        }
         if (requestsV2) {
             auth.requestMatchers(HttpMethod.GET, "/v1/me/notifications", "/v1/me/privacy", "/v1/me/blocks/*")
                     .hasAnyAuthority("SCOPE_guest", "SCOPE_member")
