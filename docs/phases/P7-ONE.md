@@ -22,7 +22,7 @@ tools/ios-test.sh all
 ./backend/dev test contractTest
 ```
 
-Keep local fixtures separate from staging and release evidence.
+Run the [daily local rehearsal](../runbooks/daily-review.md) with `./tools/local-beta-check.sh`. Keep local fixtures separate from staging and release evidence.
 
 ## 2. Your steps
 
