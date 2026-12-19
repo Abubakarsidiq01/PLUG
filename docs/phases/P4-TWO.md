@@ -8,13 +8,13 @@ Manual v4 §27.5 defines G4. One iPhone asks about an approved public place. Ano
 
 ## 0. Before any code — the contract
 
-Person One prepares a contract pull request with examples and regression tests covering the following items.
+PR #85 merged OpenAPI 0.8.0 with examples and regression tests for the following items.
 
 - Observation and evidence schema, place identifiers
 - Live Check states, structured answer options, freshness windows
 - Scout eligibility, notification payload, credit rules
 - `GET /v1/now` and the Live Check creation and status endpoints
-- Reuse existing place IDs, `PlaceQuestion`, `PlaceAnswer` and `WebAnswer`. Resolve the manual’s explicit `verified: false` requirement alongside the existing `truth_label: not_verified` in the contract PR.
+- Reuse existing place IDs, `PlaceQuestion`, `PlaceAnswer` and `WebAnswer`. Keep `verified: false` alongside `truth_label: not_verified` for web results.
 - Specify contributor initials and answer ages without disclosing requester identity, exact coordinates or account identifiers.
 
 Merge the contract through the existing review and CI process before implementing changes. Keep branch protections in place.

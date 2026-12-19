@@ -33,7 +33,7 @@ async function database() {
   throw new Error('Disposable database did not start');
 }
 
-async function start(id, name = 'plug', mailbox) {
+async function start(id, name = 'plug', mailbox, worker = false) {
   const port = Number(docker('port', id, '5432').toString().trim().split(':').at(-1));
   assert(Number.isInteger(port) && port > 0);
   // A later Gradle bootJar can replace the archive while the JVM still loads classes.
@@ -42,14 +42,14 @@ async function start(id, name = 'plug', mailbox) {
     copyFileSync('backend/build/libs/plug-api-0.0.1-SNAPSHOT.jar', join(artifactDir, 'api.jar'));
   }
   server = spawn(java, ['-jar', join(artifactDir, 'api.jar'), '--spring.profiles.active=db',
-    '--server.port=0', '--plug.requests-v2.worker-enabled=false',
+    '--server.port=0', '--plug.requests-v2.worker-enabled=' + worker,
     ...(mailbox ? ['--plug.staff.development-mail-file=' + mailbox] : [])], {
     env: { PATH: process.env.PATH, HOME: process.env.HOME, PLUG_BIND_ADDRESS: '127.0.0.1',
       PLUG_DATABASE_URL: 'jdbc:postgresql://127.0.0.1:' + port + '/' + name, PLUG_DATABASE_USER: 'plug',
       PLUG_DATABASE_PASSWORD: password, PLUG_IDENTITY_PEPPER: pepper, PLUG_REQUESTS_V2_ENABLED: 'true',
       ...(mailbox ? { PLUG_STAFF_OWNER_EMAIL: 'owner@example.com', PLUG_STAFF_MAIL_DELIVERY: 'development',
-        PLUG_PROVIDER_INBOX_ENABLED: 'true', PLUG_REQUEST_RECOVERY_ENABLED: 'true' } : {}),
-      PLUG_SUPPLIER_MESSAGING_ENABLED: 'false', PLUG_IDENTITY_PHONE_DELIVERY: 'none' },
+        PLUG_REQUEST_RECOVERY_ENABLED: 'true' } : {}),
+      PLUG_PROVIDER_INBOX_ENABLED: 'true', PLUG_SUPPLIER_MESSAGING_ENABLED: 'false', PLUG_IDENTITY_PHONE_DELIVERY: 'none' },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   let buffer = '';
@@ -87,7 +87,9 @@ async function api(path, token, body, expected = body ? 201 : 200) {
 async function cleanup() {
   await stop();
   if (artifactDir) rmSync(artifactDir, { recursive: true, force: true });
-  for (const id of databases) docker('stop', id);
+  for (const id of databases.splice(0)) docker('stop', id);
+  artifactDir = undefined;
+  server = undefined;
 }
 
 export { api, cleanup, database, docker, start, stop };

@@ -1,7 +1,7 @@
 {
   "schema_version": "plug-state/1",
   "product": "PLUG",
-  "updated_at": "2026-12-19T20:05:57+00:00",
+  "updated_at": "2026-12-19T20:19:09+00:00",
   "updated_by": "person_one (sole owner, iOS first)",
   "completed_phases": [
     "P0",
@@ -405,6 +405,12 @@
     "production": "not-yet-provisioned"
   },
   "latest_validation": {
+    "p6_local_rehearsals": {
+      "date": "2026-12-19",
+      "results": "Fixed worker starvation and false authentication challenges during database timeouts. Local 20 and 60 customer reruns drained submitted work. Pool, webhook and backlog drills passed. 497 backend checks passed plus the opt-in burst. 758 shared checks and 183 browser checks passed.",
+      "evidence": "evidence/P6/",
+      "pending": "Staging performance and rollback, live dependencies, physical devices, release decisions and G3 through G7 remain open."
+    },
     "p5_internal_retirement": {
       "date": "2026-12-19",
       "results": "Member deletion now removes live preferences, cached requests and provider location, schedule and skills. Session revocation and deletion success records roll back with the operation. Provider standing audit records include the prior and resulting states. Passed 126 unit, 10 backend contract and 358 database checks. The optional webhook drill passed separately.",

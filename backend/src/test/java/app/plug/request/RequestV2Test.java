@@ -41,7 +41,7 @@ class RequestV2Test {
     @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
     private final java.util.List<String> users = new java.util.ArrayList<>();
 
-    /// The worker takes the 20 least recently updated active requests a pass. Requests left by
+    /// The worker takes the 20 least recently checked or updated active requests a pass. Requests left by
     /// one test here could fill that batch in a later one and leave its request untouched, which
     /// failed seededFlowPersistsHonestProgressOffersAndReplay intermittently.
     @org.junit.jupiter.api.AfterEach void removeOnlyThisTestsRecords() {
@@ -57,6 +57,21 @@ class RequestV2Test {
     static final String BODY = """
             {"text":"Barber under $35 in 30 minutes","location":{"latitude":32.528,"longitude":-92.714,"precision":"coarse"}}
             """;
+    @Test void aFullBatchCannotKeepTakingTheNextWorkersTurn() throws Exception {
+        var ids = new java.util.ArrayList<String>();
+        for (int i = 0; i < 21; i++) {
+            ids.add(json(create(guest(), BODY, UUID.randomUUID().toString())
+                    .andExpect(status().isCreated())).get("request_id").asText());
+        }
+        // Model a batch checked after the newest submission without changing public timestamps.
+        for (String id : ids.subList(0, 20)) {
+            jdbc.update("UPDATE requests SET updated_at=created_at-interval '1 second', worker_checked_at=created_at+interval '1 second' WHERE id=?", id);
+        }
+        service.workOnce();
+        assertThat(jdbc.queryForObject("SELECT status FROM requests WHERE id=?", String.class, ids.getLast()))
+                .isNotEqualTo("submitted");
+    }
+
     @TestConfiguration static class TimeConfiguration {
         @Bean @Primary RequestClock fixedRequestClock() {
             return new RequestClock(Clock.fixed(Instant.parse("2026-10-01T20:00:00Z"), ZoneOffset.UTC));
