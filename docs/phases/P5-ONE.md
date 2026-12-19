@@ -118,11 +118,19 @@ Read PROJECT_STATE.json and the current phase checklist. Record verification, li
 
 ## Account safety pilot
 
-OpenAPI 0.10.0 covers reports, blocks, notification choices and visibility. For local testing migrate through V27, enable requests v2 and the provider inbox, and set `PLUG_ACCOUNT_SAFETY_ENABLED=true` on the backend and `PLUG_ACCOUNT_SAFETY_ENABLED=YES` on Debug iOS. Leave off for public use.
+OpenAPI 0.10.0 covers reports, blocks, notification choices and visibility. For local testing migrate through V28, enable requests v2 and the provider inbox, and set `PLUG_ACCOUNT_SAFETY_ENABLED=true` on the backend and `PLUG_ACCOUNT_SAFETY_ENABLED=YES` on Debug iOS. Leave off for public use.
 
-- From an in-app offer or provider inbox item, open Report or block. Reporting records a private case. The reporter sees a receipt. A report does not take action against the other person. Owner case review is still pending.
+- From an in-app offer or provider inbox item, open Report or block. Reporting records a private case. The reporter sees a receipt. A report does not take action against the other person. Owners review unresolved cases at `/admin/reports`.
 - Block a counterpart. Verify no new match in either direction, no pending reservation, no revived offer after unblocking and no change to a confirmed booking. Use Settings → Blocks on this iPhone to reopen a saved reference. Only the current account's opaque references and dates are kept in this device's Keychain. A complete cross-device block list still needs a contract.
 - Use Settings → Notification choices to edit server preferences. New accounts start with optional categories off. No SMS, Scout enrollment, APNs authorization or remote delivery is triggered. Profile visibility is available to providers only.
 - Disable the switches to stop new writes. Existing privacy and block decisions continue to filter matching. Never roll back to a matcher that ignores these decisions while accounts depend on them.
 
-Before rollout, connect case handling, review retention and deletion of reports, saved references and settings, and verify APNs and the cancellation flows on physical devices. Keep G5 open.
+Before rollout, verify case handling on staging, review retention and deletion of reports, saved references and settings, and verify APNs and the cancellation flows on physical devices. Keep G5 open.
+
+### Owner report review
+
+Enable `PLUG_ACCOUNT_SAFETY_ENABLED=true` on the local web console and backend. Use a verified owner session and an isolated staff mailbox. The console lists the oldest 50 open reports without participant IDs. Treat submitted details as untrusted. Enter the outcome and a reason without contact details, request approval and confirm using the emailed token. The token is tied to the session, case, revision, reason and outcome for five minutes. Rating and report approvals share one outstanding token per owner.
+
+Compare the receipt with the audited event. Check the actor, event ID, reason, time and state change. Refresh the queue and verify the report has left it. Confirm that a staff reader cannot see the evidence. Closing a report leaves blocks, provider standing and bookings unchanged. The G5 broken-request recovery drill remains separate.
+
+Run `./backend/dev databaseTest --tests '*TrustScoreTest'` against a disposable PostGIS database. Run `pnpm --filter @plug/web test:e2e phase2-staff-console` for the browser scenarios. These use an in-memory mailbox and a fixture API respectively.

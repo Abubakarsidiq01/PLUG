@@ -46,7 +46,8 @@ public class RequestLimitsFilter extends OncePerRequestFilter {
         String path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
         boolean v2Route = requestsV2 && (path.equals("/v1/reports") || path.equals("/v1/me/privacy")
                 || path.equals("/v1/me/notifications") || path.startsWith("/v1/me/blocks/") || path.equals("/v1/now") || path.startsWith("/v1/scout/")
-                || path.startsWith("/v1/ratings/") || path.startsWith("/v1/admin/cases/") || path.equals("/v1/me/reputation/v2")
+                || path.startsWith("/v1/ratings/") || path.equals("/v1/admin/reports") || path.startsWith("/v1/admin/reports/")
+                || path.startsWith("/v1/admin/cases/") || path.equals("/v1/me/reputation/v2")
                 || path.equals("/v1/live-checks") || path.startsWith("/v1/live-checks/") || path.startsWith("/v1/requests/") || path.equals("/v1/asks")
                 || path.startsWith("/v1/asks/") || path.startsWith("/v1/providers/") || path.equals("/v1/me/devices"));
         // P3.S2: the public supplier opt-in shares the per-address creation budget and the body cap.

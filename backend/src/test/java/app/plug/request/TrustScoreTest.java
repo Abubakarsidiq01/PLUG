@@ -385,8 +385,60 @@ class TrustScoreTest {
     private ResultActions decide(PlugPrincipal owner, String path, String input, String token, String proof) throws Exception {
         var req = MockMvcRequestBuilders.post(path).contentType(MediaType.APPLICATION_JSON).content(input)
                 .header("Idempotency-Key", token);
-        if (proof != null) req.header("X-Rating-Approval", proof);
+        if (proof != null) req.header(path.startsWith("/v1/admin/reports/") ? "X-Report-Approval" : "X-Rating-Approval", proof);
         return asStaff(owner, req);
+    }
+
+    @Test void reportReviewRequiresFreshScopedApprovalAndPreservesEvidence() throws Exception {
+        var provider = guest();
+        provide(provider);
+        var open = ask();
+        String offer = offerOk(provider, open.id());
+        String report = """
+                {"subject":"profile","reference_id":"%s","category":"privacy","detail":"private evidence"}
+                """.formatted(offer);
+        String id = json(post(open.asker(), "/v1/reports", report, key()).andExpect(status().isCreated()),
+                "SafetyCaseReceipt").get("case_id").asText();
+        var owner = staffMember("owner", true);
+        var staff = staffMember("staff", true);
+        String queue = "/v1/admin/reports";
+        asStaff(staff, MockMvcRequestBuilders.get(queue)).andExpect(status().isForbidden());
+        var pending = json(asStaff(owner, MockMvcRequestBuilders.get(queue)).andExpect(status().isOk()), "SafetyReportQueue");
+        assertThat(pending.toString()).contains(id, "private evidence").doesNotContain(offer, userId(open.asker()));
+        String challenge = queue + "/" + id + "/challenge";
+        String decision = queue + "/" + id + "/decision";
+        String action = "{\"outcome\":\"dismissed\",\"revision\":1,\"reason\":\"Evidence reviewed\"}";
+        decide(staff, challenge, action, key(), null).andExpect(status().isForbidden());
+        decide(owner, decision, action, key(), null).andExpect(status().isForbidden());
+        String retry = key();
+        var issued = json(decide(owner, challenge, action, retry, null).andExpect(status().isOk()), "SafetyReportChallenge");
+        String first = testMail.token();
+        assertThat(first).startsWith("report_");
+        assertThat(read(decide(owner, challenge, action, retry, null))).isEqualTo(issued);
+        decide(owner, challenge, action, key(), null).andExpect(status().isTooManyRequests());
+        CLOCK.now = CLOCK.now.plusSeconds(300);
+        decide(owner, decision, action, key(), first).andExpect(status().isForbidden());
+        read(decide(owner, challenge, action, key(), null));
+        String proof = testMail.token();
+        var other = new PlugPrincipal(owner.userId(), "ses_other", owner.scopes(), true);
+        decide(other, decision, action, key(), proof).andExpect(status().isForbidden());
+        String changed = action.replace("dismissed", "substantiated");
+        decide(owner, decision, changed, key(), proof).andExpect(status().isForbidden());
+        decide(owner, decision, action.replace("reviewed", "changed"), key(), proof).andExpect(status().isForbidden());
+        String token = key();
+        var event = json(decide(owner, decision, action, token, proof).andExpect(status().isOk()), "SafetyReportEvent");
+        assertThat(read(decide(owner, decision, action, token, proof))).isEqualTo(event);
+        decide(owner, decision, changed, token, proof).andExpect(status().isConflict());
+        decide(owner, decision, action, key(), proof).andExpect(status().isConflict());
+        assertThat(read(asStaff(owner, MockMvcRequestBuilders.get(queue))).toString()).doesNotContain(id);
+        assertThat(jdbc.queryForObject("SELECT detail FROM safety_reports WHERE id=?", String.class, id)).isEqualTo("private evidence");
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM audit_events WHERE event_id=? AND actor_id=? AND resource_id=?
+                AND previous_state->>'status'='received' AND resulting_state->>'status'='dismissed'
+                AND reason='Evidence reviewed'
+                """, Integer.class, event.get("event_id").asText(), owner.userId(), id)).isOne();
+        jdbc.update("UPDATE staff_accounts SET status='disabled',disabled_at=now() WHERE user_id=?", owner.userId());
+        decide(owner, decision, action, token, proof).andExpect(status().isForbidden());
     }
 
     @Test void reviewAndDisputeChangeOnlyTheApprovedScore() throws Exception {
