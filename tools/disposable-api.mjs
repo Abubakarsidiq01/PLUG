@@ -33,14 +33,15 @@ async function database() {
   throw new Error('Disposable database did not start');
 }
 
-async function start(id, name = 'plug', mailbox, worker = false) {
+async function start(id, name = 'plug', mailbox, worker = false, archive) {
   const port = Number(docker('port', id, '5432').toString().trim().split(':').at(-1));
   assert(Number.isInteger(port) && port > 0);
   // A later Gradle bootJar can replace the archive while the JVM still loads classes.
   if (!artifactDir) {
     artifactDir = mkdtempSync(join(tmpdir(), 'plug-drill-'));
-    copyFileSync('backend/build/libs/plug-api-0.0.1-SNAPSHOT.jar', join(artifactDir, 'api.jar'));
+    archive ??= 'backend/build/libs/plug-api-0.0.1-SNAPSHOT.jar';
   }
+  if (archive) copyFileSync(archive, join(artifactDir, 'api.jar'));
   server = spawn(java, ['-jar', join(artifactDir, 'api.jar'), '--spring.profiles.active=db',
     '--server.port=0', '--plug.requests-v2.worker-enabled=' + worker,
     ...(mailbox ? ['--plug.staff.development-mail-file=' + mailbox] : [])], {
