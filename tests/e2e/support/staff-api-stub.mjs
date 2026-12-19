@@ -70,6 +70,11 @@ createServer(async (request, response) => {
     return send(200, { account: session(owner ? people['staff@example.com'] : people['reader@example.com']).account,
       consent: { current_version: '2026-09-01', accepted_version: null } });
   }
+  if (request.method === 'GET' && url.pathname === '/v1/admin/providers') {
+    if (!signedIn || !owner) return send(403, fixture('admin.providers.list', 'forbidden'));
+    if (url.searchParams.has('cursor')) return send(200, { items: [], next_cursor: null });
+    return send(200, { ...fixture('admin.providers.list', 'success'), next_cursor: 'next' });
+  }
   if (request.method === 'GET' && url.pathname === '/v1/admin/ratings') {
     if (!signedIn || !owner) return send(403, fixture('admin.getRatingQueue', 'forbidden'));
     return send(200, fixture('admin.getRatingQueue', 'success'));
