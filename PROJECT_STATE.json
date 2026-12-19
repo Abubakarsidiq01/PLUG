@@ -1,7 +1,7 @@
 {
   "schema_version": "plug-state/1",
   "product": "PLUG",
-  "updated_at": "2026-12-19T20:19:09+00:00",
+  "updated_at": "2026-12-19T21:21:23+00:00",
   "updated_by": "person_one (sole owner, iOS first)",
   "completed_phases": [
     "P0",
@@ -405,6 +405,12 @@
     "production": "not-yet-provisioned"
   },
   "latest_validation": {
+    "p7_local_rehearsal": {
+      "date": "2026-12-19",
+      "results": "Customer and provider booking, daily aggregate checks, 183 browser checks and audited console recovery passed locally. 761 shared checks passed. No verified attendance or spend inferred.",
+      "evidence": "evidence/P7/local-rehearsal-2026-12-19.json",
+      "pending": "Physical iPhone, staging and Apple team unavailable. Keep release gates and ongoing beta monitoring open."
+    },
     "p6_local_rehearsals": {
       "date": "2026-12-19",
       "results": "Fixed worker starvation and false authentication challenges during database timeouts. Local 20 and 60 customer reruns drained submitted work. Pool, webhook and backlog drills passed. 497 backend checks passed plus the opt-in burst. 758 shared checks and 183 browser checks passed.",

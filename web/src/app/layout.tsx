@@ -8,7 +8,7 @@ import { SiteFooter, SiteHeader } from "./_components/site-chrome";
 const bricolage = localFont({
   variable: "--font-bricolage",
   display: "swap",
-  src: [{ path: "./fonts/bricolage-grotesque-variable.ttf", weight: "200 800", style: "normal" }],
+  src: [{ path: "./fonts/bricolage-grotesque-variable.woff2", weight: "200 800", style: "normal" }],
 });
 
 // manual.docx §15.2 title pattern: "<Page> — PLUG".

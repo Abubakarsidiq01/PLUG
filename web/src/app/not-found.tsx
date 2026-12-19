@@ -16,6 +16,7 @@ export default function NotFound() {
           <p>There is no page at this address. It may have moved, or the link may be mistyped.</p>
           <p className="notice-actions">
             <Link href="/" className="button button-primary">Back to home</Link>
+            <Link href="/support" className="button button-secondary">Get support</Link>
           </p>
         </div>
       </div>

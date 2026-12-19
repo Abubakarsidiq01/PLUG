@@ -47,3 +47,55 @@ test("public links resolve and search metadata lists only public pages", async (
     await expect(page.locator('link[rel="canonical"],meta[property="og:url"]')).toHaveCount(0);
   }
 });
+
+test("missing pages offer working help and home paths", async ({ page }) => {
+  const missing = "/missing-public-page-check";
+  expect((await page.goto(missing))?.status()).toBe(404);
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { name: "Page not found" })).toBeVisible();
+  await expect(page.locator('meta[name="robots"][content*="noindex"]').first()).toBeAttached();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await main.getByRole("link", { name: "Get support" }).click();
+  await expect(page).toHaveURL(/\/support$/);
+  await page.getByRole("banner").getByRole("link", { name: "PLUG home" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.goto(missing);
+  await main.getByRole("link", { name: "Back to home" }).click();
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test("main navigation supports keyboard dismissal and reaches support", async ({ page }) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const menu = nav.getByRole("button", { name: "Menu" });
+  if ((page.viewportSize()?.width ?? 0) < 768) {
+    await menu.click();
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
+    await expect(nav.getByRole("link", { name: "How it works" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await expect(menu).toBeFocused();
+    await menu.press("Enter");
+  }
+  await nav.getByRole("link", { name: "Support", exact: true }).click();
+  await expect(page).toHaveURL(/\/support$/);
+  await expect(page.getByRole("heading", { name: "Support", exact: true })).toBeVisible();
+});
+
+test("public pages load without third-party requests or tracking storage", async ({ page, context, baseURL }) => {
+  test.skip(!process.env.CI && !process.env.PLUG_WEB_URL, "Production build only. Next dev tools use browser storage.");
+  const origin = new URL(baseURL!).origin;
+  const external = new Set<string>();
+  context.on("request", request => {
+    const url = new URL(request.url());
+    if (["https:", "http:"].includes(url.protocol) && url.origin !== origin) external.add(url.origin);
+  });
+  for (const path of ["/", "/privacy", "/terms", "/support"]) {
+    await page.goto(path);
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
+    expect(await page.locator("img:not([alt])").count()).toBe(0);
+  }
+  expect([...external]).toEqual([]);
+  expect((await context.cookies()).map(cookie => cookie.name)).toEqual([]);
+});
