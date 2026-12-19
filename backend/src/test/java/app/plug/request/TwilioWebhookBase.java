@@ -153,7 +153,9 @@ abstract class TwilioWebhookBase {
     /// A supplier created through the public opt-in route, moved to the wanted consent state, with its
     /// outbox emptied so a test sees only what the webhook queues.
     Sup seed(String state) throws Exception {
-        String name = MARK + UUID.randomUUID().toString().substring(0, 8).replaceAll("[0-9]", "g");
+        // Preserve distinct digits as letters. Collapsing all ten to g produced duplicate supplier names.
+        String name = MARK + java.util.regex.Pattern.compile("[0-9]").matcher(UUID.randomUUID().toString().substring(0, 12))
+                .replaceAll(match -> Character.toString('g' + match.group().charAt(0) - '0'));
         String phone = track(newPhone());
         mvc.perform(MockMvcRequestBuilders.post("/v1/suppliers/opt-in").with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
                 .contentType(MediaType.APPLICATION_JSON).header("Idempotency-Key", "k-" + UUID.randomUUID())

@@ -417,10 +417,15 @@
       "results": "OpenAPI 0.11.0 proposal for owner report review. 728 Node tests, Spectral, backend build, backend contract tests and web type checking passed.",
       "pending": "Review and merge the proposed contract before enabling the queue, approval challenge or decision endpoint. G5 remains open."
     },
+    "p5_deletion_cleanup": {
+      "date": "2026-12-14",
+      "results": "Internal member deletion revokes sessions, removes login bindings, clears Scout presence, cancels outstanding Live Check tasks and pauses provider availability. 349 isolated database tests passed after fixture cleanup.",
+      "pending": "Public endpoint disabled. Challenge, historical de-identification, retention, handling open bookings and restoration checks remain open."
+    },
     "p5_account_openapi": {
       "date": "2026-12-14",
       "results": "Proposed 0.10.0 report, block, visibility and notification operations. 698 Node tests, backend contract tests and generated web typecheck passed.",
-      "pending": "Merge account contract before endpoint work. Separate deletion and retention review remains open."
+      "pending": "Contract merged in #87. Separate deletion and retention review remains open."
     },
     "p5_sessions_headers": {
       "date": "2026-12-14",
