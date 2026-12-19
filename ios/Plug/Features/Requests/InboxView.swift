@@ -546,12 +546,24 @@ struct InboxItemView: View {
                 .accessibilityIdentifier("offer-price")
             if latest > now {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
-                    DatePicker("Start time", selection: $draft.start, in: now...latest,
-                               displayedComponents: [.date, .hourAndMinute])
-                        .plugText(.body).tint(PlugTokens.Color.ink900)
-                        .frame(minHeight: PlugTokens.minTouchTarget)
-                        .onChange(of: draft.start) { _, _ in model.clearFieldError(.start) }
-                        .accessibilityIdentifier("offer-start")
+                    DisclosureGroup {
+                        DatePicker("Start time", selection: $draft.start, in: now...latest,
+                                   displayedComponents: [.date, .hourAndMinute])
+                            .datePickerStyle(.wheel)
+                            .labelsHidden()
+                            .onChange(of: draft.start) { _, _ in model.clearFieldError(.start) }
+                            .accessibilityIdentifier("offer-start-picker")
+                    } label: {
+                        VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
+                            Text("Start time").plugText(.label)
+                            Text(draft.start.formatted(date: .abbreviated, time: .shortened))
+                                .plugText(.body).fontWeight(.semibold)
+                        }
+                        .foregroundStyle(PlugTokens.Color.ink950)
+                        .frame(minHeight: PlugTokens.minTouchTarget, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityIdentifier("offer-start")
                     if let error = errors[.start] { fieldError(error) }
                 }
             } else {
