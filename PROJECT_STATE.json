@@ -1,7 +1,7 @@
 {
   "schema_version": "plug-state/1",
   "product": "PLUG",
-  "updated_at": "2026-12-19T21:21:23+00:00",
+  "updated_at": "2026-12-19T21:47:29+00:00",
   "updated_by": "person_one (sole owner, iOS first)",
   "completed_phases": [
     "P0",
@@ -405,6 +405,12 @@
     "production": "not-yet-provisioned"
   },
   "latest_validation": {
+    "p7_weekly_review": {
+      "date": "2026-12-19",
+      "results": "Local provider supply, consent consistency and place outcome checks passed. 764 shared checks and 192 browser checks passed. Zero verified beta days. Expansion on hold.",
+      "evidence": "evidence/P7/local-weekly-review.json",
+      "planning": "docs/roadmap/expansion.md"
+    },
     "p7_local_rehearsal": {
       "date": "2026-12-19",
       "results": "Customer and provider booking, daily aggregate checks, 183 browser checks and audited console recovery passed locally. 761 shared checks passed. No verified attendance or spend inferred.",

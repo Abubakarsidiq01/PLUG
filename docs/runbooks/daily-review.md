@@ -24,3 +24,13 @@ Run `./tools/local-beta-check.sh` at the repository root with Node 22, pnpm, ins
 4. Hold expansion for unresolved safety or state incidents, incomplete verification or unavailable required evidence. Document the decision and follow-up owner. Review consent, STOP processing and sampled outcomes weekly.
 
 The local command is on demand. Live reporting, scheduling, user follow-up, billing reconciliation and release remain separate.
+
+## Supply and weekly evidence
+
+Daily provider counts deduplicate by channel and recipient across the day's non-safety-closed matches. A single reply counts the provider as responsive even if another invitation expired. A provider with no replies is silent only once the worker has checked all their invitations for silence. The remainder are waiting. Invitation counts include safety-closed matches, so their denominator differs.
+
+Run [the consent query](../../infra/scripts/weekly-consent.sql) in a read-only transaction on an authorized database. It compares current supplier state and version with the latest event, checks revocations against suppression, counts seven days of recorded revocation transitions and flags queued outreach needing review. A queue entry is not evidence of sending. A zero-supplier result does not prove STOP handling. Reconcile actual carrier receipts, duplicate events, any subsequent re-enrollment and delivery times separately. Investigate discrepancies before outreach resumes.
+
+For place questions, use `placeReview` with one observed API result per question at the chosen review cutoff. Map `question_id` to `id` and include only `status`. The API can derive an answer from current evidence while storage still says unknown. Count unanswered pending questions separately. Review a sample against authorized source reports for accuracy, freshness, uncertainty and tone. Retain aggregate outcomes only.
+
+Use the [expansion plan](../roadmap/expansion.md) after the weekly review. Local tests never populate the live operating log.

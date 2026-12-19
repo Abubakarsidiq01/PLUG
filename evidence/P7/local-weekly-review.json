@@ -1,0 +1,58 @@
+{
+  "scope": "synthetic local rehearsal only",
+  "booking": {
+    "scope": "disposable local booking",
+    "consent": {
+      "suppliers": 0,
+      "consent_mismatches": 0,
+      "revocation_mismatches": 0,
+      "weekly_stop_events": 0,
+      "queued_outreach_for_review": 0
+    },
+    "places": {
+      "resolved": 1,
+      "asking": 0,
+      "unknown": 1,
+      "unknown_rate": 1
+    },
+    "window_start": "2026-12-18T21:46:00.156352+00:00",
+    "window_end": "2026-12-19T21:46:00.156352+00:00",
+    "requests": 1,
+    "recorded_completions": 0,
+    "verified_offers": 1,
+    "requests_with_verified_offer": 1,
+    "median_first_offer_seconds": 1.281,
+    "invitations": 1,
+    "replies": 1,
+    "declines": 0,
+    "supplier_response_rate": 1,
+    "providers_matched": 1,
+    "providers_replied": 1,
+    "providers_silent": 0,
+    "providers_waiting": 0,
+    "completed_sample_size": 0,
+    "state_mismatches": 0,
+    "manual_recoveries": 0,
+    "sms_revocations": 0,
+    "outbox_pending": 0,
+    "outbox_dead_letters": 0,
+    "privacy_reviews_due": 0,
+    "verified_fulfilment_rate": null,
+    "reservation_completion_rate": null,
+    "cost_per_fulfilment_cents": null,
+    "state_review": "no_sample"
+  },
+  "recovery": {
+    "scope": "disposable local API and console",
+    "reader": "denied",
+    "transition": "submitted → routed · usr_e0bd7b48-a810-49ff-aa7e-98ee73516d47",
+    "event": "evt_b38d58dd-442b-4ac8-98b3-d945617a8685 · Sat, 19 Dec 2026 21:47:12 GMT",
+    "trace": "Trace req_c4e74637-c7e9-4d1a-8859-0832050ce248",
+    "reason": "Local drill with routing worker paused",
+    "invitations": 1
+  },
+  "browserChecks": 192,
+  "sharedChecks": 764,
+  "verifiedBetaDays": 0,
+  "decision": "hold"
+}

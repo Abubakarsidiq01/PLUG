@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { setTimeout as pause } from 'node:timers/promises';
 import { api, cleanup, database, docker, start } from './disposable-api.mjs';
-import { review } from './daily-review.mjs';
+import { review, placeReview } from './daily-review.mjs';
 
 const query = readFileSync(new URL('../infra/scripts/daily-review.sql', import.meta.url), 'utf8');
 async function until(read) {
@@ -20,8 +20,34 @@ try {
   execFileSync('./backend/dev', ['bootJar'], { stdio: 'inherit' });
   const id = await database();
   await start(id, 'plug', undefined, true);
-  const report = (sql = query) => review(JSON.parse(docker('exec', id, 'psql', '-XqAt', '-U', 'plug',
-    '-v', 'ON_ERROR_STOP=1', '-c', "BEGIN READ ONLY; SET LOCAL statement_timeout='5s'; SET LOCAL TIME ZONE 'UTC'; " + sql + ' COMMIT;').toString()));
+  const read = sql => JSON.parse(docker('exec', id, 'psql', '-XqAt', '-U', 'plug',
+    '-v', 'ON_ERROR_STOP=1', '-c', "BEGIN READ ONLY; SET LOCAL statement_timeout='5s'; SET LOCAL TIME ZONE 'UTC'; " + sql + ' COMMIT;').toString());
+  const report = (sql = query) => review(read(sql));
+  const weekly = readFileSync(new URL('../infra/scripts/weekly-consent.sql', import.meta.url), 'utf8');
+  const consent = read(weekly);
+  assert.equal(consent.suppliers, 0);
+  const example = weekly.replace('WITH latest AS', `WITH
+    suppliers(id,phone_hash,consent_state,consent_version,verification_status) AS
+      (VALUES ('a','x','revoked','v1','verified'),('b','y','granted','v1','verified')),
+    supplier_consent_events(supplier_id,state,version,id,occurred_at,source) AS
+      (VALUES ('a','granted','v1',1,now()-interval '2 hours','web_form'),
+              ('a','revoked','v1',2,now()-interval '1 hour','sms_keyword')),
+    sms_suppressions(phone_hash,state,paused_until) AS (VALUES ('z','revoked',NULL::timestamptz)),
+    sms_outbox(supplier_id,template,status) AS (VALUES ('a','outreach','queued'),('a','stop_confirm','queued')),
+    latest AS`);
+  assert.deepEqual(read(example), { suppliers: 2, consent_mismatches: 1, revocation_mismatches: 1,
+    weekly_stop_events: 1, queued_outreach_for_review: 1 });
+  assert.equal(read(example.replace("'z','revoked'", "'x','revoked'")).revocation_mismatches, 0);
+  const supply = report(query.replace('WITH period AS', `WITH
+    request_matches(channel,provider_id,supplier_id,notified_at,replied_at,declined_at,silence_checked_at,safety_closed) AS
+      (VALUES ('app','p',NULL::text,now()-interval '10 minutes',NULL::timestamptz,NULL::timestamptz,now(),false),
+              ('app','p',NULL,now()-interval '8 minutes',now(),NULL,NULL,false),
+              ('sms',NULL,'s',now()-interval '9 minutes',NULL,NULL,now(),false),
+              ('app','q',NULL,now()-interval '9 minutes',NULL,NULL,now(),true)),
+    period AS`));
+  assert.equal(supply.providers_matched, 2);
+  assert.equal(supply.providers_replied, 1);
+  assert.equal(supply.providers_silent, 1);
   const empty = report();
   assert.equal(empty.requests, 0);
   assert.equal(empty.supplier_response_rate, null);
@@ -59,6 +85,7 @@ try {
   const inbox = 'providers/me/inbox';
   const match = await until(async () => (await api(inbox, provider)).items.find(x => x.request_id === request.request_id));
   assert.equal(report().supplier_response_rate, 0);
+  assert.equal(report().providers_waiting, 1);
   const offer = await api(path + '/offers', provider, {
     price_cents: 3000, currency: 'USD', available_at: new Date(Date.now() + 1200000).toISOString(),
   });
@@ -68,7 +95,14 @@ try {
   assert.equal(chosen.reservation.status, 'pending');
   await api(inbox + '/' + match.match_id + '/reservation', provider, { decision: 'confirm' }, 200);
   assert.equal((await api(path, customer)).status, 'confirmed');
+  const { place_question: question } = await api('asks', customer, {
+    text: 'How long is the line at Walmart on Ben White?', location, time_zone: 'America/Chicago',
+  });
+  const places = placeReview([{ id: question.question_id, status: question.status }]);
+  assert.equal(places.unknown_rate, 1);
   const result = report();
+  assert.equal(result.providers_replied, 1);
+  assert.equal(result.providers_waiting, 0);
   assert.equal(result.requests, 1);
   assert.equal(result.invitations, 1);
   assert.equal(result.verified_offers, 1);
@@ -77,7 +111,7 @@ try {
   assert.equal(result.recorded_completions, 0);
   assert.equal(result.verified_fulfilment_rate, null);
   assert.equal(result.state_review, 'no_sample');
-  console.log(JSON.stringify({ scope: 'disposable local booking', ...result }));
+  console.log(JSON.stringify({ scope: 'disposable local booking', consent, places, ...result }));
 } finally {
   await cleanup();
 }
