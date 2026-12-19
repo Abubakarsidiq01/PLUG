@@ -1,28 +1,12 @@
-# P6 · Person One (MacBook) — Beta hardening and release readiness
+# P6 · Beta hardening and release readiness · iOS, backend and operations
 
-> **Before you start:** read `PROJECT_STATE.json` at the repository root.
-> If `current_phase` is not `P6`, you are in the wrong file.
-> If `owner` is not `person_one`, check `next_actions` — there may
-> still be an entry assigned to you further down the list.
-
-| | |
-|---|---|
-| **Phase** | P6 — Beta hardening and release readiness |
-| **Gate** | G6 |
-| **Duration** | ~1.5 weeks |
-| **You own** | backend, iOS, infrastructure, production |
-| **Your directories** | `/backend, /ios, /infra, /db` |
-| **You never** | nothing is off-limits, but /web, /tests, /fixtures and /design belong to Person Two — request changes there rather than making them |
-| **Manual section** | §27.7 |
-| **Other lane** | `docs/phases/P6-TWO.md` |
+[Person One](../OWNERSHIP.md) owns both the [main](P6-ONE.md) and [supporting](P6-TWO.md) checklists. Use the main checklist for state tokens. Read PROJECT_STATE.json and manual §27.7 before starting. Retain Windows CI coverage and [physical device verification](../FINAL_DEVICE_CHECKS.md).
 
 **Outcome this phase must reach**
 Backup restore proven, rollback rehearsed, load and dependency-failure drills passed, the full security and accessibility sweep clean, and zero open critical or high findings without a dated exception.
 
 **Why it matters**
 This is the phase that decides whether the beta is a product or a demonstration. Everything here is a drill, and a drill that has not been run has not passed.
-
-You are the final technical authority on this phase. If something here conflicts with a decision Person Two made in the web lane, the contract decides — not seniority.
 
 ---
 
@@ -43,32 +27,17 @@ You are the final technical authority on this phase. If something here conflicts
 
 ## 0. Before any code — the contract
 
-This phase does not start with code. It starts with a fifteen-minute session
-with the other person, which produces one merged pull request in `/contracts`
-covering:
+Review the merged contract before any changes. Limit changes to versioned corrections found during hardening. Merge corrections through a checked pull request before implementation.
 
-- No new contracts. Only versioned corrections found during hardening.
+## 1. Local verification
 
-Nothing below this line begins until that pull request has merged with both
-approvals. If you find yourself writing an endpoint that is not in the contract,
-stop and open a contract pull request instead.
-
----
-
-## 1. Environment
-
-```bash
-docker compose up -d postgres redis
-./gradlew :backend:flywayMigrate
-./gradlew :backend:bootRun          # http://localhost:8080
-open ios/PLUG.xcodeproj             # scheme: PLUG-Staging
+```sh
+open ios/Plug.xcodeproj
+tools/ios-test.sh all
+./backend/dev test contractTest
 ```
 
-If any of those commands fails on a clean machine, that is a bug in
-`docs/onboarding/mac.md`, and fixing the
-documentation is part of the work.
-
----
+Keep local fixtures separate from staging and release evidence.
 
 ## 2. Your steps
 
@@ -86,17 +55,9 @@ you go, and open one pull request per step or per small group of related steps.
 
 ---
 
-## 3. When you work with the other person
+## 3. Owner review
 
-1. Throughout — this phase is closer to equal effort than any other.
-2. The failure-matrix review, jointly, running every drill in §29.
-3. The release gate itself.
-
-Outside these moments, work asynchronously. The fixtures in `/fixtures` are the
-shared truth while the lanes are split — not a screenshot, not a message, not a
-verbal description.
-
----
+Run each failure drill in §29. Review the results, accessibility evidence and unresolved risks before the release decision.
 
 ## 4. Tests that must pass
 
@@ -163,12 +124,9 @@ Store everything under `evidence/P6/`:
 1. Run the audit prompt from §8.4 of the manual against your surface.
 2. Fix or formally except every critical and high finding. An exception needs an
    owner, a mitigation and an expiry date.
-3. Run the connected checkpoint with the other person. Both of you, at the same
-   time, against real staging.
-4. Append the `G6` entry to `gate_log` in `PROJECT_STATE.json`, with both
-   signatures, the evidence path and any known limitation.
-5. Set `current_phase` to the next phase and rewrite `next_actions`.
-6. Book the next phase's contract session before you close the laptop.
+3. Use separate authorized and denied sessions for the staging checkpoint. Record the server outcomes, correlation IDs and actual tester.
+4. Record G6 in `gate_log` only after the owner decision. Include evidence, limitations and any dated exceptions.
+5. Update the state and next actions for the one-zone beta after G6 passes.
 
 **Watch:** The temptation at this gate is to accept a finding “for now” without a date. An exception without an expiry is not an exception; it is a decision to ship the problem permanently.
 
@@ -177,7 +135,6 @@ Store everything under `evidence/P6/`:
 ## 9. Contributor handoff
 
 Read `PROJECT_STATE.json` and confirm the current phase, step, owner and next
-accepted task before making changes. Coordinate changes to another engineer's
-paths. Propose contract changes before adding fields, endpoints, enums or error
+accepted task before making changes. Propose contract changes before adding fields, endpoints, enums or error
 codes. Record verification, outstanding work and assumptions in the PR.
 Follow [the contributor workflow](../CONTRIBUTOR_WORKFLOW.md).

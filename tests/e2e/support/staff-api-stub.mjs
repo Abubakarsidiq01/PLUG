@@ -75,6 +75,10 @@ createServer(async (request, response) => {
     if (url.searchParams.has('cursor')) return send(200, { items: [], next_cursor: null });
     return send(200, { ...fixture('admin.providers.list', 'success'), next_cursor: 'next' });
   }
+  if (request.method === 'GET' && url.pathname === '/v1/admin/reports') {
+    if (!signedIn || !owner) return send(403, fixture('admin.getSafetyReportQueue', 'forbidden'));
+    return send(200, fixture('admin.getSafetyReportQueue', 'success'));
+  }
   if (request.method === 'GET' && url.pathname === '/v1/admin/ratings') {
     if (!signedIn || !owner) return send(403, fixture('admin.getRatingQueue', 'forbidden'));
     return send(200, fixture('admin.getRatingQueue', 'success'));
@@ -101,6 +105,16 @@ createServer(async (request, response) => {
   if (data === null) return send(400, error('validation_failed', 'Malformed JSON.'));
 
   switch (url.pathname) {
+    case '/v1/admin/reports/case_demo/challenge':
+    case '/v1/admin/reports/case_demo/decision': {
+      if (!signedIn || !owner) return send(403, fixture('admin.getSafetyReportQueue', 'forbidden'));
+      if (!request.headers['idempotency-key'] || data.revision !== 1 || data.outcome !== 'substantiated' || !data.reason)
+        return send(400, fixture('admin.decideSafetyReport', 'validation-error'));
+      if (url.pathname.endsWith('/challenge')) return send(200, fixture('admin.challengeSafetyReportDecision', 'success'));
+      if (request.headers['x-report-approval'] !== 'report_' + 'x'.repeat(43))
+        return send(403, fixture('admin.decideSafetyReport', 'forbidden'));
+      return send(200, fixture('admin.decideSafetyReport', 'success'));
+    }
     case '/v1/admin/cases/case_demo/challenge':
     case '/v1/admin/cases/case_demo/decision': {
       if (!signedIn || !owner) return send(403, fixture('admin.getRatingQueue', 'forbidden'));

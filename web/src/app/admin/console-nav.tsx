@@ -2,11 +2,12 @@ import { signOut } from "./actions";
 
 // The staff console's own bar: its sections on the left, Sign out on the right. Shared by
 // /admin and /admin/staff so the two pages read as one tool, not two stacked links.
-export function ConsoleNav({ current }: { current: "inspector" | "staff" | "ratings" | "providers" }) {
+export function ConsoleNav({ current }: { current: "inspector" | "staff" | "ratings" | "reports" | "providers" }) {
   const sections = [
     { key: "inspector", href: "/admin", label: "Classifier inspector" },
     { key: "providers", href: "/admin/providers", label: "Providers" },
     { key: "staff", href: "/admin/staff", label: "Staff" },
+    ...(process.env.PLUG_ACCOUNT_SAFETY_ENABLED === "true" ? [{ key: "reports", href: "/admin/reports", label: "Reports" }] : []),
     ...(process.env.PLUG_RATINGS_ENABLED === "true" ? [{ key: "ratings", href: "/admin/ratings", label: "Ratings" }] : []),
   ] as const;
   return (

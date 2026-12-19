@@ -1,7 +1,7 @@
 {
   "schema_version": "plug-state/1",
   "product": "PLUG",
-  "updated_at": "2026-12-19T00:31:40+00:00",
+  "updated_at": "2026-12-19T05:08:00+00:00",
   "updated_by": "person_one (sole owner, iOS first)",
   "completed_phases": [
     "P0",
@@ -135,9 +135,9 @@
     "GET /v1/admin/requests/{request_id}/matches": "frozen@0.7.0 (merged in PR #46); 0.7.4 (branch p3.s15-one-fanout-caps, merged in PR #65): cap const 14, contacted maximum 14, wave times described; route not built (P3-TWO.S9); 0.7.5 (P3.S8, branch p3.s8-one-rolling-security, merged in PR #69): 429 RateLimited declared",
     "GET /v1/admin/providers": "frozen@0.7.0 (merged in PR #46); 0.7.3 (branch p3.s13-one-trust-score, merged in PR #62): no schema change; v1 score rules documented, examples and fixtures corrected; implemented in P3.S13/P3.S14; 0.7.5 (P3.S8, branch p3.s8-one-rolling-security, merged in PR #69): 429 RateLimited declared",
     "POST /v1/admin/providers/{user_id}/standing": "frozen@0.7.0 (merged in PR #46); 0.7.3 (branch p3.s13-one-trust-score, merged in PR #62): no schema change; v1 score rules documented, examples and fixtures corrected; implemented in P3.S13/P3.S14; 0.7.5 (P3.S8, branch p3.s8-one-rolling-security, merged in PR #69): 429 RateLimited declared",
-    "contracts/openapi.yaml": "0.8.0 approved locally for Phase 4, pending merge. Previous version 0.7.8 (owner decision 2026-11-30, approved 2026-12-10, PR #77): no new route, field, enum value or error code; listMessages 404 and 429 declared, the stop_confirm/pause_confirm/help send-time exemption (once per template per number per 24 h), status 204 wording, the webhook base URL and carrier-code revocation from any state; previous 0.7.7 (owner decision 2026-11-24, P3.S2, PR #73): no new route, field, enum value or error code; 404 (supplier_messaging off) on the opt-in, supplier list, supplier create and opt-out routes, 429 RateLimited on the six admin supplier and opt-out routes, licence_required named on SupplierProfile.skill_tags; previous 0.7.6 (PR #71): wording only, selectOffer replay rule and the return-to-ranked expiry rule; previous 0.7.5 (P3.S8, PR #69): 429 RateLimited on GET /v1/providers/me, GET /v1/admin/providers, POST /v1/admin/providers/{user_id}/standing, GET /v1/admin/requests/{request_id}/matches",
+    "contracts/openapi.yaml": "0.11.0 merged in #93 for owner report review. Phase 4 version 0.8.0 merged in #85. Previous version 0.7.8 (owner decision 2026-11-30, approved 2026-12-10, PR #77): no new route, field, enum value or error code; listMessages 404 and 429 declared, the stop_confirm/pause_confirm/help send-time exemption (once per template per number per 24 h), status 204 wording, the webhook base URL and carrier-code revocation from any state; previous 0.7.7 (owner decision 2026-11-24, P3.S2, PR #73): no new route, field, enum value or error code; 404 (supplier_messaging off) on the opt-in, supplier list, supplier create and opt-out routes, 429 RateLimited on the six admin supplier and opt-out routes, licence_required named on SupplierProfile.skill_tags; previous 0.7.6 (PR #71): wording only, selectOffer replay rule and the return-to-ranked expiry rule; previous 0.7.5 (P3.S8, PR #69): 429 RateLimited on GET /v1/providers/me, GET /v1/admin/providers, POST /v1/admin/providers/{user_id}/standing, GET /v1/admin/requests/{request_id}/matches",
     "contracts/messages": "frozen@0.7.0 (merged in PR #46; templates.v1, grammar.v1, cases.v1). Wording is still Person One's draft: Person One reviews the wording and regression fixtures before live delivery. 0.7.8 (P3.S9, PR #77): grammar.md states the send-time exemption for stop_confirm, pause_confirm and help",
-    "contracts/proposals/p4/now.yaml": "Owner approved the original proposal with four new Live Checks per requester per rolling hour. Local 0.8.0 includes pilot directory and Scout availability changes pending required CI and merge.",
+    "contracts/proposals/p4/now.yaml": "Owner approved the original proposal with four new Live Checks per requester per rolling hour. Version 0.8.0 merged in #85 with the pilot directory and Scout availability changes.",
     "contracts/proposals/p5/trust.yaml": "Local proposal. No production routes, destructive actions or scoring changes."
   },
   "feature_flags": {
@@ -158,15 +158,8 @@
       "id": "P5.S1",
       "owner": "person_one",
       "manual_section": "27.6",
-      "task": "Complete deletion, moderation and audited recovery contract review. Keep P3 and P4 gates open.",
+      "task": "Complete deletion, retention, provider suspension, feature flag and audited request recovery contracts. Verify the report pilot on staging. Keep G3, G4 and G5 open.",
       "acceptance": "Versioned score responses, moderation and retention rules, role and challenge checks, examples and required integration CI."
-    },
-    {
-      "id": "P4.S1",
-      "owner": "person_one",
-      "manual_section": "27.5",
-      "task": "Run required PR checks and merge the owner-approved 0.8.0 contract. Preserve the four-check rolling limit.",
-      "acceptance": "Validate examples and negative cases, then freeze the approved contract through the existing review process."
     },
     {
       "id": "P4.S6",
@@ -412,10 +405,20 @@
     "production": "not-yet-provisioned"
   },
   "latest_validation": {
+    "p5_recovery_contract": {
+      "date": "2026-12-18",
+      "results": "0.12.0 proposes inspection and scoped retry of stalled submissions. 757 shared tests, OpenAPI lint, backend contract tests and web type checking passed.",
+      "pending": "Merge the contract before implementation. Preserve matching caps and lock against worker and cancellation. G5 needs the staging recovery drill."
+    },
+    "p5_report_decisions": {
+      "date": "2026-12-18",
+      "results": "Owner report queue and scoped approval pilot. Local checks passed for 126 backend unit tests, 10 contract tests, 354 disposable PostGIS tests, 728 shared contract checks and 69 staff console browser tests across three viewport sizes.",
+      "pending": "Physical and staging verification, real mail and retention remain open. G5 requires separate audited broken-request recovery."
+    },
     "p5_moderation_contract": {
       "date": "2026-12-18",
       "results": "OpenAPI 0.11.0 proposal for owner report review. 728 Node tests, Spectral, backend build, backend contract tests and web type checking passed.",
-      "pending": "Review and merge the proposed contract before enabling the queue, approval challenge or decision endpoint. G5 remains open."
+      "pending": "Merged in #93. Verify the report pilot with staging mail and separate owner and denied sessions before rollout."
     },
     "p5_deletion_cleanup": {
       "date": "2026-12-14",
@@ -426,7 +429,7 @@
       "date": "2026-12-14",
       "results": "Seven account operations behind PLUG_ACCOUNT_SAFETY_ENABLED. 126 backend, 10 contract and 352 isolated database tests passed. All 23 trust tests passed again with canonical retries and redacted reports. 698 Node checks and 106 iOS tests passed, 4 skipped.",
       "evidence": "evidence/P5/ios/README.md",
-      "pending": "Owner case queue, cross-device block history, remote notification delivery, retention and physical verification. G5 remains open."
+      "pending": "Cross-device block history, remote notification delivery, retention and physical verification. G5 remains open."
     },
     "p5_account_openapi": {
       "date": "2026-12-14",
