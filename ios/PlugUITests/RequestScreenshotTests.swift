@@ -206,7 +206,14 @@ final class RequestScreenshotTests: XCTestCase {
         try audit("ask-home")
         // The place tile sits under the bottom bar at first; audit it again once it is in view.
         let placeTile = app.buttons["ask-example-place"]
-        reveal(placeTile, in: app)
+        // A full flick can leave the example heading half behind the navigation bar.
+        // Bring the lower tile into view while keeping the heading fully visible.
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.81))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -230)),
+                    withVelocity: .slow, thenHoldForDuration: 0.4)
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertTrue(placeTile.isHittable)
+        capture("audit-examples")
         try audit("ask-home-scrolled")
         try submit(app, text: "business sorting barber under $35")
         XCTAssertTrue(app.buttons["View details"].firstMatch.waitForExistence(timeout: 20))
@@ -255,7 +262,18 @@ final class RequestScreenshotTests: XCTestCase {
         try audit(app, "inbox-list")
         open.tap()
         XCTAssertTrue(app.buttons["offer-send"].waitForExistence(timeout: 20))
+        // The compact date picker is present before the navigation transition finishes.
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        capture("audit-open-request")
         try audit(app, "inbox-item-open")
+        let start = app.buttons["offer-start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        start.tap()
+        let wheel = app.pickerWheels.firstMatch
+        XCTAssertTrue(wheel.waitForExistence(timeout: 5))
+        reveal(wheel, in: app)
+        capture("audit-start-picker")
+        try audit(app, "inbox-start-picker")
         swipeBack(app)
         let chosen = app.buttons["inbox-item-selected"]
         XCTAssertTrue(chosen.waitForExistence(timeout: 20))
@@ -910,7 +928,13 @@ final class RequestScreenshotTests: XCTestCase {
         let choose = app.buttons["offer-choose"]
         XCTAssertTrue(choose.waitForExistence(timeout: 30))
         capture("offer-detail-\(name)-\(suffix)")
-        for _ in 0..<8 where !choose.isHittable { app.swipeUp() }
+        // Hold at the end of the drag so the tap cannot merely stop a decelerating sheet.
+        for _ in 0..<8 where !choose.isHittable {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+            start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -440)),
+                        withVelocity: .slow, thenHoldForDuration: 0.4)
+        }
+        XCTAssertTrue(choose.isHittable)
         capture("offer-choose-\(name)-\(suffix)", onlyIfChanged: true)
         choose.tap()
         let pending = app.descendants(matching: .any)["booking-pending"].firstMatch

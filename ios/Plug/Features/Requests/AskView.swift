@@ -247,9 +247,10 @@ struct AskView: View {
                                       ("Home help", "IllHomeHelp", Example.homeHelp, "ask-example-home"),
                                       ("Tech", "IllTech", Example.tech, "ask-example-tech"),
                                       ("Places", "IllPlaces", [], "ask-example-places")]
-                    // The frame hugs the serif's cap height; the audit sampled clipped descenders as low contrast.
-                    Text("Start with an example").plugText(.title2).foregroundStyle(PlugTokens.Color.ink900)
-                        .padding(.vertical, 3).accessibilityAddTraits(.isHeader)
+                    Text("Start with an example").plugText(.title2).foregroundStyle(PlugTokens.Color.ink950)
+                        .padding(.vertical, 4)
+                        .background(PlugTokens.Color.paper)
+                        .accessibilityAddTraits(.isHeader)
                     // Four across, two at accessibility sizes. Not a lazy grid: a lazy one drops tiles
                     // out of view, and the tests find them by id.
                     let columns = typeSize.isAccessibilitySize ? 2 : 4
