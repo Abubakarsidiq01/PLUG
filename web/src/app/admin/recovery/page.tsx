@@ -1,0 +1,43 @@
+import { connection } from "next/server";
+import { cookies } from "next/headers";
+import { notFound, redirect } from "next/navigation";
+import type { components } from "@/generated/api";
+import { callApi } from "@/lib/staff-api";
+import { ACCESS_COOKIE } from "@/lib/staff-console";
+import { ConsoleNav } from "../console-nav";
+import { ReviewDecision } from "../ratings/review-decision";
+
+export const metadata = { title: { absolute: "Request recovery — PLUG" } };
+
+export default async function RecoveryQueue() {
+  await connection();
+  if (process.env.PLUG_REQUEST_RECOVERY_ENABLED !== "true") notFound();
+  const token = (await cookies()).get(ACCESS_COOKIE)?.value;
+  if (!token) redirect("/admin/login");
+  const queue = await callApi<components["schemas"]["RecoveryQueue"]>("/v1/admin/recovery", { token });
+  if (!queue.ok && queue.status === 401) redirect("/admin/login");
+  return (
+    <main>
+      <div className="page-head">
+        <div className="container">
+          <ConsoleNav current="recovery" />
+          <p className="overline">Owner review</p>
+          <h1 className="title1">Request recovery</h1>
+          <p className="page-lede">Only stalled requests with no invitations appear here. A retry uses the original matching rules and may expire the request if nobody is available.</p>
+        </div>
+      </div>
+      <div className="container inspector-body">
+        {!queue.ok ? <p role="alert">{queue.status === 403 ? "An owner account is required." : "The queue is unavailable."}</p>
+          : !queue.data.length ? <p>No stalled requests are eligible for a retry.</p>
+          : queue.data.map(item => (
+            <section className="inspector-section" key={item.request_id + item.revision}>
+              <h2 className="title2" style={{ overflowWrap: "anywhere" }}>{item.request_id}</h2>
+              <p>Submitted · Last updated <time dateTime={item.updated_at}>{new Date(item.updated_at).toUTCString()}</time></p>
+              <p>Retry before <time dateTime={item.retry_before}>{new Date(item.retry_before).toUTCString()}</time></p>
+              <ReviewDecision kind="recovery" caseId={item.request_id} revision={item.revision} />
+            </section>
+          ))}
+      </div>
+    </main>
+  );
+}

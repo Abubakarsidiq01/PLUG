@@ -1,6 +1,6 @@
 # Runbook — Auth or OTP endpoints are under abuse
 
-**Owner:** Person One  ·  **Escalation:** both people
+[Person One](../OWNERSHIP.md) owns incident response and the recovery decision.
 
 ## Steps
 

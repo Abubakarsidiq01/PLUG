@@ -69,6 +69,8 @@ public class CorrelationFilter extends OncePerRequestFilter {
         if (path.matches("/v1/admin/reports/[^/]+/challenge")) return "/v1/admin/reports/{case_id}/challenge";
         if (path.matches("/v1/admin/reports/[^/]+/decision")) return "/v1/admin/reports/{case_id}/decision";
         if (path.matches("/v1/admin/staff/[^/]+/disable")) return "/v1/admin/staff/{user_id}/disable";
+        if (path.matches("/v1/admin/requests/[^/]+/recovery")) return "/v1/admin/requests/{request_id}/recovery";
+        if (path.matches("/v1/admin/requests/[^/]+/recovery/challenge")) return "/v1/admin/requests/{request_id}/recovery/challenge";
         if (path.matches("/v1/admin/requests/[^/]+/matches")) return "/v1/admin/requests/{request_id}/matches";
         return path.startsWith("/v1/me/sessions/") ? "/v1/me/sessions/{session_id}" : "unmapped";
     }
@@ -90,7 +92,7 @@ public class CorrelationFilter extends OncePerRequestFilter {
                     "/v1/providers/me/inbox", "/v1/me/devices", "/v1/me", "/v1/me/consent", "/v1/me/sessions",
                     "/v1/now", "/v1/live-checks", "/v1/scout/preferences", "/v1/scout/tasks",
                     "/v1/asks", "/v1/providers/skills", "/v1/providers/skills/propose", "/v1/providers/me",
-                    "/v1/admin/reports", "/v1/admin/skills", "/v1/admin/skills/gaps", "/v1/admin/classifications", "/v1/admin/refusals",
+                    "/v1/admin/recovery", "/v1/admin/reports", "/v1/admin/skills", "/v1/admin/skills/gaps", "/v1/admin/classifications", "/v1/admin/refusals",
                     "/v1/staff/login", "/v1/staff/login/verify", "/v1/staff/invites/accept",
                     "/v1/admin/staff", "/v1/admin/staff/invites" -> path;
             default -> safeResourcePath(path);

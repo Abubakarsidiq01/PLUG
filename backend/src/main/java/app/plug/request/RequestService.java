@@ -659,7 +659,7 @@ public class RequestService {
     /// supplierEvent is true only on the provider's confirm (decide); nothing else may confirm.
     private void transition(String id, String next, String reason, boolean supplierEvent) {
         RequestStateMachine.require(status(id), next, supplierEvent);
-        jdbc.update("UPDATE requests SET status=?,no_result_reason=?,updated_at=? WHERE id=?", next, reason, time(clock.instant()), id);
+        jdbc.update("UPDATE requests SET revision=revision+1,status=?,no_result_reason=?,updated_at=? WHERE id=?", next, reason, time(clock.instant()), id);
     }
     private void expire(String id) {
         settleReservation(id);
@@ -800,6 +800,12 @@ public class RequestService {
             providers.stream().distinct().sorted().forEach(provider -> scores.recompute(provider, "silence_detected"));
         });
     }
+    // Recovery holds the same request lock as workOnce and uses exactly its first wave.
+    String retryRouting(String id) {
+        route(read(id));
+        return status(id);
+    }
+
     private void route(Resource resource) {
         Constraints c = resource.constraints();
         jdbc.update("INSERT INTO request_seed_work(request_id,place_id,distance_m)"

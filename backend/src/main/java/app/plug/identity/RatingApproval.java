@@ -28,6 +28,10 @@ public final class RatingApproval {
         issue(caller, binding, action, now, "approval_", "Confirm rating decision");
     }
 
+    public void issueRecovery(PlugPrincipal caller, String binding, String id, Instant now) {
+        issue(caller, binding, "Retry routing for " + id, now, "recovery_", "Confirm routing retry");
+    }
+
     public void issueReport(PlugPrincipal caller, String binding, String action, Instant now) {
         issue(caller, binding, action, now, "report_", "Confirm safety report decision");
     }

@@ -44,7 +44,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /// standing is 100 or 0; the value is their weighted mean (25, 15, 10, 10) over the non-null ones.
 @Tag("database")
 @SpringBootTest(properties = {"plug.requests-v2.enabled=true", "plug.requests-v2.worker-enabled=false",
-        "plug.account-safety.enabled=true", "plug.provider-inbox.enabled=true", "plug.ratings.enabled=true", "plug.identity.pepper=phase2-testing-pepper-not-used-in-production"})
+        "plug.request-recovery.enabled=true", "plug.account-safety.enabled=true", "plug.provider-inbox.enabled=true", "plug.ratings.enabled=true", "plug.identity.pepper=phase2-testing-pepper-not-used-in-production"})
 @ActiveProfiles("db")
 @AutoConfigureMockMvc
 @Import({TrustScoreTest.TimeConfiguration.class, app.plug.identity.RatingTestMail.class})
@@ -385,8 +385,90 @@ class TrustScoreTest {
     private ResultActions decide(PlugPrincipal owner, String path, String input, String token, String proof) throws Exception {
         var req = MockMvcRequestBuilders.post(path).contentType(MediaType.APPLICATION_JSON).content(input)
                 .header("Idempotency-Key", token);
-        if (proof != null) req.header(path.startsWith("/v1/admin/reports/") ? "X-Report-Approval" : "X-Rating-Approval", proof);
+        if (proof != null) req.header(path.endsWith("/recovery") ? "X-Recovery-Approval" :
+                path.startsWith("/v1/admin/reports/") ? "X-Report-Approval" : "X-Rating-Approval", proof);
         return asStaff(owner, req);
+    }
+
+    private static final String RETRY = """
+            {"action":"retry_routing","reason":"Worker interrupted","revision":1}
+            """;
+
+    private Ask unworked() throws Exception {
+        var asker = guest();
+        return new Ask(asker, json(post(asker, "/v1/requests", ASK, key()).andExpect(status().isCreated()),
+                "RequestResource").get("request_id").asText());
+    }
+
+    @Test void stalledRoutingRequiresOwnerApprovalAndReplaysOnlyOnce() throws Exception {
+        var provider = guest();
+        provide(provider);
+        var stalled = unworked();
+        var owner = staffMember("owner", true);
+        var reader = staffMember("staff", true);
+        String queue = "/v1/admin/recovery";
+        String retry = "/v1/admin/requests/" + stalled.id() + "/recovery";
+        String challenge = retry + "/challenge";
+        asStaff(reader, MockMvcRequestBuilders.get(queue)).andExpect(status().isForbidden());
+        asStaff(staffMember("owner", false), MockMvcRequestBuilders.get(queue)).andExpect(status().isForbidden());
+        assertThat(read(asStaff(owner, MockMvcRequestBuilders.get(queue))).toString()).doesNotContain(stalled.id());
+        decide(owner, challenge, RETRY, key(), null).andExpect(status().isConflict());
+        CLOCK.now = CLOCK.now.plusSeconds(30);
+        var pending = json(asStaff(owner, MockMvcRequestBuilders.get(queue)).andExpect(status().isOk()), "RecoveryQueue");
+        assertThat(pending.toString()).contains(stalled.id()).doesNotContain("Barber", userId(stalled.asker()));
+        decide(reader, challenge, RETRY, key(), null).andExpect(status().isForbidden());
+        decide(owner, challenge, RETRY.replace("Worker interrupted", " "), key(), null).andExpect(status().isBadRequest());
+        decide(owner, challenge, RETRY.replace(":1", ":2"), key(), null).andExpect(status().isConflict());
+        String issuance = key();
+        var receipt = json(decide(owner, challenge, RETRY, issuance, null).andExpect(status().isOk()), "RecoveryChallenge");
+        String proof = testMail.token();
+        assertThat(proof).startsWith("recovery_");
+        assertThat(read(decide(owner, challenge, RETRY, issuance, null))).isEqualTo(receipt);
+        decide(owner, retry, RETRY, key(), null).andExpect(status().isForbidden());
+        decide(owner, retry, RETRY.replace("Worker", "Service"), key(), proof).andExpect(status().isForbidden());
+        var other = new PlugPrincipal(owner.userId(), "ses_other", owner.scopes(), true);
+        decide(other, retry, RETRY, key(), proof).andExpect(status().isForbidden());
+        String token = key();
+        var event = json(decide(owner, retry, RETRY, token, proof).andExpect(status().isOk()), "RecoveryEvent");
+        assertThat(event.get("after").asText()).isEqualTo("routed");
+        String invitation = matchId(stalled.id(), provider);
+        assertThat(invitation).isNotNull();
+        service.workOnce();
+        assertThat(read(decide(owner, retry, RETRY, token, proof))).isEqualTo(event);
+        decide(owner, retry, RETRY.replace("Worker","Service"), token, proof).andExpect(status().isConflict());
+        decide(owner, retry, RETRY, key(), proof).andExpect(status().isConflict());
+        assertThat(matchId(stalled.id(), provider)).isEqualTo(invitation);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM request_matches WHERE request_id=? AND provider_id=?",
+                Integer.class, stalled.id(), userId(provider))).isOne();
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM audit_events WHERE resource_id=? AND action='recovery' AND actor_id=?
+                AND reason='Worker interrupted' AND previous_state->>'status'='submitted'
+                AND resulting_state->>'status'='routed' AND request_id=?
+                """, Integer.class, stalled.id(), owner.userId(), event.get("request_id").asText())).isOne();
+    }
+
+    @Test void approvalCannotOverrideCancellationWorkerOrFanoutDeadline() throws Exception {
+        var provider = guest();
+        provide(provider);
+        for (String cause : List.of("cancel", "worker", "deadline")) {
+            var owner = staffMember("owner", true);
+            var stalled = unworked();
+            CLOCK.now = CLOCK.now.plusSeconds(30);
+            String retry = "/v1/admin/requests/" + stalled.id() + "/recovery";
+            read(decide(owner, retry + "/challenge", RETRY, key(), null));
+            switch (cause) {
+                case "cancel" -> post(stalled.asker(), "/v1/requests/" + stalled.id() + "/cancel", null, null)
+                        .andExpect(status().isOk());
+                case "worker" -> service.workOnce();
+                case "deadline" -> CLOCK.now = CLOCK.now.plusSeconds(270);
+            }
+            String before = requestStatus(stalled.id());
+            decide(owner, retry, RETRY, key(), testMail.token()).andExpect(status().isConflict());
+            assertThat(requestStatus(stalled.id())).isEqualTo(before);
+            if (!cause.equals("worker")) assertThat(matchId(stalled.id(), provider)).isNull();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE resource_id=? AND action='recovery'",
+                    Integer.class, stalled.id())).isZero();
+        }
     }
 
     @Test void reportReviewRequiresFreshScopedApprovalAndPreservesEvidence() throws Exception {

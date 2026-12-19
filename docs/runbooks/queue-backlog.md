@@ -1,6 +1,6 @@
 # Runbook — The queue is growing or the DLQ has entries
 
-**Owner:** Person One  ·  **Escalation:** both people
+[Person One](../OWNERSHIP.md) owns incident response and the recovery decision.
 
 ## Steps
 
