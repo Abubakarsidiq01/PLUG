@@ -25,9 +25,17 @@ public final class RatingApproval {
     }
 
     public void issue(PlugPrincipal caller, String binding, String action, Instant now) {
+        issue(caller, binding, action, now, "approval_", "Confirm rating decision");
+    }
+
+    public void issueReport(PlugPrincipal caller, String binding, String action, Instant now) {
+        issue(caller, binding, action, now, "report_", "Confirm safety report decision");
+    }
+
+    private void issue(PlugPrincipal caller, String binding, String action, Instant now, String prefix, String subject) {
         String email = owner(caller);
         if (!mail.isAvailable()) throw ApiException.dependencyUnavailable("Staff mail is unavailable.", 60);
-        String proof = Secrets.token("approval_");
+        String proof = Secrets.token(prefix);
         int affected = jdbc.update("""
                 INSERT INTO rating_challenges VALUES (?,?,?,?)
                 ON CONFLICT (actor_id) DO UPDATE SET binding=excluded.binding,
@@ -36,7 +44,7 @@ public final class RatingApproval {
                 """, caller.userId(), Secrets.hashToken(caller.sessionId() + ":" + binding),
                 Secrets.hashToken(proof), Timestamp.from(now));
         if (affected == 0) throw ApiException.rateLimited(60);
-        mail.send(email, "Confirm rating decision", action + "\nValid for five minutes. Approval token: " + proof);
+        mail.send(email, subject, action + "\nValid for five minutes. Approval token: " + proof);
     }
 
     public void consume(PlugPrincipal caller, String binding, String proof, Instant now) {

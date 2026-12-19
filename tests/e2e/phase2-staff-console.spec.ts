@@ -187,11 +187,12 @@ for (const [name, path, title] of [
   ["staff-invitation", "/staff/accept", "Staff invitation"],
   ["staff-console", "/admin", "Classifier inspector"],
   ["staff-providers", "/admin/providers", "Providers"],
+  ["staff-reports", "/admin/reports", "Safety reports"],
   ["staff-people", "/admin/staff", "Staff"],
 ] as const) {
   test(`${name} has no accessibility violations and no sideways page scroll`, async ({ page }, testInfo) => {
     test.slow();
-    if (path === "/admin" || path === "/admin/staff" || path === "/admin/providers") {
+    if (path === "/admin" || (path.startsWith("/admin/") && path !== "/admin/login")) {
       await signIn(page);
       await expect(page).toHaveURL(`${site}/admin`);
       if (path !== "/admin") await page.goto(`${site}${path}`);
@@ -248,4 +249,32 @@ test("a staff reader cannot see provider records", async ({ page }) => {
   await page.getByRole("link", { name: "Providers" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "An owner account is required." })).toBeVisible();
   await expect(page.getByText("Fresh Line Studio")).toHaveCount(0);
+});
+
+test("owner resolves a safety report with a scoped approval", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("link", { name: "Reports" }).click();
+  await expect(page.getByText("Contact details were shared.")).toBeVisible();
+  await page.getByLabel("Substantiate report").check();
+  await page.getByLabel("Reason for the audit record").fill("The review confirmed the disclosure.");
+  await page.getByRole("button", { name: "Email approval token" }).click();
+  const proof = page.getByLabel("Approval token", { exact: true });
+  await proof.fill("approval_" + "x".repeat(43));
+  await page.getByRole("button", { name: "Record decision" }).click();
+  await expect(page.getByRole("status")).toHaveText(/Check the decision/);
+  await proof.fill("report_" + "x".repeat(43));
+  await page.getByRole("button", { name: "Record decision" }).click();
+  await expect(page.getByRole("status")).toHaveText("Decision recorded.");
+  await expect(page.getByText("received → substantiated · usr_owner")).toBeVisible();
+  await expect(page.getByText(/evt_demo/)).toBeVisible();
+  expect(page.url()).not.toContain("report_");
+});
+
+test("a staff reader cannot see report evidence", async ({ page }) => {
+  await signIn(page, "reader@example.com");
+  await expect(page).toHaveURL(`${site}/admin`);
+  await page.goto(`${site}/admin/reports`);
+  await expect(page.getByText("An owner account is required.")).toBeVisible();
+  await expect(page.getByText("Contact details were shared.")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Email approval token" })).toHaveCount(0);
 });

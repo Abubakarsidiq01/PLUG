@@ -24,7 +24,7 @@ export async function callApi<T>(
   const requestHeaders: Record<string, string> = { Accept: "application/json" };
   if (init.body !== undefined) requestHeaders["Content-Type"] = "application/json";
   if (init.retryKey) requestHeaders["Idempotency-Key"] = init.retryKey;
-  if (init.approval) requestHeaders["X-Rating-Approval"] = init.approval;
+  if (init.approval) requestHeaders[path.startsWith("/v1/admin/reports/") ? "X-Report-Approval" : "X-Rating-Approval"] = init.approval;
   if (init.token) requestHeaders.Authorization = `Bearer ${init.token}`;
   // The API counts sign-in attempts per caller address. It believes this header only from a
   // server listed in its PLUG_TRUSTED_PROXIES, so every staff member gets their own limit.
