@@ -22,7 +22,7 @@ class ReputationWorker {
     @Scheduled(fixedDelay = 3600000, initialDelay = 60000)
     void refresh() {
         if (!enabled) return;
-        for (String provider : jdbc.queryForList("SELECT user_id FROM provider_profiles ORDER BY user_id", String.class)) {
+        for (String provider : jdbc.queryForList("SELECT user_id FROM provider_profiles WHERE retired_at IS NULL ORDER BY user_id", String.class)) {
             try { ledger.refresh(provider, "scheduled"); }
             catch (RuntimeException error) {
                 org.slf4j.LoggerFactory.getLogger(ReputationWorker.class)

@@ -80,6 +80,8 @@ class IdentityRepository {
 
     void clearLiveAccountData(String userId) {
         jdbc.update("DELETE FROM identities WHERE user_id=?", userId);
+        jdbc.update("DELETE FROM account_settings WHERE user_id=?", userId);
+        jdbc.update("DELETE FROM request_idempotency WHERE user_id=?", userId);
         jdbc.update("DELETE FROM scout_presence WHERE user_id=?", userId);
         jdbc.update("DELETE FROM scout_preferences WHERE user_id=?", userId);
         jdbc.update("UPDATE live_checks SET stopped=true WHERE requester=? AND NOT stopped", userId);
@@ -91,8 +93,12 @@ class IdentityRepository {
         // Preserve historical score references. Exclude the profile from new work.
         jdbc.update("""
                 UPDATE provider_profiles SET accepting=false,business='{}'::jsonb,licence_ref=NULL,
-                updated_at=now() WHERE user_id=?
+                base_location=NULL,location_precision=NULL,time_zone=NULL,travel_radius_m=NULL,
+                retired_at=now(),updated_at=now() WHERE user_id=?
                 """, userId);
+        jdbc.update("DELETE FROM provider_availability WHERE user_id=?", userId);
+        jdbc.update("DELETE FROM provider_custom_skills WHERE user_id=?", userId);
+        jdbc.update("DELETE FROM provider_skills WHERE user_id=?", userId);
     }
 
     // Recording the same version twice is not an error: a client that retries after a

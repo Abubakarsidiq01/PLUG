@@ -28,6 +28,12 @@ class AuditLog {
     // thing it was recording is not an audit row.
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     void record(String actorId, String actorRole, String action, String resource, String resourceId, String reason) {
+        recordChange(actorId, actorRole, action, resource, resourceId, reason);
+    }
+
+    // A successful mutation must never survive in the audit trail if its transaction rolls back.
+    @Transactional(propagation = Propagation.MANDATORY)
+    void recordChange(String actorId, String actorRole, String action, String resource, String resourceId, String reason) {
         jdbc.update("INSERT INTO audit_events (actor_id, actor_role, action, resource, resource_id, reason, request_id)"
                         + " VALUES (?, ?, ?, ?, ?, ?, ?)",
                 actorId, actorRole, action, resource, resourceId, reason, org.slf4j.MDC.get("request_id"));

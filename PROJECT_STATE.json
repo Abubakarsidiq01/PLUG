@@ -1,7 +1,7 @@
 {
   "schema_version": "plug-state/1",
   "product": "PLUG",
-  "updated_at": "2026-12-19T19:57:01+00:00",
+  "updated_at": "2026-12-19T20:05:57+00:00",
   "updated_by": "person_one (sole owner, iOS first)",
   "completed_phases": [
     "P0",
@@ -405,6 +405,11 @@
     "production": "not-yet-provisioned"
   },
   "latest_validation": {
+    "p5_internal_retirement": {
+      "date": "2026-12-19",
+      "results": "Member deletion now removes live preferences, cached requests and provider location, schedule and skills. Session revocation and deletion success records roll back with the operation. Provider standing audit records include the prior and resulting states. Passed 126 unit, 10 backend contract and 358 database checks. The optional webhook drill passed separately.",
+      "pending": "No public endpoint. Verified-channel proof, open bookings, historical retention and restore reconciliation remain open."
+    },
     "p5_routing_recovery": {
       "date": "2026-12-19",
       "results": "Local owner recovered a stalled request through the console. Reader denied, one invitation, routed state verified via customer API. Passed 126 unit, 10 backend contract, 356 database, 757 shared contract and 78 browser tests. Separate local simulator checks passed for both booking roles and phone sign-in with development delivery.",

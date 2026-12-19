@@ -131,7 +131,7 @@ public class SessionService implements SessionAuthenticator {
     @Transactional
     void revokeAllForUser(String userId, AccountType type, String reason) {
         int revoked = sessions.revokeAllForUser(userId, reason);
-        audit.record(userId, type.storage(), "session.revoked_all", "user", userId,
+        audit.recordChange(userId, type.storage(), "session.revoked_all", "user", userId,
                 reason + " revoked_sessions=" + revoked);
     }
 
