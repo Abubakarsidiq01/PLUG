@@ -151,3 +151,9 @@ node tools/local-recovery-drill.mjs
 ```
 
 The drill pauses the request worker only on a new local API with disposable PostGIS and development mail. It creates separate customer, provider, owner and staff accounts. The staff reader must be denied and the owner must recover the request through the console. Check the customer status and provider inbox using the API. Retain only the synthetic audit receipt. Run the staging checkpoint separately before accepting G5.
+
+### Internal account retirement
+
+The internal member deletion transaction revokes sessions, removes identities, preferences and request replay data, stops active Scout work and retires the provider profile. V30 permits an absent service location only on a retired, non-accepting profile. Historical score and booking references remain intact. The provider console excludes retired profiles. The session and deletion success events roll back with the transaction.
+
+Keep public deletion unavailable pending the verified-channel challenge, handling of active bookings, historical de-identification, retention review and restore reconciliation. No cleanup deadline has been approved for production.

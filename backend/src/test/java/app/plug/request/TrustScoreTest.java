@@ -939,6 +939,7 @@ class TrustScoreTest {
 
         // The change is audited with its reason and logged against the score.
         assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE actor_id=? AND action='provider.standing_changed'"
+                + " AND actor_role='owner' AND previous_state->>'standing'='active' AND resulting_state->>'standing'='suspended'"
                 + " AND resource_id=? AND reason LIKE 'suspended:%'", Integer.class, owner.userId(), userId(provider))).isEqualTo(1);
         // The open match then went silent while suspended, which the worker logged too.
         assertThat(causes(provider)).containsExactly("offer_sent", "offer_sent", "standing_changed", "silence_detected");
@@ -1013,6 +1014,21 @@ class TrustScoreTest {
         assertThat(me(provider).path("standing").asText()).isEqualTo("active");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE actor_id=? AND action='provider.standing_changed'",
                 Integer.class, owner.userId())).isZero();
+    }
+
+    @Test void retiredProfilesStayOutOfOwnerListingsAndStandingChanges() throws Exception {
+        var owner = staffMember("owner", true);
+        var provider = guest();
+        provide(provider);
+        String id = userId(provider);
+        jdbc.update("""
+                UPDATE provider_profiles SET retired_at=now(), accepting=false, base_location=NULL,
+                location_precision=NULL,time_zone=NULL,travel_radius_m=NULL,business='{}'::jsonb WHERE user_id=?
+                """, id);
+        var page = read(asStaff(owner, MockMvcRequestBuilders.get("/v1/admin/providers")));
+        assertThat(page.path("items").findValuesAsText("user_id")).doesNotContain(id);
+        errorOf(standing(owner, id, "{\"standing\":\"active\",\"reason\":\"Reinstate\"}"), 404);
+        assertThat(jdbc.queryForObject("SELECT accepting FROM provider_profiles WHERE user_id=?", Boolean.class, id)).isFalse();
     }
 
     @Test void theOwnerListsProvidersInPagesAndEveryReadIsAudited() throws Exception {

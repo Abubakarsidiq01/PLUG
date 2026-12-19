@@ -180,9 +180,9 @@ public class ProviderService {
         audit(caller, "admin.read", "providers", "list", null);
         String[] after = cursor == null ? null : AdminInspection.decode(cursor, 2);
         List<String> ids = after == null
-                ? jdbc.queryForList("SELECT user_id FROM provider_profiles ORDER BY created_at DESC, user_id DESC LIMIT ?",
+                ? jdbc.queryForList("SELECT user_id FROM provider_profiles WHERE retired_at IS NULL ORDER BY created_at DESC, user_id DESC LIMIT ?",
                         String.class, limit + 1)
-                : jdbc.queryForList("SELECT user_id FROM provider_profiles WHERE (created_at, user_id) < (?, ?)"
+                : jdbc.queryForList("SELECT user_id FROM provider_profiles WHERE retired_at IS NULL AND (created_at, user_id) < (?, ?)"
                         + " ORDER BY created_at DESC, user_id DESC LIMIT ?", String.class,
                         Timestamp.from(AdminInspection.instant(after[0])), after[1], limit + 1);
         return AdminInspection.page(ids.stream().map(this::admin).toList(), limit,
@@ -194,13 +194,14 @@ public class ProviderService {
     /// decision is audited with its reason, all in one transaction. The controller has checked the owner.
     ProviderPayloads.AdminProvider setStanding(PlugPrincipal caller, String userId, String standing, String reason) {
         return transaction.execute(ignored -> {
-            if (userId.length() > 64 || !userId.matches("usr_[A-Za-z0-9-]{1,60}") || jdbc.queryForObject(
-                    "SELECT count(*) FROM provider_profiles WHERE user_id=?", Integer.class, userId) == 0) {
+            // Take the same account lock as deletion and provider writes, then read the
+            // latest committed standing. A concurrent suspension may have finished while waiting.
+            if (!userId.matches("usr_[A-Za-z0-9-]{1,60}") || jdbc.queryForList(
+                    "SELECT id FROM users WHERE id=? AND status='active' FOR UPDATE", userId).isEmpty())
                 throw ApiException.notFound("That provider was not found.");
-            }
-            // The provider's account row first, as their offer, decline and reservation answer lock it
-            // first: one of them either finishes before the suspension or sees it and is refused (403).
-            jdbc.queryForList("SELECT id FROM users WHERE id=? FOR UPDATE", userId);
+            var prior = jdbc.queryForList("SELECT standing FROM provider_profiles WHERE user_id=? AND retired_at IS NULL",
+                    String.class, userId);
+            if (prior.isEmpty()) throw ApiException.notFound("That provider was not found.");
             if (standing.equals("suspended")) requests.suspend(userId);
             // Suspending also stops accepting (fixture admin.providers.standing/suspended.json); reinstating
             // leaves it off, so the provider turns it back on themselves through POST /v1/providers/skills.
@@ -210,7 +211,13 @@ public class ProviderService {
                 requests.scores.recompute(userId, "standing_changed");
                 requests.refreshReputation(userId, "standing_changed");
             }
-            audit(caller, "provider.standing_changed", "provider", userId, standing + ": " + reason);
+            jdbc.update("""
+                    INSERT INTO audit_events(occurred_at,actor_id,actor_role,action,resource,resource_id,reason,
+                                             request_id,previous_state,resulting_state)
+                    VALUES(?,?,'owner','provider.standing_changed','provider',?,?,?,
+                           jsonb_build_object('standing',?::text),jsonb_build_object('standing',?::text))
+                    """, Timestamp.from(clock.instant()), caller.userId(), userId, standing + ": " + reason,
+                    org.slf4j.MDC.get("request_id"), prior.getFirst(), standing);
             return admin(userId);
         });
     }

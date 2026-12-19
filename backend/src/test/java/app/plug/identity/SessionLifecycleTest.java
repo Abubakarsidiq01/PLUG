@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 // another's session. These are the cases gate G1 is judged on.
 class SessionLifecycleTest extends IdentityTestSupport {
     @Autowired AccountService accounts;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
 
     @org.junit.jupiter.api.AfterEach
     void removeDeletionPlace() {
@@ -59,6 +60,12 @@ class SessionLifecycleTest extends IdentityTestSupport {
                 VALUES (?,500,ST_Point(-92,32,4326)::geography,'coarse','UTC',now(),now(),'test','{"name":"Pilot"}')
                 """, userId);
 
+        String other = unrelated.at("/account/user_id").asText();
+        for (String id : new String[] {userId, other}) {
+            jdbc.update("INSERT INTO account_settings VALUES (?, 'notifications', 2, '{}'::jsonb)", id);
+            jdbc.update("INSERT INTO request_idempotency VALUES (?, 'notifications', 'key', 'body', '{}'::jsonb, now())", id);
+        }
+        jdbc.update("INSERT INTO provider_availability VALUES (?, 'every_day', 0, 1440, 0)", userId);
         // Exercise the transactional service; a public deletion endpoint is not yet
         // in the frozen contract. Verify its effects through real HTTP authentication.
         accounts.deleteAccount(new PlugPrincipal(userId, sessionIdOf(first),
@@ -78,14 +85,36 @@ class SessionLifecycleTest extends IdentityTestSupport {
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM scout_preferences WHERE user_id=?", Integer.class, userId));
         assertEquals(1, jdbc.queryForObject("""
                 SELECT count(*) FROM provider_profiles WHERE user_id=? AND NOT accepting
-                AND licence_ref IS NULL AND business='{}'::jsonb
+                AND base_location IS NULL AND retired_at IS NOT NULL AND licence_ref IS NULL AND business='{}'::jsonb
                 """, Integer.class, userId));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM provider_availability WHERE user_id=?", Integer.class, userId));
+        for (String table : new String[] {"account_settings", "request_idempotency"}) {
+            String count = "SELECT count(*) FROM " + table + " WHERE user_id=?";
+            assertEquals(0, jdbc.queryForObject(count, Integer.class, userId));
+            assertEquals(1, jdbc.queryForObject(count, Integer.class, other));
+        }
         assertEquals("deleted", jdbc.queryForObject(
                 "SELECT status FROM users WHERE id = ?", String.class, userId));
         assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM sessions WHERE user_id = ?"
                 + " AND revoked_at IS NOT NULL AND revoked_reason = 'account_deleted'", Integer.class, userId));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM audit_events"
                 + " WHERE action = 'account.deleted' AND resource_id = ?", Integer.class, userId));
+    }
+
+    @Test
+    void rolledBackDeletionDoesNotLeaveSuccessEventsOrRevokeSessions() throws Exception {
+        var member = memberSession("+15551260010");
+        String userId = member.at("/account/user_id").asText();
+        var tx = new org.springframework.transaction.support.TransactionTemplate(transactions);
+        tx.executeWithoutResult(status -> {
+            accounts.deleteAccount(new PlugPrincipal(userId, sessionIdOf(member), Set.of(PlugPrincipal.SCOPE_MEMBER), false));
+            status.setRollbackOnly();
+        });
+        get("/v1/me", accessTokenOf(member)).andExpect(status().isOk());
+        assertEquals(0, jdbc.queryForObject("""
+                SELECT count(*) FROM audit_events WHERE resource_id=? AND
+                (action='account.deleted' OR (action='session.revoked_all' AND reason LIKE 'account_deleted%'))
+                """, Integer.class, userId));
     }
 
     @Test

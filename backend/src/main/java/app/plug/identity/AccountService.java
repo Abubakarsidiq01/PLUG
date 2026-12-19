@@ -177,7 +177,7 @@ public class AccountService {
         sessions.revokeAllForUser(user.id(), user.type(), "account_deleted");
         identities.markDeleted(user.id());
         identities.clearLiveAccountData(user.id());
-        audit.record(user.id(), user.type().storage(), "account.deleted", "user", user.id(), null);
+        audit.recordChange(user.id(), user.type().storage(), "account.deleted", "user", user.id(), null);
     }
 
     private SignIn issueFor(UserRow user, boolean multiFactorVerified) {
