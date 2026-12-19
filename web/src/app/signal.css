@@ -1,5 +1,6 @@
 /* Signal (ADR-015). Loaded after globals.css, so these rules win. Hard edges only,
    never a blur. Ink on pink always; white on pink fails AA. */
+:root { --color-ink-900: var(--color-signal-ink); }
 body { font-weight: 500; }
 
 .display,

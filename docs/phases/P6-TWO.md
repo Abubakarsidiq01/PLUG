@@ -29,10 +29,10 @@ Keep local fixtures separate from staging and release evidence.
 Each line is one state token. Do them in order, update `PROJECT_STATE.json` as
 you go, and open one pull request per step or per small group of related steps.
 
-- [ ] **P6.S1** — Run the full Playwright E2E suite across every supported desktop and mobile viewport; eliminate all horizontal overflow.
+- [x] **P6.S1** — Run the full Playwright E2E suite across every supported desktop and mobile viewport; eliminate all horizontal overflow.
 - [ ] **P6.S2** — Run broken-link checks, functional navigation, mobile menu, clickable logo, tel and mailto links, footer and custom 404 checks.
 - [ ] **P6.S3** — Run Lighthouse and Core Web Vitals review, image compression review, alt-text audit and JavaScript bundle review for the public site.
-- [ ] **P6.S4** — Finish dynamic page titles, meta descriptions, the Open Graph image, `sitemap.xml`, `robots.txt` and canonical metadata.
+- [x] **P6.S4** — Finish dynamic page titles, meta descriptions, the Open Graph image, `sitemap.xml`, `robots.txt` and canonical metadata.
 - [ ] **P6.S5** — Ensure admin and private routes are noindex and cannot leak protected content into static or client output.
 - [ ] **P6.S6** — Implement cookie consent only for non-essential trackers actually in use; avoid a meaningless banner where consent is not required.
 - [ ] **P6.S7** — Run OWASP ZAP and browser security checks, dependency and SCA scans, secret checks and exposed-file checks. File every finding.
@@ -40,6 +40,8 @@ you go, and open one pull request per step or per small group of related steps.
 - [ ] **P6.S9** — Review all public copy for fake metrics, fake reviews, placeholders, vague buzzwords and unsupported claims.
 
 ---
+
+Local verification on December 19, 2026 covered 183 Playwright checks on mobile, tablet and desktop. The metadata and link checks also passed against an isolated build with an HTTPS example origin. See [web configuration](../../web/README.md#public-metadata). Confirm the approved origin on the public deployment before launch.
 
 ## 3. Owner review
 

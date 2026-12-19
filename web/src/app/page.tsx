@@ -1,3 +1,4 @@
+import { publicMetadata } from "../lib/public-metadata";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CONTACT_EMAIL, JOIN_HREF, JOIN_LABEL } from "./_components/site-chrome";
@@ -7,11 +8,11 @@ import { TruthBadge, type TruthLabel } from "./_components/truth-badge";
 // Manual v4 §12A and §15: both ask types, with private-test limitations explicit.
 // Every sentence here must be true of the private test today: no metrics,
 // testimonials, logos, counters, ratings or stock imagery (§15.1, §16.4).
-export const metadata: Metadata = {
+export const metadata: Metadata = publicMetadata("/", {
   title: { absolute: "PLUG: find a local service that fits your budget and time" },
   description:
     "Tell PLUG what you need in plain words. It works out the service, budget and time and shows who nearby can help. In private testing on iPhone.",
-};
+});
 
 // The three steps, tied to the worked example in the hero. The "result" lines say
 // only what the private test does today (demo suppliers, no offers when no match).

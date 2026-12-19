@@ -1,11 +1,12 @@
+import { publicMetadata } from "../../lib/public-metadata";
 import type { Metadata } from "next";
 import { LegalPage } from "../_components/legal-page";
 import legal from "../../content/legal-starter.json";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = publicMetadata("/privacy", {
   title: "Privacy Policy",
   description: "How PLUG handles information during its private test: what is processed, why, for how long, and how to ask about it.",
-};
+});
 
 export default function Privacy() {
   return (
