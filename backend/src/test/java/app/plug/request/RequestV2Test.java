@@ -5,6 +5,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import app.plug.security.PlugPrincipal;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
@@ -103,6 +108,44 @@ class RequestV2Test {
         return mvc.perform(post(path).header("Authorization", "Bearer " + guest.get("access_token").asText())
                 .header("Idempotency-Key", "phase2-test-key-" + key).contentType(MediaType.APPLICATION_JSON).content(body));
     }
+    @Test void unchangedPollHasBoundedSqlAndMatchesTheCustomerResponse() throws Exception {
+        var owner = guest();
+        var created = json(create(owner, BODY, "poll").andExpect(status().isCreated()));
+        String id = created.path("request_id").asText();
+        var caller = new PlugPrincipal(owner.at("/account/user_id").asText(), "test",
+                java.util.Set.of(PlugPrincipal.SCOPE_GUEST), false);
+        for (String state : java.util.List.of("submitted", "routed", "awaiting_responses", "awaiting_responses", "ranked")) {
+            var expected = json(read(owner, "/v1/requests/" + id).andExpect(status().isOk()));
+            assertThat(expected.path("status").asText()).isEqualTo(state);
+            assertPollBudget(caller, id, expected);
+            if (!state.equals("ranked")) service.workOnce();
+        }
+    }
+
+    // Count Spring JDBC statement executions on this thread only, excluding HTTP auth and fixtures.
+    private void assertPollBudget(PlugPrincipal caller, String id, JsonNode expected) throws Exception {
+        Logger logger = (Logger) org.slf4j.LoggerFactory.getLogger(JdbcTemplate.class);
+        Level previous = logger.getLevel();
+        var events = new ListAppender<ILoggingEvent>();
+        events.start();
+        logger.addAppender(events);
+        try {
+            logger.setLevel(Level.DEBUG);
+            var result = service.get(caller, id);
+            assertThat(mapper.readTree(mapper.writeValueAsBytes(result))).isEqualTo(expected);
+        } finally {
+            logger.setLevel(previous);
+            logger.detachAppender(events);
+            events.stop();
+        }
+        long statements = events.list.stream()
+                .filter(e -> e.getThreadName().equals(Thread.currentThread().getName()))
+                .map(ILoggingEvent::getMessage)
+                .filter(m -> m.startsWith("Executing prepared SQL statement") || m.startsWith("Executing SQL "))
+                .count();
+        assertThat(statements).as("SQL statements for %s", expected.path("status")).isEqualTo(5L);
+    }
+
     @Test void seededFlowPersistsHonestProgressOffersAndReplay() throws Exception {
         var owner = guest();
         var created = json(create(owner, BODY, "first").andExpect(status().isCreated()));

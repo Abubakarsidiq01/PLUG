@@ -99,7 +99,7 @@ struct ServiceRequest: Decodable, Equatable {
               mapping[status] == nextAction, text.unicodeScalars.count <= 500,
               constraints.location.isValid, constraints.currency == "USD",
               (100...50_000).contains(constraints.maxDistanceM),
-              constraints.budgetCents.map({ (500...500_000).contains($0) }) ?? true,
+              constraints.budgetCents.map({ (1...Int(Int32.max)).contains($0) }) ?? true,
               constraints.category.map(ServiceRequest.isServiceIdentifier) ?? true,
               (constraints.category == nil) == (constraints.serviceName == nil),
               (constraints.category == nil) == constraints.skillTags.isEmpty, constraints.skillTags.count <= 5,
@@ -238,7 +238,7 @@ struct ServiceOffer: Decodable, Equatable, Identifiable {
         !offerId.isEmpty && !serviceName.isEmpty
         && (place == nil) == (source == .portal) && (note == nil || source == .portal)
         && place.map({ !$0.name.isEmpty && !$0.address.isEmpty && $0.distanceM == distanceM }) ?? true
-        && (500...50_000).contains(priceCents) && currency == "USD"
+        && (1...Int(Int32.max)).contains(priceCents) && currency == "USD"
         && (0...80_000).contains(distanceM) && expiresAt > availableAt
         && (source != .seed || [.estimated, .unknown].contains(truthLabel)) && truthLabel != .notVerified
         && providerScore.isValid
@@ -311,8 +311,7 @@ struct PlaceQuestion: Decodable, Equatable {
     let liveContext: LiveContext?
     /// Never infer a new truth label locally. Hide the server's value once it expires.
     func currentAnswer(at now: Date) -> PlaceAnswer? {
-        guard status == .answered, let answer, answer.expiresAt > now else { return nil }
-        return answer
+        status == .answered ? answer?.current(at: now) : nil
     }
 
     var isValid: Bool {
@@ -361,8 +360,7 @@ struct NowResult: Decodable, Equatable {
     }
 
     func currentAnswer(at now: Date) -> PlaceAnswer? {
-        guard status == .answered, let answer, answer.hasValidEvidence, answer.expiresAt > now else { return nil }
-        return answer
+        status == .answered ? answer?.current(at: now) : nil
     }
 }
 
@@ -374,6 +372,11 @@ struct PlaceAnswer: Decodable, Equatable {
     let truthLabel: ServiceOffer.TruthLabel
     let sources: [Source]
     let expiresAt: Date
+
+    func current(at now: Date) -> Self? {
+        guard hasValidEvidence, expiresAt > now, sources.allSatisfy({ $0.answeredAt <= now }) else { return nil }
+        return self
+    }
 
     var hasValidEvidence: Bool {
         return [.confirmed, .recent, .estimated].contains(truthLabel)
@@ -510,7 +513,7 @@ struct InboxItem: Decodable, Equatable, Identifiable {
               requestId.range(of: "^req_[A-Za-z0-9-]{1,60}$", options: .regularExpression) != nil,
               (1...80).contains(serviceName.count), (1...5).contains(skillTags.count),
               skillTags.allSatisfy(ServiceRequest.isServiceIdentifier), currency == "USD",
-              budgetCents.map({ (500...500_000).contains($0) }) ?? true,
+              budgetCents.map({ (1...Int(Int32.max)).contains($0) }) ?? true,
               (0...80_000).contains(distanceM), distanceM % 100 == 0, respondBy > notifiedAt,
               offer.map({ $0.isValid && $0.source == .portal }) ?? true,
               reservation.map(\.isValid) ?? true,
@@ -560,10 +563,14 @@ struct OfferDraft: Equatable {
     enum Field: Hashable { case price, start, note }
 
     var priceCents: Int? {
-        let text = price.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "$", with: "")
-        guard text.range(of: "^[0-9]{1,4}(\\.[0-9]{1,2})?$", options: .regularExpression) != nil,
-              let value = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
-        return NSDecimalNumber(decimal: value * 100).intValue
+        var text = price.trimmingCharacters(in: .whitespaces)
+        if text.first == "$" { text.removeFirst() }
+        guard text.range(of: #"^(?:[0-9]{1,8}|[0-9]{1,3}(?:,[0-9]{3}){1,2})(?:\.[0-9]{1,2})?$"#,
+                         options: .regularExpression) != nil,
+              let value = Decimal(string: text.replacingOccurrences(of: ",", with: ""),
+                                  locale: Locale(identifier: "en_US_POSIX")) else { return nil }
+        let cents = NSDecimalNumber(decimal: value * 100).intValue
+        return (1...Int(Int32.max)).contains(cents) ? cents : nil
     }
     var trimmedNote: String? {
         let value = note.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -576,13 +583,8 @@ struct OfferDraft: Equatable {
 
     func errors(for item: InboxItem, now: Date) -> [Field: String] {
         var errors: [Field: String] = [:]
-        if let cents = priceCents {
-            if !(500...50_000).contains(cents) { errors[.price] = "Offers can be from $5 to $500." }
-            else if let budget = item.budgetCents, cents > budget {
-                errors[.price] = "Their budget is \(money(budget, item.currency)). Offer that or less."
-            }
-        } else {
-            errors[.price] = "Enter a price in dollars, for example 30."
+        if priceCents == nil {
+            errors[.price] = "Enter a positive price in dollars and cents."
         }
         let latest = Self.latestStart(neededBy: item.neededBy, now: now)
         if start < now.addingTimeInterval(-60) { errors[.start] = "Choose a start time that is not in the past." }

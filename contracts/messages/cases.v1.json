@@ -227,7 +227,7 @@
    "context": {
     "kind": "outreach"
    },
-   "body": "YES 600 2pm",
+   "body": "YES 21474836.48 2pm",
    "expect": {
     "result": "unparseable"
    }
@@ -237,7 +237,7 @@
    "context": {
     "kind": "outreach"
    },
-   "body": "YES 3 2pm",
+   "body": "YES 0 2pm",
    "expect": {
     "result": "unparseable"
    }
@@ -339,7 +339,9 @@
    },
    "body": "YES 50 2:15pm",
    "expect": {
-    "result": "over_budget"
+    "result": "offer",
+    "price_cents": 5000,
+    "available_at": "2026-10-09T19:15:00Z"
    }
   },
   {

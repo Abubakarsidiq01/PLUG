@@ -114,6 +114,8 @@ final class LiveBackendTests: XCTestCase {
         do {
             let places = try await guest.liveDirectory()
             let place = try XCTUnwrap(places.first { $0.placeId == "plc_pilot" })
+            let history = try await guest.trends(place.placeId, topic: .line)
+            XCTAssertTrue(history.isEmpty)
             let branchPrompt = AskBody(text: "Is parking easy at Riverside Market right now?",
                                        location: RequestLocation(latitude: 30, longitude: -97, precision: .coarse))
             let branchAsk = try await guest.ask(branchPrompt, key: UUID().uuidString)

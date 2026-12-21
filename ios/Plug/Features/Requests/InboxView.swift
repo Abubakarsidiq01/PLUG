@@ -43,16 +43,14 @@ final class InboxModel: ObservableObject {
         do {
             let snapshot = try await service.inbox()
             guard !Task.isCancelled else { return }
-            if let inbox = snapshot {
-                items = inbox.items
-                notificationsPerHour = inbox.notificationsPerHour
-                availability = .available
-            } else {
-                items = []
-                notificationsPerHour = nil
-                availability = .unavailable
+            let nextItems = snapshot?.items ?? []
+            let nextAvailability: Availability = snapshot == nil ? .unavailable : .available
+            if items != nextItems { items = nextItems }
+            if notificationsPerHour != snapshot?.notificationsPerHour {
+                notificationsPerHour = snapshot?.notificationsPerHour
             }
-            errorMessage = nil
+            if availability != nextAvailability { availability = nextAvailability }
+            if errorMessage != nil { errorMessage = nil }
         } catch where Task.isCancelled {
             return
         } catch let api as APIError where api.code == "not_found" {
@@ -85,7 +83,7 @@ final class InboxModel: ObservableObject {
         } catch let api as APIError where api.code == "validation_failed" {
             offerAttempt = nil
             switch api.fieldCode {
-            case "over_budget": fieldErrors[.price] = "That is over their budget. Offer their budget or less."
+            case "over_budget": fieldErrors[.price] = "This server still limits offers to the requested budget."
             case "outside_window": fieldErrors[.start] = "Choose a time from now until they need it, within 7 days."
             case "contact_in_note": fieldErrors[.note] = "Leave out phone numbers, emails and links. Contact happens after the booking is confirmed."
             default: errorMessage = "Check the price, time and note, then send again. Nothing was sent."
@@ -155,6 +153,25 @@ final class InboxModel: ObservableObject {
     }
 }
 
+private struct InboxLoadingRows: View {
+    let message: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+            Text(message).plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+            ForEach(0..<2, id: \.self) { _ in
+                VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+                    Capsule().frame(maxWidth: PlugTokens.Space.s6 * 5)
+                    Capsule()
+                }
+                .frame(height: PlugTokens.Space.s6 + PlugTokens.Space.s3)
+                .foregroundStyle(PlugTokens.Color.sunk)
+                .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
 /// The provider's Inbox (manual v4 §2.3). It shows only when this account has a provider
 /// profile. While the server's inbox is off it says so plainly instead of showing invented requests.
 struct InboxView: View {
@@ -212,8 +229,7 @@ struct InboxView: View {
                                    line: "Your skills and hours are saved. Receiving and replying to requests here is coming in a future update.")
                     case .unknown:
                         if inbox.errorMessage == nil {
-                            ProgressView("Checking your inbox").plugText(.bodySmall).tint(PlugTokens.Color.ink600)
-                                .foregroundStyle(PlugTokens.Color.ink600)
+                            InboxLoadingRows(message: "Checking your inbox")
                         }
                     }
                     #if DEBUG
@@ -254,12 +270,13 @@ struct InboxView: View {
 
     private var emptyLine: String {
         let cap = inbox.notificationsPerHour.map { " " + capLine($0) } ?? ""
+        if !profile.accepting { return "Turn on matching requests in your service settings to receive new work." }
         return "When someone nearby asks for what you offer, the request shows up here with the time you have to reply.\(cap)"
     }
 
     private func emptyState(title: String, line: String) -> some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
-            IllustrationTile(name: "IllInbox", size: PlugTokens.Layout.portraitLarge)
+            SymbolTile(name: profile.accepting ? "tray" : "pause.circle", size: 56)
             Text(title).plugText(.title)
             Text(line).plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
                 .fixedSize(horizontal: false, vertical: true)
@@ -333,7 +350,7 @@ struct InboxView: View {
 private func capLine(_ cap: Int) -> String { "PLUG sends you at most \(cap) requests an hour." }
 
 extension InboxItem {
-    var budgetText: String { budgetCents.map { "Up to \(money($0, currency))" } ?? "No budget set" }
+    var budgetText: String { budgetCents.map { "Budget \(money($0, currency))" } ?? "No budget set" }
     var neededText: String { neededBy.map { "Needed by \(clock($0))" } ?? "As soon as possible" }
     var statusTitle: String {
         switch status {
@@ -511,7 +528,7 @@ struct InboxItemView: View {
             PlugNotice(title: "Missed", message: "The time to reply ran out before you answered.")
         case .selected: selected(item)
         case .confirmed:
-            if let reservation = item.reservation { booking(reservation, confirmed: true) }
+            if let reservation = item.reservation { booking(reservation, offer: item.offer, confirmed: true) }
             if let offer = item.offer { sentOffer(offer, title: "Your offer", line: nil) }
         case .notChosen:
             PlugNotice(title: "Not chosen", message: notChosenLine(item))
@@ -544,6 +561,9 @@ struct InboxItemView: View {
                 .keyboardType(.decimalPad)
                 .onChange(of: draft.price) { _, _ in model.clearFieldError(.price) }
                 .accessibilityIdentifier("offer-price")
+            if item.budgetCents != nil {
+                caption("You can quote above their budget. They’ll see your price before choosing.")
+            }
             if latest > now {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
                     DisclosureGroup {
@@ -634,6 +654,7 @@ struct InboxItemView: View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
             Text(title).plugText(.title2)
             Text(money(offer.priceCents, offer.currency)).plugDisplay(PlugTokens.TypeSize.hero, weight: 500).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.35)
             VStack(spacing: 0) {
                 PlugDivider()
                 valueRow("Start", clock(offer.availableAt))
@@ -649,15 +670,18 @@ struct InboxItemView: View {
         .accessibilityIdentifier("inbox-offer-sent")
     }
 
-    private func booking(_ reservation: Reservation, confirmed: Bool) -> some View {
+    private func booking(_ reservation: Reservation, offer: ServiceOffer?, confirmed: Bool) -> some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
             if confirmed {
-                Label("You confirmed", systemImage: "checkmark.circle.fill")
+                Label { Text("You confirmed") } icon: { DrawnCheck(size: 22, circled: true) }
                     .plugText(.title3).foregroundStyle(PlugTokens.Color.brandGreen)
                 Text("Booked").plugText(.display)
             } else {
                 Overline("They chose your offer")
                 Text("Can you make it?").plugText(.display)
+            }
+            if let offer {
+                valueRow("Agreed price", money(offer.priceCents, offer.currency), last: true)
             }
             VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
                 Text("Booking reference").plugText(.label).foregroundStyle(PlugTokens.Color.ink600)
@@ -682,7 +706,7 @@ struct InboxItemView: View {
 
     private func selected(_ item: InboxItem) -> some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
-            if let reservation = item.reservation { booking(reservation, confirmed: false) }
+            if let reservation = item.reservation { booking(reservation, offer: item.offer, confirmed: false) }
             Button(model.isWorking ? "Confirming…" : "Confirm") { Task { await model.answer(item, .confirm) } }
                 .buttonStyle(PlugButtonStyle(kind: .primary))
                 .disabled(model.isWorking)
@@ -717,10 +741,12 @@ private struct ProviderRatingsView: View {
     @State private var loading = false
     @State private var failed = false
     @State private var sent = false
+    @State private var hasMore = false
+    @State private var pageFailed = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
+            LazyVStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
                 if sent {
                     PlugNotice(title: "Dispute received", message: "This rating won’t count while we review it.")
                 }
@@ -751,6 +777,7 @@ private struct ProviderRatingsView: View {
                                 if let review = item.review { Text(verbatim: review) }
                                 if item.canDispute {
                                     Button("Dispute rating") { selected = item }
+                                        .disabled(loading)
                                         .buttonStyle(PlugButtonStyle(kind: .outline))
                                 } else { Text("Review complete · Rating upheld") }
                             } else {
@@ -759,7 +786,15 @@ private struct ProviderRatingsView: View {
                         }
                         Divider()
                     }
-                } else { ProgressView("Loading ratings…") }
+                    if hasMore {
+                        Button(pageFailed ? "Retry older reviews" : "Load older reviews") {
+                            Task { await loadMore() }
+                        }
+                        .buttonStyle(PlugButtonStyle(kind: .outline))
+                        .disabled(loading)
+                        .accessibilityIdentifier("older-reviews")
+                    }
+                } else { InboxLoadingRows(message: "Loading ratings…") }
             }
             .foregroundStyle(PlugTokens.Color.ink900)
             .frame(maxWidth: PlugTokens.Layout.measure, alignment: .leading)
@@ -797,10 +832,33 @@ private struct ProviderRatingsView: View {
         failed = false
         defer { loading = false }
         do {
-            let snapshot = try await service.reputation()
-            reviews = try await service.providerReviews()
-            profile = snapshot
-        } catch { failed = true }
+            async let snapshot = service.reputation()
+            async let page = service.providerReviews()
+            let (summary, items) = try await (snapshot, page)
+            try Task.checkCancellation()
+            profile = summary
+            reviews = Array(items.prefix(RequestService.reviewPageSize))
+            hasMore = items.count > RequestService.reviewPageSize
+            pageFailed = false
+        } catch { if !Task.isCancelled { failed = true } }
+    }
+
+    private func loadMore() async {
+        guard !loading, hasMore, let cursor = reviews.last?.id else { return }
+        loading = true
+        defer { loading = false }
+        do {
+            let page = try await service.providerReviews(after: cursor)
+            try Task.checkCancellation()
+            guard reviews.last?.id == cursor else { return }
+            let existing = Set(reviews.map(\.id))
+            guard !page.contains(where: { existing.contains($0.id) }) else {
+                throw APIError.contractViolation(requestID: nil)
+            }
+            reviews.append(contentsOf: page.prefix(RequestService.reviewPageSize))
+            hasMore = page.count > RequestService.reviewPageSize
+            pageFailed = false
+        } catch { if !Task.isCancelled { pageFailed = true } }
     }
 }
 

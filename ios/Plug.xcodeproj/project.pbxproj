@@ -48,6 +48,8 @@
 		D20000000000000000001005 /* Features/Requests/AskView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000005 /* Features/Requests/AskView.swift */; };
 		D20000000000000000001099 /* Features/Requests/KnowBeforeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000099 /* Features/Requests/KnowBeforeView.swift */; };
 		D40000000000000000001099 /* Features/Requests/LiveChecksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000099 /* Features/Requests/LiveChecksView.swift */; };
+		D50000000000000000001099 /* Features/Now/PlaceDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50000000000000000000099 /* Features/Now/PlaceDiscovery.swift */; };
+		D60000000000000000001099 /* Core/DesignSystem/Appearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60000000000000000000099 /* Core/DesignSystem/Appearance.swift */; };
 		D20000000000000000001006 /* Features/Requests/ProviderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000006 /* Features/Requests/ProviderView.swift */; };
 		D20000000000000000001007 /* Features/Requests/InboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000007 /* Features/Requests/InboxView.swift */; };
 		D20000000000000000001008 /* Features/Requests/LocalMatchAlerts.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000008 /* Features/Requests/LocalMatchAlerts.swift */; };
@@ -138,6 +140,8 @@
 		D20000000000000000000005 /* Features/Requests/AskView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/AskView.swift; sourceTree = "<group>"; };
 		D20000000000000000000099 /* Features/Requests/KnowBeforeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/KnowBeforeView.swift; sourceTree = "<group>"; };
 		D40000000000000000000099 /* Features/Requests/LiveChecksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/LiveChecksView.swift; sourceTree = "<group>"; };
+		D50000000000000000000099 /* Features/Now/PlaceDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Now/PlaceDiscovery.swift; sourceTree = "<group>"; };
+		D60000000000000000000099 /* Core/DesignSystem/Appearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core/DesignSystem/Appearance.swift; sourceTree = "<group>"; };
 		D20000000000000000000006 /* Features/Requests/ProviderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/ProviderView.swift; sourceTree = "<group>"; };
 		D20000000000000000000007 /* Features/Requests/InboxView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/InboxView.swift; sourceTree = "<group>"; };
 		D20000000000000000000008 /* Features/Requests/LocalMatchAlerts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/LocalMatchAlerts.swift; sourceTree = "<group>"; };
@@ -208,6 +212,8 @@
 				D20000000000000000000005 /* Features/Requests/AskView.swift */,
 				D20000000000000000000099 /* Features/Requests/KnowBeforeView.swift */,
 				D40000000000000000000099 /* Features/Requests/LiveChecksView.swift */,
+				D50000000000000000000099 /* Features/Now/PlaceDiscovery.swift */,
+				D60000000000000000000099 /* Core/DesignSystem/Appearance.swift */,
 				D20000000000000000000006 /* Features/Requests/ProviderView.swift */,
 				D20000000000000000000007 /* Features/Requests/InboxView.swift */,
 				D20000000000000000000008 /* Features/Requests/LocalMatchAlerts.swift */,
@@ -494,6 +500,8 @@
 				D20000000000000000001005 /* Features/Requests/AskView.swift in Sources */,
 				D20000000000000000001099 /* Features/Requests/KnowBeforeView.swift in Sources */,
 				D40000000000000000001099 /* Features/Requests/LiveChecksView.swift in Sources */,
+				D50000000000000000001099 /* Features/Now/PlaceDiscovery.swift in Sources */,
+				D60000000000000000001099 /* Core/DesignSystem/Appearance.swift in Sources */,
 				D20000000000000000001006 /* Features/Requests/ProviderView.swift in Sources */,
 				D20000000000000000001007 /* Features/Requests/InboxView.swift in Sources */,
 				D20000000000000000001008 /* Features/Requests/LocalMatchAlerts.swift in Sources */,

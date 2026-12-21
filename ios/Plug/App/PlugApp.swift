@@ -4,6 +4,7 @@ import UserNotifications
 
 @main
 struct PlugApp: App {
+    @AppStorage("plug.appearance") private var appearance = PlugAppearance.system
     private let environment: AppEnvironment
     private let client: APIClient
     private let localAlerts = LocalMatchAlertCoordinator()
@@ -29,6 +30,7 @@ struct PlugApp: App {
             RootView(model: authentication, environment: environment, client: client,
                      localAlerts: localAlerts, notificationDelegate: notificationDelegate)
                 .overlay { LaunchSplash() }
+                .preferredColorScheme(appearance.scheme)
                 .onOpenURL { GIDSignIn.sharedInstance.handle($0) }
         }
     }
@@ -120,8 +122,6 @@ struct RootView: View {
             }
         }
         .tint(PlugColor.brand)
-        // Every colour is a fixed palette value; the app is drawn light whatever the system says.
-        .preferredColorScheme(.light)
         .onAppear {
             if environment.liveChecksEnabled {
                 notificationDelegate.onOpenScout = { link in
@@ -156,16 +156,29 @@ struct RootView: View {
         // The system tab bar is hidden from inside each tab, where SwiftUI applies it; hidden on the
         // TabView itself it stayed in the layout and kept taking taps at the bottom of every page.
         // Each tab reserves the custom bar's height, so nothing scrolls out of reach beneath it.
-        return TabView(selection: $selectedTab) {
+        return RequestScope(service: requests) { requestModel in
+            tabs(session, requests: requests, requestModel: requestModel)
+        }.id(session.account.userId)
+    }
+
+    private func tabs(_ session: Session, requests: RequestService, requestModel: RequestModel) -> some View {
+        TabView(selection: $selectedTab) {
             Group {
                 if environment.requestsEnabled {
-                    AskView(service: requests) { provider = $0 }
+                    AskView(model: requestModel, provider: provider?.userId == session.account.userId ? provider : nil, service: requests) { provider = $0 }
                         .id(session.account.userId)
                 } else {
                     foundationPage("Ask", detail: "Request intake is not enabled in this environment.")
                 }
             }
             .plugTab("Ask")
+            if environment.liveChecksEnabled {
+                NavigationStack {
+                    LiveChecksView(service: requests, location: scoutLocation)
+                }
+                .id("now-" + session.account.userId)
+                .plugTab("Now")
+            }
             if environment.requestsEnabled, let provider {
                 InboxView(service: requests, profile: provider, onChange: { self.provider = $0 },
                           isSelected: selectedTab == "Inbox",
@@ -173,7 +186,7 @@ struct RootView: View {
                     .id(session.account.userId)
                     .plugTab("Inbox")
             }
-            ActivityView { select("Ask") }
+            ActivityView(model: requestModel, enabled: environment.requestsEnabled) { select("Ask") }
                 .plugTab("Activity")
             ProfileView(model: model, session: session, environment: environment)
                 .plugTab("Profile")
@@ -181,6 +194,11 @@ struct RootView: View {
         // One bar over every tab, so the selected key can travel between items.
         .overlay(alignment: .bottom) { navigationBar.ignoresSafeArea(.keyboard, edges: .bottom) }
         .tint(PlugColor.brand)
+        .task(id: scenePhase == .active && (selectedTab == "Ask" || selectedTab == "Activity")) {
+            let active = scenePhase == .active && (selectedTab == "Ask" || selectedTab == "Activity")
+            requestModel.setActive(active)
+            if active && requestModel.hasAsk { await requestModel.refresh() }
+        }
         .task(id: session.account.userId) {
             provider = nil
             guard environment.requestsEnabled else { return }
@@ -190,15 +208,14 @@ struct RootView: View {
 
     private func select(_ tab: String) { selectedTab = tab }
 
-    /// The only bottom navigation: a cream bar with a top hairline across the full width, like
-    /// the system tab bar. The selected tab is forest green under a short brass line; the others
-    /// are the muted brown.
+    /// The active tab uses the filled symbol and brand color.
     private var navigationBar: some View {
         VStack(spacing: 0) {
             PlugDivider()
             HStack(spacing: 0) {
-                navigationItem("Ask", symbol: "magnifyingglass")
-                navigationItem("Activity", symbol: "list.bullet")
+                navigationItem("Ask", symbol: "house")
+                if environment.liveChecksEnabled { navigationItem("Now", symbol: "mappin.circle") }
+                navigationItem("Activity", symbol: "list.bullet.rectangle")
                 if environment.requestsEnabled, provider != nil {
                     navigationItem("Inbox", symbol: "tray")
                 }
@@ -212,26 +229,22 @@ struct RootView: View {
 
     private func navigationItem(_ title: String, symbol: String) -> some View {
         let selected = selectedTab == title
+        let label = title == "Ask" ? "Home" : title
         return Button { select(title) } label: {
             VStack(spacing: 3) {
-                Image(systemName: selected ? symbol + (symbol == "magnifyingglass" || symbol == "list.bullet" ? "" : ".fill") : symbol)
+                Image(systemName: selected ? symbol + ".fill" : symbol)
                     .font(.system(size: tabGlyph, weight: selected ? .medium : .regular)).frame(height: tabGlyph + PlugTokens.Space.s1)
-                Text(title).font(.system(size: PlugTokens.TypeSize.caption - 1, weight: .medium))
+                Text(label).font(.system(size: PlugTokens.TypeSize.caption, weight: .medium))
             }
             .frame(maxWidth: .infinity, minHeight: PlugShape.buttonHeight - 4)
             // ink.400 is under 4.5:1 on cream, so unselected labels use ink.600.
             .foregroundStyle(selected ? PlugTokens.Color.brandGreen : PlugTokens.Color.ink600)
-            .overlay(alignment: .top) {
-                PlugTokens.Color.brandBrass.frame(width: PlugTokens.Space.s6, height: 2)
-                    .offset(y: -PlugTokens.Space.s1)
-                    .opacity(selected ? 1 : 0)
-            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .accessibilityShowsLargeContentViewer { Label(title, systemImage: symbol) }
-        .accessibilityLabel(title)
+        .accessibilityShowsLargeContentViewer { Label(label, systemImage: symbol) }
+        .accessibilityLabel(label)
         .accessibilityIdentifier("navigation-" + title.lowercased())
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -276,32 +289,85 @@ struct PageTitle: View {
     }
 }
 
-/// Activity shows only what exists: until past asks are listed, it points to the live one.
+/// One in-memory request per signed-in account, shared by Home and Activity.
+private struct RequestScope<Content: View>: View {
+    @StateObject private var model: RequestModel
+    let content: (RequestModel) -> Content
+
+    init(service: RequestService, @ViewBuilder content: @escaping (RequestModel) -> Content) {
+        _model = StateObject(wrappedValue: RequestModel(service: service))
+        self.content = content
+    }
+
+    var body: some View { content(model) }
+}
+
 private struct ActivityView: View {
+    @ObservedObject var model: RequestModel
+    let enabled: Bool
     let goToAsk: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
-                    PageTitle(title: "Activity")
-                    VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
-                        IllustrationTile(name: "IllActivity", size: 88)
-                        Text("Your asks, in one place")
-                            .plugText(.title)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text("Your active ask is on the Ask tab. Past requests aren’t shown here yet.")
-                            .plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Button("Go to Ask", action: goToAsk)
-                            .buttonStyle(FlowActionStyle(primary: true))
-                            .padding(.top, PlugTokens.Space.s2)
+                VStack(alignment: .leading, spacing: 22) {
+                    PageTitle(title: "Your requests")
+                    if !enabled {
+                        caption("Requests are unavailable in this environment.")
+                    } else if model.hasAsk {
+                        VStack(alignment: .leading, spacing: 14) {
+                            HStack {
+                                SymbolTile(name: model.placeQuestion.map { PlaceKind.resolve($0.placeName ?? $0.text).rawValue }
+                                           ?? "briefcase.fill")
+                                Text(model.statusTitle).font(.headline).foregroundStyle(PlugTokens.Color.brandGreen)
+                            }
+                            Text(model.askedText).plugText(.title2)
+                            PlugDivider()
+                            if let place = model.placeQuestion {
+                                Label("\(place.progress.answered) replies from \(place.progress.notified) invited", systemImage: "bubble.left.and.bubble.right")
+                            } else if let request = model.request {
+                                Label("\(request.progress.replied) replies · \(model.offers.count) offers", systemImage: "tray.fill")
+                            }
+                            if model.isCached { caption("Showing the last update. Pull down to refresh.") }
+                            if let error = model.errorMessage { Text(error).foregroundStyle(PlugTokens.Color.alert600) }
+                            Button("View request") { model.openAnswer = true; goToAsk() }
+                                .buttonStyle(FlowActionStyle(primary: true))
+                        }.plugCard()
+                    } else {
+                        VStack(alignment: .leading, spacing: 14) {
+                            SymbolTile(name: "tray", size: 58)
+                            Text("No current request").plugText(.title)
+                            caption("Ask about a place or find a service. Track replies and offers here during this session.")
+                            Button("Start a request", action: goToAsk).buttonStyle(FlowActionStyle(primary: true))
+                        }.plugCard()
+                    }
+                    if enabled && !model.recent.isEmpty {
+                        Text("Earlier this session").plugText(.title2)
+                        ForEach(model.recent) { item in
+                            HStack {
+                                SymbolTile(name: item.symbol, size: 42)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.title).font(.headline)
+                                    Text(item.status).font(.subheadline)
+                                    Text(item.at, style: .time).font(.caption).foregroundStyle(PlugTokens.Color.ink600)
+                                }
+                                Spacer()
+                                Button {
+                                    withAnimation(reduceMotion ? nil : .snappy) { model.removeSummary(item.id) }
+                                } label: {
+                                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                                }.accessibilityLabel("Hide \(item.title) from this session")
+                            }
+                            .transition(.plugRemoval(reduceMotion: reduceMotion))
+                        }
                     }
                 }
                 .foregroundStyle(PlugTokens.Color.ink900)
                 .frame(maxWidth: PlugTokens.Layout.measure, alignment: .leading).frame(maxWidth: .infinity)
                 .padding(.horizontal, PlugTokens.Space.s6).padding(.vertical, PlugTokens.Space.s4)
             }
+            .refreshable { if model.hasAsk { await model.refresh() } }
             .background(PlugTokens.Color.paper)
             .toolbar(.hidden, for: .navigationBar)
         }
@@ -321,6 +387,7 @@ struct ProfileView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
                     PageTitle(title: "Profile")
+                    AppearanceControl()
                     HStack(alignment: .center, spacing: PlugTokens.Space.s4) {
                         PlugMark(ink: PlugTokens.Color.paper)
                             .padding(PlugTokens.Space.s4 + 2)
@@ -499,6 +566,7 @@ private struct AccountSettings: View {
 }
 
 private struct ActiveSessionsView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let service: RequestService
     @State private var rows: [AccountSession] = []
     @State private var pending: AccountSession?
@@ -507,7 +575,7 @@ private struct ActiveSessionsView: View {
 
     var body: some View {
         List {
-            if busy {
+            if busy && rows.isEmpty {
                 ProgressView("Checking sessions…")
             } else if let failure {
                 Text(failure)
@@ -528,6 +596,7 @@ private struct ActiveSessionsView: View {
                 }
             }
         }
+        .disabled(busy)
         .navigationTitle("Active sessions")
         .task { await refresh() }
         .refreshable { await refresh() }
@@ -552,7 +621,12 @@ private struct ActiveSessionsView: View {
                 return
             }
         }
-        do { rows = try await service.activeSessions() }
+        do {
+            let fresh = try await service.activeSessions()
+            withAnimation(!reduceMotion && fresh.count < rows.count ? .snappy(duration: 0.28) : nil) {
+                rows = fresh
+            }
+        }
         catch { failure = "Couldn’t load sessions. Check your connection or sign in again." }
     }
 }

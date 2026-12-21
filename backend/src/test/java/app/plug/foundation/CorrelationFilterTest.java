@@ -9,7 +9,16 @@ import org.slf4j.MDC;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
+@org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
 class CorrelationFilterTest {
+    @Test void timingsUseOnlySafeRoutes(org.springframework.boot.test.system.CapturedOutput logs) throws Exception {
+        assertRoute("/v1/live-checks/places", "/v1/live-checks/places");
+        assertRoute("/v1/admin/providers/private123/standing", "/v1/admin/providers/{user_id}/standing");
+        assertRoute("/v1/ratings/private123/disputes", "/v1/ratings/{rating_id}/disputes");
+        org.assertj.core.api.Assertions.assertThat(logs.getAll())
+                .contains("status=200 duration_ms=").doesNotContain("private123");
+    }
+
     @Test
     void bookingRoutesExposeOnlyTheirTemplates() throws Exception {
         assertRoute("/v1/providers/me/inbox", "/v1/providers/me/inbox");

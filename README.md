@@ -15,6 +15,8 @@ Person One owns all of PLUG. The iOS app and its supporting APIs come first, fol
 | Resuming work | `PROJECT_STATE.json`, then the file in its `readme` field |
 | Any contributor | `docs/CONTRIBUTOR_WORKFLOW.md` |
 
+See [NOW visit planning](docs/roadmap/now-visit-planning.md) for the private comparison pilot, its data limits and release checks.
+
 ## Phase 0 goal
 
 Phase 0 passes only when a physical iPhone calls the real staging backend, decodes `GET /health`, renders the response, and the owner can find the correlated request in logs. A local-only demo is not the release gate.
@@ -38,13 +40,13 @@ See [docs/OWNERSHIP.md](docs/OWNERSHIP.md) and `.github/CODEOWNERS` for current 
 
 ## First setup
 
-1. Install Java 21. Gradle 9.7.1 is managed by the checked-in wrapper; a separate Gradle installation is not needed. Xcode 16+ is needed only for iOS work.
+1. Install Java 21. Gradle 9.8.2 is managed by the checked-in wrapper; a separate Gradle installation is not needed. Xcode 16+ is needed only for iOS work.
 2. Run the backend with `cd backend && ./dev bootRun` (the helper uses project-local Java when installed).
 3. Verify `curl -i http://localhost:8080/health` and `curl -i http://localhost:8080/health/ready`.
 4. Open `ios/Plug.xcodeproj` and run the `Plug` scheme.
 5. For interactive iOS testing, use the database profile and the request flags described in the [iOS guide](ios/README.md).
 
-Backend hardening and verification: `cd backend && ./dev check bootJar`. Real database checks: `./dev databaseTest` after starting PostgreSQL/PostGIS.
+Backend hardening and verification: `cd backend && ./dev check bootJar`. From the repository root, run `tools/test-postgis.sh` with Docker for isolated database checks. The tests truncate tables. Keep them away from shared databases.
 
 Detailed instructions: [backend](backend/README.md), [iOS](ios/README.md), [contracts](contracts/README.md), [Mac onboarding](docs/onboarding/mac.md), [Windows onboarding](docs/onboarding/windows.md).
 

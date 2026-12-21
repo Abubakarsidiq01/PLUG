@@ -510,7 +510,7 @@ struct PlugChip: View {
         Button(action: action) {
             HStack(spacing: PlugTokens.Space.s1 + 2) {
                 if selected {
-                    Image(systemName: "checkmark").font(.system(size: checkGlyph, weight: .semibold)).accessibilityHidden(true)
+                    DrawnCheck(size: checkGlyph)
                 }
                 Text(title)
             }
@@ -748,8 +748,7 @@ private struct PlugToastModifier: ViewModifier {
             .overlay(alignment: .top) {
                 if let message {
                     HStack(spacing: PlugTokens.Space.s2) {
-                        Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold))
-                            .accessibilityHidden(true)
+                        DrawnCheck(size: 14).id(message)
                         Text(message).plugText(.bodySmall).fontWeight(.medium)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -912,78 +911,19 @@ extension View {
     }
 }
 
-/// One of PLUG's spot illustrations (sources in design/illustrations) centred on a sand tile
-/// with 12pt corners. Decorative, so VoiceOver skips it; the words beside it carry the meaning.
-struct IllustrationTile: View {
+/// Decorative symbols always accompany a text label.
+struct SymbolTile: View {
     let name: String
-    /// A fixed side, or nil to fill the width offered as a square.
-    var size: CGFloat? = nil
+    var size: CGFloat = 48
 
     var body: some View {
-        Image(name).resizable().scaledToFit()
-            .padding((size ?? 72) * 0.08)
+        Image(systemName: name)
+            .font(.system(size: size * 0.43, weight: .medium))
+            .symbolRenderingMode(.hierarchical)
+            .foregroundStyle(PlugTokens.Color.brandGreen)
             .frame(width: size, height: size)
-            .aspectRatio(1, contentMode: .fit)
-            .background(PlugTokens.Color.sunk, in: RoundedRectangle(cornerRadius: PlugShape.illustration, style: .continuous))
+            .background(PlugTokens.Color.sunk, in: RoundedRectangle(cornerRadius: size * 0.3))
             .accessibilityHidden(true)
-    }
-}
-
-/// The illustrated street on sand. A brass pin drops onto the cafe once, the first time it
-/// appears, with one soft ring as it lands. While `asking`, the ring breathes slowly; that is
-/// the only loop. Under Reduce Motion the pin is simply there and nothing moves.
-struct StreetHero: View {
-    var asking = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var landed = false
-    @State private var ringScale: CGFloat = 0.6
-    @State private var ringOpacity = 0.0
-    // Where the pin's tip touches the cafe roof, in the artwork's 360 x 168 units.
-    private let tip = CGPoint(x: 228, y: 75)
-
-    var body: some View {
-        Image("IllHeroStreet").resizable().aspectRatio(360.0 / 168.0, contentMode: .fit)
-            .overlay {
-                GeometryReader { proxy in
-                    let unit = proxy.size.width / 360
-                    ZStack {
-                        Ellipse().strokeBorder(PlugTokens.Color.brandBrass, lineWidth: 1.5)
-                            .frame(width: 30 * unit, height: 9 * unit)
-                            .scaleEffect(ringScale).opacity(ringOpacity)
-                            .position(x: tip.x * unit, y: tip.y * unit)
-                        Image("IllHeroPin").resizable()
-                            .frame(width: 28 * unit, height: 36 * unit)
-                            .position(x: tip.x * unit, y: (tip.y - 18) * unit)
-                            .offset(y: landed ? 0 : -48 * unit)
-                            .opacity(landed ? 1 : 0)
-                    }
-                }
-            }
-            .task { await land() }
-            .onChange(of: asking) { _, now in
-                if now { breathe() } else {
-                    var still = Transaction(); still.disablesAnimations = true
-                    withTransaction(still) { ringScale = 0.6; ringOpacity = 0 }
-                }
-            }
-            .accessibilityHidden(true)
-    }
-
-    private func land() async {
-        guard !landed else { return }
-        if reduceMotion { landed = true; return }
-        try? await Task.sleep(for: .milliseconds(250))
-        withAnimation(.spring(response: 0.5, dampingFraction: 0.62)) { landed = true }
-        try? await Task.sleep(for: .milliseconds(380))
-        ringScale = 0.6; ringOpacity = 0.9
-        withAnimation(.easeOut(duration: 1.0)) { ringScale = 2.0; ringOpacity = 0 }
-        if asking { breathe() }
-    }
-
-    private func breathe() {
-        guard !reduceMotion, landed else { return }
-        ringScale = 0.6; ringOpacity = 0.6
-        withAnimation(.easeOut(duration: 2.4).repeatForever(autoreverses: false)) { ringScale = 2.0; ringOpacity = 0 }
     }
 }
 

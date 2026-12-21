@@ -48,7 +48,7 @@ public class SupplierController {
     ResponseEntity<SupplierPayloads.Receipt> optIn(HttpServletRequest request,
             @RequestHeader(value = "Idempotency-Key", required = false) String key, @RequestBody(required = false) RedactedBody optIn) {
         JsonNode body = object(optIn, "business_name", "phone", "consent_version", "consent");
-        requireKey(key);
+        IdempotencyKey.require(key);
         String name = businessName(body);
         String phone = phone(body);
         JsonNode version = body.get("consent_version");
@@ -76,7 +76,7 @@ public class SupplierController {
             @RequestHeader(value = "Idempotency-Key", required = false) String key, @RequestBody(required = false) RedactedBody create) {
         suppliers.requireStaff(caller, "supplier-write", 10, true);
         JsonNode body = object(create, "business_name", "phone", "reason");
-        requireKey(key);
+        IdempotencyKey.require(key);
         var input = new SupplierPayloads.Create(businessName(body), phone(body), reason(body));
         return noStore(HttpStatus.CREATED, suppliers.create(caller, key, input));
     }
@@ -179,12 +179,6 @@ public class SupplierController {
 
     private static <T> ResponseEntity<T> noStore(HttpStatus status, T body) {
         return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(body);
-    }
-
-    private static void requireKey(String key) {
-        if (key == null || !key.matches("[A-Za-z0-9_-]{16,128}")) {
-            throw ApiException.validation("Idempotency-Key", "invalid", "Provide a valid idempotency key.");
-        }
     }
 
     private static JsonNode object(RedactedBody body, String... fields) {

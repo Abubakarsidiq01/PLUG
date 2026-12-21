@@ -304,14 +304,12 @@ public class SmsWebhookService {
                 record(id, "decline", now, fromLast2, requestId, null);
                 return "decline";
             }
-            case "incomplete", "over_budget", "outside_window", "unparseable" -> {
+            case "incomplete", "outside_window", "unparseable" -> {
                 int hints = ((Number) match.get("hint_count")).intValue();
                 if (hints < parser.hintRepliesPerContext) {
                     jdbc.update("UPDATE request_matches SET hint_count = hint_count + 1 WHERE match_id=?", matchId);
                     switch (parsed.result()) {
                         case "incomplete" -> queue(id, "offer_incomplete", requestId, now, Map.of());
-                        case "over_budget" -> queue(id, "offer_over_budget", requestId, now,
-                                Map.of("budget_amount", priceText(budget)));
                         case "outside_window" -> queue(id, "offer_outside_window", requestId, now,
                                 Map.of("window", windowText(neededBy, now.toInstant(), zone)));
                         default -> queue(id, "unparseable", requestId, now, Map.of());

@@ -22,26 +22,87 @@ enum LiveTopic: String, Codable, CaseIterable {
     }
 }
 
-struct LivePlace: Decodable, Equatable { let placeId: String; let name: String }
+struct LivePlace: Decodable, Hashable {
+    let placeId: String
+    let name: String
+
+    static func validID(_ id: String) -> Bool {
+        id.wholeMatch(of: #/plc_[a-zA-Z0-9-]{1,60}/#) != nil
+    }
+
+    static func validList(_ places: [Self], limit: Int) -> Bool {
+        let names = places.map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        return places.count <= limit && Set(places.map(\.placeId)).count == places.count
+            && Set(names).count == places.count && !names.contains("")
+            && places.allSatisfy { validID($0.placeId) && $0.name.unicodeScalars.count <= 120 }
+    }
+}
 
 struct LiveContext: Decodable, Equatable {
     let topic: LiveTopic
     let places: [LivePlace]
 
     var isValid: Bool {
-        places.count <= 10 && Set(places.map(\.placeId)).count == places.count
-            && Set(places.map { $0.name.lowercased() }).count == places.count
-            && places.allSatisfy {
-                $0.placeId.wholeMatch(of: #/plc_[a-zA-Z0-9-]{1,60}/#) != nil
-                    && !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            }
+        LivePlace.validList(places, limit: 10)
+    }
+}
+
+extension LiveTopic {
+    var label: String {
+        switch self {
+        case .busy: "Crowds"
+        case .line: "Wait time"
+        case .open: "Open or closed"
+        case .parking: "Parking"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .busy: "person.3.fill"
+        case .line: "clock"
+        case .open: "door.left.hand.open"
+        case .parking: "parkingsign.circle.fill"
+        }
+    }
+
+    var hasHistory: Bool { self == .busy || self == .line }
+
+    /// Only explicit topic words outside the place name count. Ambiguity goes to the chooser.
+    static func intent(in text: String) -> LiveTopic? {
+        let words = Set(text.lowercased().split { !$0.isLetter }.map(String.init))
+        var topics: [Self] = []
+        let parking = !words.isDisjoint(with: ["parking", "parked", "park"])
+        if parking { topics.append(.parking) }
+        if !words.isDisjoint(with: ["crowd", "crowded", "crowds", "busy", "quiet", "packed", "occupancy"]) { topics.append(.busy) }
+        if !words.isDisjoint(with: ["wait", "waiting", "line", "queue", "checkout", "delay"]) { topics.append(.line) }
+        let parkingSpace = parking && !words.isDisjoint(with: ["spot", "spots", "space", "spaces"])
+        if !parkingSpace && !words.isDisjoint(with: ["open", "opens", "closed", "closing", "hours"]) { topics.append(.open) }
+        return topics.count == 1 ? topics.first : nil
     }
 }
 
 struct LiveSelection: Identifiable {
     let place: LivePlace
-    let topic: LiveTopic
-    var id: String { place.placeId + "." + topic.rawValue }
+    let topic: LiveTopic?
+    var id: String { place.placeId + "." + (topic?.rawValue ?? "choose") }
+
+    static func matches(_ query: String, in directory: [LivePlace]) -> [Self] {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+            .split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+        return directory.compactMap { item in
+            if text.isEmpty || item.name.localizedStandardContains(text) {
+                return Self(place: item, topic: nil)
+            }
+            let name = item.name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+                .split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+            let padded = " " + normalized + " "
+            guard !name.isEmpty, padded.contains(" " + name + " ") else { return nil }
+            let question = padded.replacingOccurrences(of: " " + name + " ", with: " ")
+            return Self(place: item, topic: LiveTopic.intent(in: question))
+        }
+    }
 }
 
 struct LiveCheck: Decodable {
@@ -55,7 +116,7 @@ struct LiveCheck: Decodable {
     let result: NowResult?
 
     func validated() throws -> Self {
-        guard checkId.wholeMatch(of: #/chk_[a-zA-Z0-9-]{1,60}/#) != nil,
+        guard LivePlace.validID(placeId), checkId.wholeMatch(of: #/chk_[a-zA-Z0-9-]{1,60}/#) != nil,
               (0...5).contains(progress.notified), (0...progress.notified).contains(progress.opened),
               (0...progress.opened).contains(progress.answered), (status == .closed) == (result != nil)
         else { throw APIError.contractViolation(requestID: nil) }
@@ -93,18 +154,25 @@ struct ScoutPresence: Encodable {
 struct LiveChecksView: View {
     let service: RequestService
     @ObservedObject var location: RequestLocationModel
-    var selection: LiveSelection? = nil
+    var selection: LiveSelection?
+    var onOther: ((String) -> Void)?
+    @State private var choseTopic = false
+    @State private var otherCheck: LiveCheck?
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var phase
     @State private var places: [LivePlace] = []
     @State private var place = ""
     @State private var topic = LiveTopic.busy
     @State private var result: NowResult?
+    @State private var alternative: LivePlace?
+    @State private var comparison: NowResult?
     @State private var check: LiveCheck?
     @State private var startKey = UUID().uuidString
     @State private var member = false
     @State private var working = false
     @State private var notice = ""
     @State private var loaded = false
+    @State private var pollingPaused = false
 
     // Only the opaque check reference survives dismissal. Reauthorize every read.
     private var recoveryKey: String {
@@ -116,19 +184,33 @@ struct LiveChecksView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("Live Checks").plugText(.display).accessibilityAddTraits(.isHeader)
+                if let selection {
+                    HStack(spacing: 14) {
+                        SymbolTile(name: PlaceKind.resolve(selection.place.name).rawValue, size: 56)
+                        Text(selection.place.name).font(.system(.largeTitle, design: .serif, weight: .bold))
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    PlugDivider()
+                } else {
+                    Text("Live Checks").font(.system(.largeTitle, design: .serif, weight: .bold))
+                        .accessibilityAddTraits(.isHeader)
+                }
                 if !notice.isEmpty { Text(notice).plugText(.body).accessibilityIdentifier("live-notice") }
                 if !loaded {
-                    Button("Load places") { Task { await load() } }.buttonStyle(PlugButtonStyle(kind: .outline))
-                } else if places.isEmpty && selection != nil {
-                    Button("Check again") { Task { await load() } }.buttonStyle(PlugButtonStyle(kind: .outline))
+                    if !working && !notice.isEmpty {
+                        Button("Try again") { Task { await load() } }.buttonStyle(PlugButtonStyle(kind: .outline))
+                    }
                 } else if places.isEmpty {
                     Text("No places are approved for Live Checks yet. You can still ask a regular place question.")
                 } else {
-                    requester
+                    if !asking {
+                        if selection == nil { placePicker }
+                        topicChooser
+                    }
+                    if choseTopic || asking { requester }
                 }
-                PlugDivider()
-                if member {
+                if selection == nil { PlugDivider() }
+                if member && selection == nil {
                     NavigationLink {
                         ScoutView(service: service, location: location)
                     } label: {
@@ -136,7 +218,7 @@ struct LiveChecksView: View {
                     }
                     .buttonStyle(PlugButtonStyle(kind: .outline))
                     .accessibilityIdentifier("open-scout")
-                } else if loaded {
+                } else if loaded && selection == nil {
                     Text("Sign in with a verified account to answer nearby questions as a Scout.").plugText(.bodySmall)
                 }
                 if working { ProgressView().accessibilityLabel("Updating") }
@@ -146,66 +228,132 @@ struct LiveChecksView: View {
         }
         .background(PlugTokens.Color.paper)
         .navigationTitle("Know before you go").navigationBarTitleDisplayMode(.inline)
-        .task { if !loaded { await load() } }
-        .onChange(of: check?.status) { _, status in
-            if status == .closed || status == .stopped { UserDefaults.standard.removeObject(forKey: recoveryKey) }
+        .task {
+            if !loaded || (selection == nil && UserDefaults.standard.string(forKey: recoveryKey) != check?.checkId) {
+                reset()
+                choseTopic = false
+                otherCheck = nil
+                loaded = false
+                await load()
+            }
         }
-        .task(id: phase == .active && asking ? check?.checkId : nil) {
-            guard let id = check?.checkId, phase == .active else { return }
+        .onChange(of: check?.status) { _, status in
+            if status == .closed || status == .stopped,
+               UserDefaults.standard.string(forKey: recoveryKey) == check?.checkId {
+                UserDefaults.standard.removeObject(forKey: recoveryKey)
+            }
+        }
+        .task(id: phase == .active && asking && !pollingPaused ? check?.checkId : nil) {
+            guard let id = check?.checkId, phase == .active, !pollingPaused else { return }
             while !Task.isCancelled && asking {
                 do { try await Task.sleep(for: .seconds(8)) } catch { return }
                 guard !working, check?.checkId == id, asking else { continue }
                 do {
-                    let fresh = try await service.loadCheck(id)
-                    let latest: NowResult
-                    if let final = fresh.result { latest = final } else { latest = try await serviceResult(fresh) }
-                    guard !Task.isCancelled, !working, asking, check?.checkId == id else { return }
-                    result = latest
-                    check = fresh
+                    try await refresh(id, automatic: true)
                 } catch {
-                    if !Task.isCancelled { notice = "Couldn’t update this check. Tap Refresh to retry." }
+                    guard !Task.isCancelled, asking, check?.checkId == id else { return }
+                    if working { continue }
+                    pollingPaused = true
+                    notice = "Couldn’t update this check. Tap Refresh to retry."
+                    // Wait for a manual retry after errors, including rate limits.
                     return
                 }
             }
         }
     }
 
-    private func serviceResult(_ fresh: LiveCheck) async throws -> NowResult {
-        try await service.nowResult(fresh.placeId, topic: fresh.topic)
+    private var topicChooser: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("What would you like to check?").plugText(.title3)
+            let columns = typeSize.isAccessibilitySize ? 1 : 2
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: columns), spacing: 8) {
+                ForEach(LiveTopic.allCases, id: \.self) { option in
+                    let active = choseTopic && topic == option
+                    Button {
+                        guard !working, !asking, !active else { return }
+                        reset()
+                        topic = option
+                        choseTopic = true
+                        Task { await run { result = try await service.nowResult(place, topic: option) } }
+                    } label: {
+                        Label(option.label, systemImage: option.symbol)
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .foregroundStyle(active ? PlugTokens.Color.paper : PlugTokens.Color.ink900)
+                            .background(active ? PlugTokens.Color.brandGreen : PlugTokens.Color.sunk,
+                                        in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("check-topic-" + option.rawValue)
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                }
+            }
+            if selection != nil, let onOther {
+                NavigationLink {
+                    KnowBeforeQuestion(place: selectedName, mapItem: nil, customOnly: true, onSend: onOther)
+                } label: {
+                    Label("Ask something else", systemImage: "text.bubble").frame(minHeight: 44)
+                }.accessibilityIdentifier("check-other")
+            }
+        }
     }
 
-    @ViewBuilder private var requester: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if asking || selection != nil {
-                Text(places.first { $0.placeId == place }?.name ?? "Selected place").plugText(.label)
-                Text(topic.title).plugText(.title3)
-            } else {
+    private var placePicker: some View {
+        HStack {
+            SymbolTile(name: PlaceKind.resolve(selectedName).rawValue)
+            VStack(alignment: .leading, spacing: 0) {
+                caption("Place")
                 Picker("Place", selection: $place) {
                     ForEach(places, id: \.placeId) { Text($0.name).tag($0.placeId) }
                 }.pickerStyle(.menu).frame(minHeight: 44)
-                Picker("Question", selection: $topic) {
-                    ForEach(LiveTopic.allCases, id: \.self) { Text($0.title).tag($0) }
-                }.pickerStyle(.menu).frame(minHeight: 44)
+            }
+            Spacer()
+        }
+        .onChange(of: place) { old, _ in
+            if !old.isEmpty && !asking && place != check?.placeId {
+                reset()
+                choseTopic = false
             }
         }
-        .onChange(of: place) { old, _ in if !old.isEmpty && !asking && place != check?.placeId { reset() } }
-        .onChange(of: topic) { _, _ in if selection == nil && !asking && topic != check?.topic { reset() } }
-        PlugDivider()
-        if let result {
-            PlaceAnswerClock(deadline: result.answer?.expiresAt ?? result.webAnswer?.expiresAt) { now in
-                if let answer = result.currentAnswer(at: now) {
-                    Text(answer.value).plugText(.display)
-                    TruthBadge(label: answer.truthLabel)
-                    Text(answer.summary)
-                    PlaceSources(answer: answer)
-                } else {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(asking ? "Waiting for replies" : "Unknown").plugText(.title3)
-                        if !asking { Text("No current answer from people nearby.").plugText(.bodySmall) }
-                    }
-                    if !asking, let web = result.webAnswer, web.canDisplay(at: now) { WebAnswerCard(answer: web) }
+    }
+
+    @ViewBuilder private var requester: some View {
+        if asking {
+            if selection == nil { Text(selectedName).plugText(.label) }
+            Text(topic.title).plugText(.title2)
+        }
+        if !asking, selection == nil, places.count > 1 {
+            Text("Compare with").plugText(.title3)
+            Picker("Compare with", selection: $alternative) {
+                Text("Just this place").tag(nil as LivePlace?)
+                ForEach(places.filter { $0.placeId != place }, id: \.placeId) { item in
+                    Text(item.name).tag(Optional(item))
                 }
             }
+            .pickerStyle(.menu).frame(minHeight: 44)
+            .accessibilityIdentifier("compare-place")
+            .onChange(of: alternative) { comparison = nil }
+        }
+        if selection == nil { PlugDivider() }
+        if let result {
+            if alternative != nil { Text(selectedName).plugText(.title3) }
+            answerCard(result)
+            if !asking, alternative == nil {
+                let watchedPlace = place
+                let watchedTopic = topic
+                VisitWatch(service: service, place: watchedPlace, name: selectedName, topic: watchedTopic, answer: result.answer) {
+                    guard !working && !asking else { return nil }
+                    let updated = try await service.nowResult(watchedPlace, topic: watchedTopic)
+                    guard !Task.isCancelled, !working, !asking, place == watchedPlace, topic == watchedTopic else { return nil }
+                    self.result = updated
+                    return updated.answer
+                }.id(place + "." + topic.rawValue)
+            }
+        }
+        if let alternative, let comparison {
+            PlugDivider()
+            Text(alternative.name).plugText(.title3)
+            answerCard(comparison)
         }
         if let check, asking {
             if result == nil { Text("Waiting for replies").plugText(.title3) }
@@ -213,39 +361,125 @@ struct LiveChecksView: View {
                 Text("\(check.progress.notified) invited · \(check.progress.answered) answered")
                 Text("Closes at \(check.expiresAt, style: .time)").plugText(.bodySmall)
             }
-            Button("Refresh") { Task { await run { try await refresh(check) } } }
+            Button("Refresh") { Task { await run { try await refresh(check.checkId) } } }
                 .buttonStyle(PlugButtonStyle(kind: .outline))
             Button("Stop Live Check") {
                 Task { await run {
                     self.check = try await service.loadCheck(check.checkId, stopKey: UUID().uuidString)
+                    pollingPaused = false
                     result = self.check?.result
                     notice = self.check?.status == .stopped ? "Live Check stopped." : "Live Check closed."
                     startKey = UUID().uuidString
                 } }
             }.buttonStyle(PlugButtonStyle(kind: .secondary))
         } else {
-            Button(result == nil ? "See current answer" : "Refresh answer") {
-                Task { await run {
-                    if let check, check.status == .closed { try await refresh(check) }
-                    else { result = try await service.nowResult(place, topic: topic) }
-                } }
-            }.buttonStyle(PlugButtonStyle(kind: result == nil ? .primary : .outline))
-            if result != nil {
-                Text("Invite up to 5 nearby Scouts for 5 minutes. You can start 4 checks per hour.").plugText(.bodySmall)
-                Button("Start Live Check") {
+            if selection == nil || result == nil {
+                Button(alternative == nil ? (result == nil ? "See current answer" : "Refresh answer") : "Compare now") {
+                    Task { await run {
+                        comparison = nil
+                        if let check, check.status == .closed { try await refresh(check.checkId) }
+                        else { result = try await service.nowResult(place, topic: topic) }
+                        if let alternative {
+                            comparison = try await service.nowResult(alternative.placeId, topic: topic)
+                        }
+                    } }
+                }.buttonStyle(PlugButtonStyle(kind: result == nil ? .primary : .outline))
+            }
+            if let otherCheck {
+                caption("A Live Check is running. Manage it in Now. You can still view reports and set alerts here.")
+                Button("Check if it’s finished") {
+                    Task { await run {
+                        let active = try await service.loadCheck(otherCheck.checkId)
+                        guard active.status == .asking else {
+                            self.otherCheck = nil
+                            if UserDefaults.standard.string(forKey: recoveryKey) == active.checkId {
+                                UserDefaults.standard.removeObject(forKey: recoveryKey)
+                            }
+                            notice = "The previous check has ended."
+                            return
+                        }
+                        notice = "Open Now to manage the active check."
+                    } }
+                }.frame(minHeight: 44)
+            } else if result != nil {
+                if alternative != nil { Text("Live Check for \(selectedName)").plugText(.label) }
+                Button(selection == nil ? "Start Live Check" : "Request a Live Check") {
                     Task { await run {
                         let started = try await service.startCheck(place, topic: topic, key: startKey)
                         UserDefaults.standard.set(started.checkId, forKey: recoveryKey)
+                        alternative = nil
+                        comparison = nil
                         check = started
                         result = started.result
                         startKey = UUID().uuidString
                     } }
-                }.buttonStyle(PlugButtonStyle(kind: .primary))
+                }.buttonStyle(PlugButtonStyle(kind: selection == nil ? .primary : .outline))
+                    .accessibilityIdentifier("Start Live Check")
+                caption("Invite up to 5 nearby Scouts for 5 minutes. Up to 4 checks per hour.")
+                if selection != nil {
+                    Button { Task { await run { result = try await service.nowResult(place, topic: topic) } } } label: {
+                        Label("Refresh answer", systemImage: "arrow.clockwise").frame(minHeight: 44)
+                    }
+                }
+            }
+        }
+    }
+
+    private var selectedName: String {
+        places.first { $0.placeId == place }?.name ?? "Selected place"
+    }
+
+    private var reportTitle: String {
+        switch topic {
+        case .busy: "Crowd level"
+        case .line: PlaceKind.resolve(selectedName) == .market ? "Checkout wait" : "Current wait"
+        case .open: "Open or closed?"
+        case .parking: topic.title
+        }
+    }
+
+    private func answerCard(_ result: NowResult) -> some View {
+        PlaceAnswerClock(deadline: result.answer?.expiresAt ?? result.webAnswer?.expiresAt) { now in
+            let answer = result.currentAnswer(at: now)
+            if selection != nil {
+                HStack {
+                    Text(reportTitle).font(.system(.title2, design: .serif, weight: .bold))
+                    Spacer()
+                    TruthBadge(label: answer?.truthLabel ?? .unknown)
+                }
+            }
+            if let answer {
+                PlugFlowLayout(spacing: 10) {
+                    Text(answer.value).font(.system(.largeTitle, design: .serif, weight: .bold))
+                        .foregroundStyle(PlugTokens.Color.brandGreen)
+                    if selection == nil { TruthBadge(label: answer.truthLabel) }
+                }
+                if let date = answer.sources.map(\.answeredAt).max(), selection != nil {
+                    let count = answer.sources.count
+                    Text("\(count) \(count == 1 ? "Scout" : "Scouts") · \(date, style: .relative) ago")
+                        .foregroundStyle(PlugTokens.Color.ink600)
+                    DisclosureGroup("Report details") {
+                        Text(answer.summary)
+                        PlaceSources(answer: answer)
+                    }
+                } else {
+                    Text(answer.summary)
+                    PlaceSources(answer: answer)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    if asking || selection == nil { Text(asking ? "Waiting for replies" : "Unknown").plugText(.title3) }
+                    if !asking { Text("No current answer from people nearby.").plugText(.bodySmall) }
+                }
+                if !asking, let web = result.webAnswer, web.canDisplay(at: now) { WebAnswerCard(answer: web) }
             }
         }
     }
 
     private func reset() {
+        alternative = nil
+        comparison = nil
+        pollingPaused = false
         result = nil
         check = nil
         notice = ""
@@ -258,7 +492,10 @@ struct LiveChecksView: View {
             if let selection {
                 places = [selection.place]
                 place = selection.place.placeId
-                topic = selection.topic
+                if let requested = selection.topic {
+                    topic = requested
+                    choseTopic = true
+                }
             } else {
                 places = try await service.liveDirectory()
             }
@@ -266,20 +503,20 @@ struct LiveChecksView: View {
                 do {
                     let saved = try await service.loadCheck(id)
                     if saved.status == .asking {
-                        if selection != nil && (saved.placeId != place || saved.topic != topic) {
-                            notice = "You already have another Live Check running. Open Live Checks from Know before you go to manage it."
-                            places = []
-                            loaded = true
-                            return
+                        if selection != nil && (!choseTopic || saved.placeId != place || saved.topic != topic) {
+                            otherCheck = saved
+                        } else {
+                            place = saved.placeId
+                            topic = saved.topic
+                            choseTopic = true
+                            check = saved
                         }
-                        place = saved.placeId
-                        topic = saved.topic
-                        check = saved
                     } else {
-                        if saved.status == .closed && (selection == nil || (saved.placeId == place && saved.topic == topic)),
+                        if saved.status == .closed && (selection == nil || (choseTopic && saved.placeId == place && saved.topic == topic)),
                            places.contains(where: { $0.placeId == saved.placeId }) {
                             place = saved.placeId
                             topic = saved.topic
+                            choseTopic = true
                             check = saved
                             result = saved.result
                         }
@@ -289,16 +526,26 @@ struct LiveChecksView: View {
                     UserDefaults.standard.removeObject(forKey: recoveryKey)
                 }
             }
-            if selection != nil && check == nil { result = try await service.nowResult(place, topic: topic) }
+            if selection != nil && choseTopic && check == nil { result = try await service.nowResult(place, topic: topic) }
             if place.isEmpty { place = places.first?.placeId ?? "" }
             loaded = true
         }
     }
 
-    private func refresh(_ check: LiveCheck) async throws {
-        let fresh = try await service.loadCheck(check.checkId)
-        if let final = fresh.result { result = final } else { result = try await serviceResult(fresh) }
-        self.check = fresh
+    private func refresh(_ id: String, automatic: Bool = false) async throws {
+        let fresh = try await service.loadCheck(id)
+        guard fresh.placeId == place, fresh.topic == topic else {
+            throw APIError.contractViolation(requestID: nil)
+        }
+        var latest = fresh.result
+        if fresh.status == .asking {
+            latest = try await service.nowResult(fresh.placeId, topic: fresh.topic)
+        }
+        guard !Task.isCancelled, check?.checkId == id, !automatic || (!working && asking) else { return }
+        result = latest
+        check = fresh
+        pollingPaused = false
+        if fresh.status == .stopped { notice = "Live Check stopped." }
     }
 
     private func run(_ work: () async throws -> Void) async {
@@ -328,6 +575,7 @@ struct ScoutView: View {
     @State private var revision = 0
     @State private var availableUntil: Date?
     @State private var loaded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var validInitials: Bool { initials.uppercased().wholeMatch(of: #/[A-Z]{1,3}/#) != nil }
 
@@ -376,6 +624,7 @@ struct ScoutView: View {
                 if task.expiresAt > now { question(task) }
                 else { Text("This question has closed.").plugText(.bodySmall) }
             }
+            .transition(.plugRemoval(reduceMotion: reduceMotion))
         }
         Button("Refresh questions") { Task { await refresh() } }
             .buttonStyle(PlugButtonStyle(kind: .outline))
@@ -464,7 +713,9 @@ struct ScoutView: View {
             let key = replyKeys[id] ?? UUID().uuidString
             replyKeys[id] = key
             let credit = try await service.answerScoutTask(task, option: option, key: key)
-            tasks.removeAll { $0.taskId == task.taskId }
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
+                tasks.removeAll { $0.taskId == task.taskId }
+            }
             notice = option == "skip" ? "Skipped." : credit == 1 ? "Answer sent. You earned 1 credit." : "Answer sent."
         } }
     }

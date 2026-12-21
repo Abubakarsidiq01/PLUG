@@ -71,9 +71,19 @@ if (want("ios")) {
   for (const [name, file] of [["PlugMark", "plug-mark.svg"], ["PlugLogotype", "plug-logotype.svg"], ["Neighbourhood", "neighbourhood.svg"]]) {
     const dir = new URL(`${name}.imageset/`, catalog);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(new URL(file, dir), brand(file));
+    const original = brand(file);
+    writeFileSync(new URL(file, dir), original);
+    const images = [{ filename: file, idiom: "universal" }];
+    if (name === "PlugMark" || name === "PlugLogotype") {
+      const filename = file.replace(".svg", "-dark.svg");
+      const dark = original.replaceAll(tokens.color.brand.green, tokens.iosDark.brand.green)
+        .replaceAll(tokens.color.brand.brass, tokens.iosDark.brand.brass)
+        .replaceAll(tokens.color.ink[900], tokens.iosDark.ink[900]);
+      writeFileSync(new URL(filename, dir), dark);
+      images.push({ filename, idiom: "universal", appearances: [{ appearance: "luminosity", value: "dark" }] });
+    }
     writeFileSync(new URL("Contents.json", dir), JSON.stringify({
-      images: [{ filename: file, idiom: "universal" }],
+      images,
       info: { author: "xcode", version: 1 },
       // Not template-rendered: PlugMark is also the launch-screen image, which the system would tint.
       properties: { "preserves-vector-representation": true },

@@ -19,6 +19,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -521,6 +523,44 @@ class TrustScoreTest {
                 """, Integer.class, event.get("event_id").asText(), owner.userId(), id)).isOne();
         jdbc.update("UPDATE staff_accounts SET status='disabled',disabled_at=now() WHERE user_id=?", owner.userId());
         decide(owner, decision, action, token, proof).andExpect(status().isForbidden());
+    }
+
+    @Test void reviewHistoryPagesPreserveTiesAndOwnership() throws Exception {
+        var provider = guest();
+        var other = guest();
+        String list = "/v1/providers/me/ratings";
+        var expected = new java.util.ArrayList<String>();
+        for (int n = 0; n < 53; n++) {
+            String request = syntheticCompletion(userId(provider), userId(other));
+            String rating = "rat_" + UUID.randomUUID();
+            jdbc.update("INSERT INTO job_ratings(id,request_id,score,status,review,submitted_at)"
+                    + " VALUES(?,?,95,'published',?,?)", rating, request, "x".repeat(1000),
+                    java.sql.Timestamp.from(START.minusSeconds(n == 52 ? 1 : 0)));
+            expected.add(rating);
+        }
+        expected.subList(0, 52).sort(null);
+        var response = get(provider, list).andExpect(status().isOk());
+        var first = read(response);
+        System.out.printf("B9 reviews count=%d bytes=%d%n", first.size(),
+                response.andReturn().getResponse().getContentAsByteArray().length);
+        assertThat(first.size()).isEqualTo(50);
+        var mobile = get(provider, list + "?limit=11").andExpect(status().isOk());
+        assertThat(read(mobile).size()).isEqualTo(11);
+        System.out.println("B9 mobile bytes=" + mobile.andReturn().getResponse().getContentAsByteArray().length);
+        for (String bad : java.util.List.of("0", "-1", "51", "abc")) {
+            get(provider, list + "?limit=" + bad).andExpect(status().isBadRequest());
+        }
+        String next = list + "?cursor=" + first.get(49).get("rating_id").asText();
+        var rest = read(get(provider, next));
+        var received = new java.util.ArrayList<String>();
+        received.addAll(first.findValuesAsText("rating_id"));
+        received.addAll(rest.findValuesAsText("rating_id"));
+        assertThat(received).isEqualTo(expected);
+        assertThat(read(get(provider, list + "?cursor=" + expected.getLast())).size()).isZero();
+        assertThat(read(get(other, list)).size()).isZero();
+        get(other, next).andExpect(status().isBadRequest());
+        get(provider, list + "?cursor=invalid").andExpect(status().isBadRequest());
+        get(null, list).andExpect(status().isUnauthorized());
     }
 
     @Test void reviewAndDisputeChangeOnlyTheApprovedScore() throws Exception {
@@ -1029,6 +1069,60 @@ class TrustScoreTest {
         assertThat(page.path("items").findValuesAsText("user_id")).doesNotContain(id);
         errorOf(standing(owner, id, "{\"standing\":\"active\",\"reason\":\"Reinstate\"}"), 404);
         assertThat(jdbc.queryForObject("SELECT accepting FROM provider_profiles WHERE user_id=?", Boolean.class, id)).isFalse();
+    }
+
+    @Autowired ProviderService providers;
+
+    @ParameterizedTest
+    @ValueSource(ints = {10, 50, 100})
+    @org.springframework.transaction.annotation.Transactional
+    void providerPageStatementBudget(int limit) {
+        var owner = staffMember("owner", true);
+        // All timestamps tie. The extra row must be the first item on the next page.
+        jdbc.update("INSERT INTO users(id,account_type) SELECT 'usr_page-' || n,'guest' FROM generate_series(0,?) n", limit);
+        jdbc.update("""
+                INSERT INTO provider_profiles(user_id,travel_radius_m,base_location,location_precision,time_zone,created_at,updated_at,business)
+                SELECT 'usr_page-' || n,4828,ST_SetSRID(ST_MakePoint(-100,45),4326)::geography,
+                       'coarse','America/Chicago',now(),now(),jsonb_build_object('name','Studio ' || n)
+                FROM generate_series(0,?) n
+                """, limit);
+        jdbc.update("INSERT INTO provider_skills SELECT 'usr_page-' || n,'barber' FROM generate_series(0,?) n", limit);
+        var page = ProviderReadBudget.measure("admin", limit, 5, () -> providers.list(owner, null, limit));
+        assertThat(page.items()).hasSize(limit);
+        assertThat(page.nextCursor()).isNotBlank();
+        var next = providers.list(owner, page.nextCursor(), limit);
+        assertThat(next.items().getFirst().userId()).isEqualTo("usr_page-0");
+        for (var item : page.items()) {
+            assertThat(item.displayName()).isEqualTo("Studio " + item.userId().substring("usr_page-".length()));
+            assertThat(item.skills()).extracting(ProviderPayloads.SkillTag::tag).containsExactly("barber");
+            assertThat(item.score().state()).isEqualTo("new");
+        }
+    }
+
+    @Test void ownerPageKeepsEachProvidersLiveEvidenceAndOrderedCustomSkills() throws Exception {
+        var owner = staffMember("owner", true);
+        var experienced = guest();
+        provide(experienced);
+        completeJob(experienced);
+        silentMatch(experienced);
+        var newcomer = guest();
+        post(newcomer, "/v1/providers/skills", """
+                {"skill_tags":[],"custom_skills":["Kiln glazing","Chimney sweeping"],"travel_radius_m":8000,
+                 "base_location":{"latitude":32.531,"longitude":-92.711,"precision":"coarse"},
+                 "availability":[{"days":"every_day","from":"09:00","to":"24:00"}],"time_zone":"America/Chicago"}
+                """, null).andExpect(status().isOk());
+        var items = json(asStaff(owner, MockMvcRequestBuilders.get("/v1/admin/providers?limit=100"))
+                .andExpect(status().isOk()), "AdminProviderPage").get("items");
+        for (var provider : List.of(experienced, newcomer)) {
+            var profile = me(provider);
+            var item = java.util.stream.StreamSupport.stream(items.spliterator(), false)
+                    .filter(row -> row.path("user_id").asText().equals(userId(provider))).findFirst().orElseThrow();
+            for (String field : List.of("score", "score_breakdown", "skills", "custom_skills", "standing", "accepting",
+                    "travel_radius_m", "licence_on_file", "created_at")) {
+                assertThat(item.path(field)).as(field).isEqualTo(profile.path(field));
+            }
+            assertThat(item.path("display_name")).isEqualTo(profile.at("/business/name"));
+        }
     }
 
     @Test void theOwnerListsProvidersInPagesAndEveryReadIsAudited() throws Exception {

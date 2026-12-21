@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import app.plug.foundation.ContractSchemas;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -72,6 +73,34 @@ class LiveCheckDatabaseTest {
     }
 
     @Test
+    void trendsSuppressSparseHoursAndSeparateTopics() throws Exception {
+        approve();
+        String token = guest(false);
+        String url = path + "/trends?place_id=" + place + "&topic=line";
+        send(get(url), null, 401);
+        send(get(path + "/trends?place_id=" + place + "&topic=open"), token, 400);
+        for (int n = 1; n <= 3; n++) {
+            var session = send(post("/v1/auth/guest").content("{\"consent_version\":\"2026-09-01\"}"), null, 201);
+            String scout = session.at("/account/user_id").asText();
+            String id = UUID.randomUUID().toString();
+            db.update("INSERT INTO live_checks(id,requester,place_id,topic,started_at,expires_at) VALUES(?,?,?,'line',now(),now())",
+                    id, scout, place);
+            db.update("""
+                    INSERT INTO scout_tasks(id,check_id,scout,invited_at,answered_at,reply,initials)
+                    VALUES(?,?,?,now(),date_trunc('day',now(),'UTC') - ? * interval '1 day' + interval '14 hours',?,'AB')
+                    """, id, id, scout, n, List.of("none","1-5","31+").get(n - 1));
+            if (n < 3) assertThat(send(get(url), token, 200).get("hours").size()).isZero();
+        }
+        var result = send(get(url), token, 200);
+        ContractSchemas.validate("PlaceTrends", result);
+        assertThat(result.at("/hours/0/hour_utc").asInt()).isEqualTo(14);
+        assertThat(result.at("/hours/0/option").asText()).isEqualTo("1-5");
+        assertThat(send(get(url.replace("topic=line", "topic=busy")), token, 200).get("hours").size()).isZero();
+        db.update("UPDATE scout_tasks SET canceled=true WHERE check_id IN (SELECT id FROM live_checks WHERE place_id=?)", place);
+        assertThat(send(get(url), token, 200).get("hours").size()).isZero();
+    }
+
+    @Test
     void admissionsAndOwnership() throws Exception {
         String user = guest(false);
         String other = guest(false);
@@ -89,6 +118,49 @@ class LiveCheckDatabaseTest {
         assertThat(start(user, key, "busy", 201)).isEqualTo(first);
         start(user, UUID.randomUUID().toString(), "busy", 429);
         start(other, key, "busy", 201);
+    }
+
+    @Test void scoutBatchHonorsCapsAndOpensOnce() throws Exception {
+        approve();
+        String scout = guest(true);
+        send(put("/v1/scout/preferences").content("""
+                {"enabled":true,"initials":"AB","latitude":30,"longitude":-97}
+                """), scout, 200);
+        for (int n = 0; n < 3; n++) {
+            var check = start(guest(false), UUID.randomUUID().toString(), "busy", 201);
+            assertThat(check.at("/progress/notified").asInt()).isEqualTo(n < 2 ? 1 : 0);
+        }
+        for (int read = 0; read < 2; read++) {
+            var tasks = send(get("/v1/scout/tasks"), scout, 200).get("tasks");
+            assertThat(tasks.size()).isEqualTo(2);
+            for (var task : tasks) {
+                assertThat(db.queryForObject("SELECT count(*) FROM live_events WHERE resource_id=? AND outcome='opened'",
+                        Integer.class, task.get("task_id").asText())).isOne();
+            }
+        }
+    }
+
+    @Test void scoutBatchSkipsFullDailyQuotasAndStopsAtFive() throws Exception {
+        approve();
+        db.update("INSERT INTO users(id,account_type) SELECT 'usr_batch'||n,'phone' FROM generate_series(1,50)n");
+        db.update("INSERT INTO scout_preferences(user_id,enabled,initials,available_until)"
+                + " SELECT 'usr_batch'||n,true,'AB',now()+interval '1 hour' FROM generate_series(1,50)n");
+        db.update("INSERT INTO scout_presence SELECT 'usr_batch'||n,?,now()+interval '1 hour' FROM generate_series(1,50)n", place);
+        db.update("INSERT INTO live_checks(id,requester,place_id,topic,started_at,expires_at)"
+                + " SELECT 'chk_batch'||n,'usr_batch1',?,'busy',now()-interval '3 hours',now()-interval '2 hours'"
+                + " FROM generate_series(1,6)n", place);
+        db.update("INSERT INTO scout_tasks(id,check_id,scout,invited_at)"
+                + " SELECT 'tsk_'||gen_random_uuid(),'chk_batch'||n,'usr_batch'||m,now()-interval '3 hours'"
+                + " FROM generate_series(1,6)n CROSS JOIN generate_series(1,50)m");
+        for (int n = 0; n < 5; n++) {
+            String requester = guest(false);
+            long begin = System.nanoTime();
+            var check = start(requester, UUID.randomUUID().toString(), "busy", 201);
+            System.out.println("B9 quota micros=" + (System.nanoTime() - begin) / 1000);
+            assertThat(check.at("/progress/notified").asInt()).isZero();
+        }
+        db.update("UPDATE scout_tasks SET invited_at=now()-interval '25 hours' WHERE check_id LIKE 'chk_batch%'");
+        assertThat(start(guest(false), UUID.randomUUID().toString(), "busy", 201).at("/progress/notified").asInt()).isEqualTo(5);
     }
 
     @Test

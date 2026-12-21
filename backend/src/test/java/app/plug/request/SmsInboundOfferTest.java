@@ -189,9 +189,9 @@ class SmsInboundOfferTest extends TwilioWebhookBase {
         JsonNode a = asker();
         String reqId = createRequestWithSmsMatch(a, s, 4500, neededBy);
 
-        emptyTwiml(inbound(s.phone(), "YES 50 " + slotInput)); // over_budget -> hint 1
-        assertThat(parseCount(s, "over_budget")).isEqualTo(1);
-        assertThat(outbox(s, "offer_over_budget", "queued")).isEqualTo(1);
+        emptyTwiml(inbound(s.phone(), "YES"));
+        assertThat(parseCount(s, "incomplete")).isEqualTo(1);
+        assertThat(outbox(s, "offer_incomplete", "queued")).isEqualTo(1);
         emptyTwiml(inbound(s.phone(), "maybe later?")); // second failure -> silent (1 hint per context)
         assertThat(parseCount(s, "unparseable")).isEqualTo(1);
         assertThat(outboxAll(s)).isEqualTo(1);
@@ -199,8 +199,9 @@ class SmsInboundOfferTest extends TwilioWebhookBase {
         assertThat(jdbc.queryForObject("SELECT replied_at FROM request_matches WHERE request_id=? AND supplier_id=?",
                 Timestamp.class, reqId, s.id())).isNull();
 
-        // A valid reply afterwards is still accepted.
-        emptyTwiml(inbound(s.phone(), "YES 30 " + slotInput));
+        // A supplier may counter the $45 budget after correcting an incomplete reply.
+        emptyTwiml(inbound(s.phone(), "YES 12500.01 " + slotInput));
+        assertThat(listOffers(a, reqId).at("/offers/0/price_cents").asInt()).isEqualTo(1250001);
         assertThat(parseCount(s, "offer")).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM request_offers WHERE request_id=?", Integer.class, reqId)).isEqualTo(1);
         assertThat(outbound.sendDue()).isEqualTo(2);

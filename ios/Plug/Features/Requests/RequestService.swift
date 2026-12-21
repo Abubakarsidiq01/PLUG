@@ -176,7 +176,15 @@ extension RequestService {
     func liveDirectory() async throws -> [LivePlace] {
         struct Directory: Decodable { let places: [LivePlace] }
         let endpoint = Endpoint.get("v1/live-checks/places", accessToken: try await token())
-        return try await owned(endpoint, as: Directory.self).places
+        let places = try await owned(endpoint, as: Directory.self).places
+        guard LivePlace.validList(places, limit: 50) else { throw APIError.contractViolation(requestID: nil) }
+        return places
+    }
+
+    func trends(_ place: String, topic: LiveTopic) async throws -> [Int: Int] {
+        var endpoint = Endpoint.get("v1/live-checks/trends", accessToken: try await token())
+        endpoint.queryItems = [.init(name: "place_id", value: place), .init(name: "topic", value: topic.rawValue)]
+        return try await owned(endpoint, as: PlaceTrends.self).levels(for: topic)
     }
 
     func nowResult(_ place: String, topic: LiveTopic) async throws -> NowResult {
@@ -291,10 +299,16 @@ extension RequestService {
         return try await owned(endpoint, as: ReputationV2.self).validated()
     }
 
-    func providerReviews() async throws -> [ProviderReview] {
-        let endpoint = Endpoint.get("v1/providers/me/ratings", accessToken: try await token())
+    static let reviewPageSize = 10
+
+    func providerReviews(after cursor: String? = nil) async throws -> [ProviderReview] {
+        var endpoint = Endpoint.get("v1/providers/me/ratings", accessToken: try await token())
+        // One lookahead row avoids an empty load-more action on exact page boundaries.
+        endpoint.queryItems = [.init(name: "limit", value: String(Self.reviewPageSize + 1))]
+        if let cursor { endpoint.queryItems.append(.init(name: "cursor", value: cursor)) }
         let reviews = try await owned(endpoint, as: [ProviderReview].self)
-        guard Set(reviews.map(\.id)).count == reviews.count else { throw APIError.contractViolation(requestID: nil) }
+        guard reviews.count <= Self.reviewPageSize + 1, Set(reviews.map(\.id)).count == reviews.count,
+              !reviews.contains(where: { $0.id == cursor }) else { throw APIError.contractViolation(requestID: nil) }
         for item in reviews {
             _ = try RatingReceipt(ratingId: item.id, status: item.status).validated()
             guard (0...100).contains(item.score), item.status != .submitted,

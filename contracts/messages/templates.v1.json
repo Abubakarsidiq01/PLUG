@@ -30,17 +30,17 @@
       "rule": "from needed_by in the supplier's time zone, or 'as soon as possible'"
     },
     "budget": {
-      "max": 11,
-      "example": "under $45",
-      "rule": "'under $N' or 'any price'"
+      "max": 16,
+      "example": "aim $45",
+      "rule": "'aim $N' or 'any price'"
     },
     "budget_amount": {
-      "max": 7,
+      "max": 12,
       "example": "$45",
       "rule": "the budget alone"
     },
     "price": {
-      "max": 7,
+      "max": 12,
       "example": "$30",
       "rule": "$N, or $N.CC when there are cents"
     },
@@ -89,7 +89,7 @@
     },
     "outreach": {
       "when": "the supplier is matched; opens an outreach context",
-      "body": "PLUG: New request {distance} away. {service}, {window}, {budget}. Reply YES <price> <time> (like YES 30 2:15pm) or NO within {minutes} min. STOP to opt out."
+      "body": "PLUG: Request {distance} away. {service}, {window}, {budget}. Reply YES <price> <time> (like YES 30 2:15pm) or NO within {minutes} min. STOP to opt out."
     },
     "offer_received": {
       "when": "result offer",
@@ -100,8 +100,8 @@
       "body": "PLUG: Add your price and time, like YES 30 2:15pm. Or reply NO."
     },
     "offer_over_budget": {
-      "when": "result over_budget, once per context",
-      "body": "PLUG: The customer's budget is {budget_amount}. Reply YES <price> <time> at or under it, or NO."
+      "when": "legacy queued replies only",
+      "body": "PLUG: The customer's budget is {budget_amount}. Reply YES <price> <time> or NO."
     },
     "offer_outside_window": {
       "when": "result outside_window, once per context",

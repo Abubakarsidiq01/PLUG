@@ -41,9 +41,9 @@ trailing punctuation removed, so `No, busy today` starts with `NO`.
 
 ## Price and time
 
-- **Price** is whole dollars, an optional `$`, and optional cents (`30`, `$30`, `32.50`),
-  between `price_dollars.min` and `.max`. Outside that range: `unparseable`. Above the
-  request's budget: `over_budget`.
+- **Price** is whole dollars, an optional `$`, and optional cents (`30`, `$30`, `32.50`, `$12,500.01`),
+  stored as positive integer cents. Zero and integer overflow are unparseable. The requested
+  budget is a target. Higher prices are valid.
 - **Time** is read in the supplier's own time zone and must be one of `time_forms`. Every
   time means its next occurrence not before the reply, compared at the minute, so it is
   always within 24 hours; `2:15` without AM or PM is whichever of 2:15 AM and 2:15 PM comes
@@ -65,7 +65,7 @@ trailing punctuation removed, so `No, busy today` starts with `NO`.
 | `pause` | open context closes | none | none | `pause_confirm` |
 | `help` | — | — | — | `help` |
 | `incomplete` | nothing | none | none | `offer_incomplete`, once |
-| `over_budget` | nothing | none | none | `offer_over_budget`, once |
+| `over_budget` (historical only) | nothing | none | none | no longer emitted |
 | `outside_window` | nothing | none | none | `offer_outside_window`, once |
 | `unparseable` | nothing | none | none | `unparseable`, once |
 | `no_open_context` | nothing | none | none | `request_closed` if a context closed in the last `late_reply_memory_hours`, once; otherwise none |

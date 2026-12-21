@@ -47,12 +47,7 @@ struct ProviderOnboardingView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
-                    // The sheet's name is in the navigation bar, so it stays visible however far the
-                    // sheet is scrolled; at the largest sizes a header title went under Cancel.
-                    Text("Tell people nearby what you do.")
-                        .plugText(.display).foregroundStyle(PlugTokens.Color.ink900)
-                        .fixedSize(horizontal: false, vertical: true)
-                    // Honest about what is not live yet: matching uses these settings, delivery does not exist.
+                    providerSummary
                     if let inboxAvailable {
                         caption(inboxAvailable ? "Requests that match these settings arrive in your Inbox."
                                 : "Your settings are saved for matching. Inbox delivery and booking are not available yet.")
@@ -60,19 +55,7 @@ struct ProviderOnboardingView: View {
                     describeStep.marketCard()
                     if !proposed.isEmpty || !unmatched.isEmpty || !ownSkills.isEmpty { skillsStep }
                     if hasSkills {
-                        DisclosureGroup(isExpanded: $showingBusiness) {
-                            businessStep.padding(.top, PlugTokens.Space.s4)
-                        } label: {
-                            HStack(spacing: PlugTokens.Space.s3) {
-                                BusinessPortrait(name: optional(businessName) ?? "Your business", photo: photo, size: PlugTokens.Layout.portraitMedium)
-                                VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
-                                    Text("Business profile").plugText(.title3)
-                                        .accessibilityIdentifier("provider-business-section")
-                                    Text("Photo, about and links. Optional.").plugText(.caption).foregroundStyle(PlugTokens.Color.ink600)
-                                }
-                                .multilineTextAlignment(.leading)
-                            }
-                        }.marketCard()
+                        businessDisclosure
                         radiusStep.marketCard()
                         availabilityStep.marketCard()
                         if needsLicence { licenceStep }
@@ -87,13 +70,7 @@ struct ProviderOnboardingView: View {
                         PlugNotice(message: errorMessage, tone: .alert)
                     }
                     if hasSkills {
-                        Button(isWorking ? "Saving…" : saveTitle) { Task { await save() } }
-                            .buttonStyle(FlowActionStyle(primary: true))
-                            .disabled(isWorking || photoLoading || location.location == nil || slots.isEmpty || (needsLicence && !licenceValid))
-                            .accessibilityIdentifier("provider-save")
-                        caption(inboxAvailable.map { $0 ? "Private test. You can reply to matching requests from your Inbox."
-                                : "Private test. Your settings are saved for matching. Inbox delivery and booking are not available yet." }
-                                ?? "Private test. Your settings are saved for matching.")
+                        saveControls
                     }
                 }
                 .foregroundStyle(PlugTokens.Color.ink900)
@@ -127,6 +104,62 @@ struct ProviderOnboardingView: View {
         .sensoryFeedback(.success, trigger: proposed.count) { old, new in new > old }
         .onAppear(perform: prefill)
         .task(id: selectedPhoto) { await loadPhoto() }
+    }
+
+    private var providerSummary: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 14) {
+                SymbolTile(name: "briefcase.fill", size: 52)
+                Text(current == nil ? "Get local work" : "Your services")
+                    .font(.system(.title, design: .serif, weight: .bold))
+                    .accessibilityAddTraits(.isHeader)
+            }
+            if hasSkills {
+                let count = chosen.count + ownSkills.count
+                PlugFlowLayout(spacing: 14) {
+                    Label(count == 1 ? "1 skill" : "\(count) skills", systemImage: "checkmark.seal")
+                    Label(distance(selectedRadius), systemImage: "location")
+                    if current != nil {
+                        Label(accepting ? "Accepting work" : "Paused", systemImage: accepting ? "bell" : "bell.slash")
+                    }
+                }.font(.subheadline.weight(.medium)).foregroundStyle(PlugTokens.Color.brandGreen)
+            } else {
+                caption("Add a skill, then choose your travel distance and working hours.")
+            }
+        }
+    }
+
+    private var businessDisclosure: some View {
+        DisclosureGroup(isExpanded: $showingBusiness) {
+            businessStep.padding(.top, PlugTokens.Space.s4)
+        } label: {
+            HStack(spacing: PlugTokens.Space.s3) {
+                BusinessPortrait(name: optional(businessName) ?? "Your business", photo: photo, size: PlugTokens.Layout.portraitMedium)
+                VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
+                    Text("Business profile").plugText(.title3)
+                        .accessibilityIdentifier("provider-business-section")
+                    Text("Photo, about and links. Optional.").plugText(.caption).foregroundStyle(PlugTokens.Color.ink600)
+                }
+                .multilineTextAlignment(.leading)
+            }
+        }.marketCard()
+    }
+
+    @ViewBuilder private var saveControls: some View {
+        if slots.isEmpty {
+            caption("Choose a time under Working hours to save your services.")
+        } else if needsLicence && !licenceValid {
+            caption("Enter a valid licence number to save your services.")
+        } else if location.location == nil {
+            caption("Choose a work location to save your services.")
+        }
+        Button(isWorking ? "Saving…" : saveTitle) { Task { await save() } }
+            .buttonStyle(FlowActionStyle(primary: true))
+            .disabled(isWorking || photoLoading || location.location == nil || slots.isEmpty || (needsLicence && !licenceValid))
+            .accessibilityIdentifier("provider-save")
+        caption(inboxAvailable.map { $0 ? "Private test. You can reply to matching requests from your Inbox."
+                : "Private test. Your settings are saved for matching. Inbox delivery and booking are not available yet." }
+                ?? "Private test. Your settings are saved for matching.")
     }
 
     // MARK: Steps
@@ -211,11 +244,11 @@ struct ProviderOnboardingView: View {
 
     private var describeStep: some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-            Text("What do you do?").plugText(.title).foregroundStyle(PlugTokens.Color.ink900)
+            Text(hasSkills ? "Add another skill" : "What do you do?").plugText(.title).foregroundStyle(PlugTokens.Color.ink900)
             ZStack(alignment: .topLeading) {
                 // Wraps at large sizes and meets the contrast floor, unlike the system placeholder.
                 if description.isEmpty {
-                    Text("For example: Wig install").plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
+                    Text("Haircuts, home cleaning, phone repair…").plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
                         .fixedSize(horizontal: false, vertical: true)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
@@ -244,7 +277,7 @@ struct ProviderOnboardingView: View {
             .buttonStyle(PlugButtonStyle(kind: .secondary))
             .disabled(isWorking || !(3...40).contains(description.trimmingCharacters(in: .whitespacesAndNewlines).count) || ownSkills.count >= 5)
             .accessibilityIdentifier("provider-add-skill")
-            caption("Add one skill at a time, 3 to 40 characters.")
+            caption("Add one skill at a time (3–40 characters), or describe your work for suggestions.")
             Button(isWorking && proposed.isEmpty ? "Reading…" : "Find my skills") { Task { await propose() } }
                 .buttonStyle(RequestTextActionStyle())
                 .disabled(isWorking || description.trimmingCharacters(in: .whitespacesAndNewlines).count < 3)
@@ -282,6 +315,7 @@ struct ProviderOnboardingView: View {
                 PlugFlowLayout {
                     ForEach(ownSkillCandidates, id: \.self) { label in
                         ProviderChoice(title: label, selected: ownSkills.contains(label)) { toggleOwn(label) }
+                            .transition(.plugRemoval(reduceMotion: reduceMotion))
                             .accessibilityHint(ownSkills.contains(label) ? "Removes this skill" : "Keeps this as your own skill")
                     }
                 }
@@ -304,7 +338,7 @@ struct ProviderOnboardingView: View {
 
     private var radiusStep: some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-            Text("How far will you go?").plugText(.title).foregroundStyle(PlugTokens.Color.ink900)
+            Label("Travel distance", systemImage: "location").plugText(.title).foregroundStyle(PlugTokens.Color.ink900)
             PlugFlowLayout {
                 ForEach(Radius.allCases) { option in
                     ProviderChoice(title: option.title, selected: selectedRadius == option.rawValue) {
@@ -320,7 +354,7 @@ struct ProviderOnboardingView: View {
 
     private var availabilityStep: some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-            Text("When are you usually free?").plugText(.title).foregroundStyle(PlugTokens.Color.ink900)
+            Label("Working hours", systemImage: "calendar").plugText(.title).foregroundStyle(PlugTokens.Color.ink900)
             PlugFlowLayout {
                 ForEach([AvailabilityWindow.Days.weekdays, .weekends, .everyDay], id: \.self) { option in
                     ProviderChoice(title: option.title, selected: days == option) { days = option; availabilityChanged = true }
@@ -357,7 +391,7 @@ struct ProviderOnboardingView: View {
 
     private var baseStep: some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-            Text("Where do you work from?").plugText(.title).foregroundStyle(PlugTokens.Color.ink900)
+            Label("Work location", systemImage: "mappin.and.ellipse").plugText(.title).foregroundStyle(PlugTokens.Color.ink900)
             if let label = location.label, location.location != nil {
                 valueRow("Base", label, last: true)
                 // Set already: the way to change it steps back so the save action leads.
@@ -420,8 +454,9 @@ struct ProviderOnboardingView: View {
         defer { isWorking = false }
         do {
             let result = try await service.proposeSkills(description.trimmingCharacters(in: .whitespacesAndNewlines))
-            proposed = result.skills
-            chosen = Set(result.skills.map(\.tag))
+            let existing = Set(proposed.map(\.tag))
+            proposed += result.skills.filter { !existing.contains($0.tag) }
+            chosen.formUnion(result.skills.map(\.tag))
             unmatched = result.unmatched
         } catch {
             errorMessage = message(for: error, saving: false)

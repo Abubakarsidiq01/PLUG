@@ -1,5 +1,8 @@
 package app.plug.request;
 
+import app.plug.foundation.ExternalCall;
+import io.micrometer.observation.ObservationRegistry;
+import org.springframework.beans.factory.annotation.Autowired;
 import app.plug.foundation.ApiException;
 import app.plug.request.RequestPayloads.Constraints;
 import app.plug.request.RequestPayloads.Create;
@@ -30,6 +33,8 @@ import java.util.regex.Pattern;
 /// time and distance, then the model. Skill tags exist only if contracts/skills.yaml has
 /// them. Any provider failure falls back to the rules, never a 500.
 public class IntentAdapter implements AutoCloseable {
+    @Autowired private ObservationRegistry observations = ObservationRegistry.NOOP;
+
     private final java.util.concurrent.ExecutorService providerPool = new java.util.concurrent.ThreadPoolExecutor(
             0, 2, 30, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.SynchronousQueue<>(),
             task -> { Thread thread = new Thread(task, "intent-provider"); thread.setDaemon(true); return thread; });
@@ -63,8 +68,6 @@ public class IntentAdapter implements AutoCloseable {
     public record Result(AskType askType, Constraints constraints, String clarificationField,
             List<Option> clarificationOptions, String placeName) {}
 
-    public static final int MIN_BUDGET = 500;
-    public static final int MAX_BUDGET = 500_000;
     static final int DEFAULT_DISTANCE_M = 10_000;
     static final Option PLACE_OPTION = new Option("place_question", "Something happening at a place");
     /** Offered when nothing could be resolved: common asks first. */
@@ -79,6 +82,7 @@ public class IntentAdapter implements AutoCloseable {
             + "(line|wait|queue) (is )?(long|short)|"
             + "(court|courts|table|tables|seat|seats|machine|machines|lane|lanes|spot|spots)\\b.{0,40}\\b(free|available|open))");
     // Preserve the full place name in the four iOS Know Before prompts.
+    private static final Pattern CUSTOM_PLACE = Pattern.compile("^At ([^:\\r\\n]{1,120}):\\s+\\S.*$", Pattern.DOTALL);
     private static final Pattern KNOW_BEFORE = Pattern.compile(
             "^(?:(?:How busy is |How long is the line at |Is parking easy at )(.{2,120}?) right now"
                     + "|Is it open right now at (.{2,120}?))[?]?$",
@@ -160,11 +164,14 @@ public class IntentAdapter implements AutoCloseable {
             throw new Refused("model_flagged");
         }
 
+        boolean explicitPlace = CUSTOM_PLACE.matcher(input.text().strip()).matches()
+                || KNOW_BEFORE.matcher(input.text().strip()).matches();
         boolean placeByRules = PLACE.matcher(text).find() || LivePlaceReader.prompt(input.text()).isPresent();
         List<SkillVocabulary.Skill> ruleSkills = vocabulary.findIn(text);
         List<SkillVocabulary.Skill> modelSkills = model == null ? List.of() : vocabulary.resolve(model.skillTags());
         AskType type;
         if (serviceOnly || input.category() != null) type = AskType.SERVICE_REQUEST;
+        else if (explicitPlace) type = AskType.PLACE_QUESTION;
         else if (model != null && "place_question".equals(model.askType())) type = AskType.PLACE_QUESTION;
         else if (model != null && "service_request".equals(model.askType())) type = AskType.SERVICE_REQUEST;
         else if (placeByRules) type = AskType.PLACE_QUESTION;
@@ -196,7 +203,7 @@ public class IntentAdapter implements AutoCloseable {
         }
 
         if (type == AskType.PLACE_QUESTION) {
-            String place = model != null && model.placeName() != null ? model.placeName() : placeName(input.text());
+            String place = !explicitPlace && model != null && model.placeName() != null ? model.placeName() : placeName(input.text());
             return new Result(type, null, null, null, place);
         }
 
@@ -238,6 +245,8 @@ public class IntentAdapter implements AutoCloseable {
     }
 
     static String placeName(String text) {
+        Matcher custom = CUSTOM_PLACE.matcher(text.strip());
+        if (custom.matches()) return custom.group(1).strip();
         Matcher prompt = KNOW_BEFORE.matcher(text.strip());
         if (prompt.matches()) return (prompt.group(1) == null ? prompt.group(2) : prompt.group(1)).strip();
         Matcher subject = PLACE_SUBJECT.matcher(text.strip());
@@ -256,15 +265,20 @@ public class IntentAdapter implements AutoCloseable {
         return found == null || found.isBlank() ? null : found.length() > 120 ? found.substring(0, 120) : found;
     }
 
+    static final Provider DISABLED = (text, now, zone, deadline) -> null;
+
     private Extracted provided(String text, ZoneId zone) {
-        try {
+        if (provider == DISABLED) return null;
+        try (var call = ExternalCall.start(observations, ExternalCall.Operation.INTENT)) {
             var result = providerPool.submit(() -> provider.extract(text, clock.instant(), zone, deadline));
             String raw;
             try { raw = result.get(deadline.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS); }
             finally { result.cancel(true); }
             if (raw == null || raw.length() > 8192) return null;
             Extracted candidate = mapper.readValue(raw, Extracted.class);
-            return valid(candidate) ? candidate : null;
+            if (!valid(candidate)) return null;
+            call.success();
+            return candidate;
         } catch (Exception ignored) {
             // Provider content, reasoning and exceptions never reach logs or users.
             return null;
@@ -279,7 +293,7 @@ public class IntentAdapter implements AutoCloseable {
                 || value.skillTags().stream().anyMatch(tag -> tag == null || tag.length() > 60)) return false;
         if (value.placeName() != null && (value.placeName().isBlank() || value.placeName().length() > 120
                 || value.placeName().codePoints().anyMatch(Character::isISOControl))) return false;
-        if (value.budgetCents() != null && (value.budgetCents() < MIN_BUDGET || value.budgetCents() > MAX_BUDGET)) return false;
+        if (value.budgetCents() != null && value.budgetCents() <= 0) return false;
         if (value.maxDistanceM() != null && (value.maxDistanceM() < 100 || value.maxDistanceM() > 50_000)) return false;
         if (value.serviceLabel() != null && CustomSkills.cleanLabel(value.serviceLabel()) == null) return false;
         if (value.restricted() == null) return false;
@@ -306,14 +320,14 @@ public class IntentAdapter implements AutoCloseable {
             int candidate;
             try { candidate = new BigDecimal(amount).movePointRight(2).intValueExact(); }
             catch (ArithmeticException failure) { throw outOfRange(); }
-            if (candidate < MIN_BUDGET || candidate > MAX_BUDGET) throw outOfRange();
+            if (candidate <= 0) throw outOfRange();
             if (budget != null && budget != candidate) throw ApiException.validation("text", "ambiguous_budget", "Choose one budget.");
             budget = candidate;
         }
         return budget;
     }
     private static ApiException outOfRange() {
-        return ApiException.validation("text", "out_of_range", "Choose a budget from $5 to $5,000.");
+        return ApiException.validation("text", "out_of_range", "Enter a positive budget that fits in whole cents.");
     }
 
     private Instant neededBy(String text, ZoneId zone) {

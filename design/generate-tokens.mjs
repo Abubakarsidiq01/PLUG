@@ -93,11 +93,13 @@ writeFileSync(join(outDir, "tokens.css"), cssLines.join("\n") + "\n");
 // ---- Tokens.swift -----------------------------------------------------------
 // iOS uses system typography (tokens.json._rules), so only color, space, radius
 // and motion are generated alongside base type sizes; SwiftUI scales type dynamically.
-function swiftColorHex(hex) {
+function swiftColorHex(hex, parts) {
+  const dark = parts.reduce((node, part) => node?.[part], tokens.iosDark);
+  if (!/^#[0-9a-f]{6}$/i.test(dark)) throw new Error("Missing dark color " + parts.join("."));
   const clean = hex.replace("#", "");
   // Fully qualified: inside `enum Color { ... }` below, an unqualified `Color(...)`
   // resolves to that nested enum itself, not SwiftUI.Color — a self-shadowing trap.
-  return `SwiftUI.Color(hex: "${clean}")`;
+  return `SwiftUI.Color(hex: "${clean}", dark: "${dark.slice(1)}")`;
 }
 
 const swiftLines = [
@@ -108,7 +110,7 @@ const swiftLines = [
   "    enum Color {",
 ];
 for (const [parts, value] of colorEntries()) {
-  swiftLines.push(`        static let ${camel(parts)} = ${swiftColorHex(value)}`);
+  swiftLines.push(`        static let ${camel(parts)} = ${swiftColorHex(value, parts)}`);
 }
 swiftLines.push("        // Transitional v3 names for frozen Phase 0/1 code (design/token-aliases.json).");
 for (const [name, ref] of Object.entries(aliases.color)) {

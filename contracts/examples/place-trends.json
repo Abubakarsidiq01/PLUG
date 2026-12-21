@@ -1,0 +1,6 @@
+{
+  "hours": [
+    {"hour_utc": 14, "option": "1-5"},
+    {"hour_utc": 15, "option": "6-10"}
+  ]
+}

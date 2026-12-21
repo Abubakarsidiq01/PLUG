@@ -10,6 +10,24 @@ Migration note: <none | what must happen, in what order>
 Rollback: <what turning the flag off does>
 ```
 
+### 0.13.3 — 2026-12-21 — proposed
+
+Provider review history now returns up to 50 reviews per request. Use limit and the last visible rating ID as cursor to continue. The array shape is unchanged. Older pilot clients need an update to see later pages. The owner queue still shows the oldest 50 pending cases.
+
+### 0.13.2 — 2026-12-21 — proposed
+
+Provider offers and customer budgets accept any positive USD amount representable in signed 32-bit cents. Upgrade clients before enabling larger amounts.
+
+### 0.13.1 — 2026-12-20 — additive — proposed
+
+A provider may quote above the requested budget in the app or by SMS. The customer still selects a specific price and the provider confirms. The existing price range and one-offer rule remain. Historical SMS logs can still contain `over_budget`.
+Updated fixtures/requests.send-offer/over-budget.json and contracts/messages/cases.v1.json. Release the API first, then iOS. No data migration. Rolling back the API restores the previous validation for new offers.
+
+### 0.13.0 — 2026-12-20 — additive — proposed
+
+Add authenticated hourly crowd and wait aggregates to the Live Checks pilot. Omit sparse hours and never return individual reports or identities.
+The example is in contracts/examples/place-trends.json. Deploy the backend first. Older servers leave historical trends unavailable. Disabling Live Checks disables the route.
+
 ### 0.12.0 — 2026-12-18 — additive — P5.S1
 
 Define owner-only inspection and retry of stalled submissions. The first recovery action is retry_routing. Existing matches, seed work, expired requests and closed fan-out windows exclude retry. Manual cancellation remains outside this contract.

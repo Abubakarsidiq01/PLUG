@@ -130,3 +130,11 @@ test('Ask web fallback requires explicit false, no replies and Unknown', () => {
     assert.throws(() => validateSchema('PlaceQuestion', { ...valid, ...patch }));
   }
 });
+
+test('hourly place trends accept sparse hours and exclude personal evidence', () => {
+  const example = readJSON('contracts/examples/place-trends.json');
+  validateSchema('PlaceTrends', example);
+  validateSchema('PlaceTrends', { hours: [] });
+  assert.throws(() => validateSchema('PlaceTrends', { hours: [{ ...example.hours[0], initials: 'AB' }] }));
+  assert.throws(() => validateSchema('PlaceTrends', { hours: [{ hour_utc: 24, option: 'busy' }] }));
+});

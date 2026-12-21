@@ -19,15 +19,10 @@ import org.springframework.web.bind.annotation.RestController;
 public class RequestV2Controller {
     private final RequestService service;
     public RequestV2Controller(RequestService service) { this.service = service; }
-    private static void validateKey(String key) {
-        if (key == null || !key.matches("[A-Za-z0-9_-]{16,128}")) {
-            throw app.plug.foundation.ApiException.validation("Idempotency-Key", "invalid", "Provide a valid idempotency key.");
-        }
-    }
     @PostMapping
     ResponseEntity<RequestPayloads.Resource> create(@AuthenticationPrincipal PlugPrincipal caller,
             @RequestHeader(value = "Idempotency-Key", required = false) String key, @Valid @RequestBody RequestPayloads.Create body) {
-        validateKey(key);
+        IdempotencyKey.require(key);
         return ResponseEntity.status(201).body(service.create(caller, key, body));
     }
     @GetMapping("/{id}")
@@ -37,7 +32,7 @@ public class RequestV2Controller {
     @PostMapping("/{id}/clarifications")
     RequestPayloads.Resource clarify(@AuthenticationPrincipal PlugPrincipal caller, @PathVariable String id,
             @RequestHeader(value = "Idempotency-Key", required = false) String key, @Valid @RequestBody RequestPayloads.Answer answer) {
-        validateKey(key);
+        IdempotencyKey.require(key);
         return service.clarify(caller, id, key, answer);
     }
     @PostMapping("/{id}/cancel")

@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import app.plug.foundation.ContractSchemas;
+import app.plug.security.PlugPrincipal;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
@@ -22,6 +23,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -168,6 +171,23 @@ class ProviderInboxTest {
     }
 
     // ---- 1. hourly notification cap ------------------------------------------------------
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 10, 50})
+    void inboxStatementBudget(int size) throws Exception {
+        var provider = guest();
+        provide(provider, FAR);
+        String id = userId(provider);
+        String owner = userId(guest());
+        var caller = new PlugPrincipal(id, "test", java.util.Set.of(PlugPrincipal.SCOPE_GUEST), false);
+        List<String> expected = new ArrayList<>();
+        for (int n = 0; n < size; n++) {
+            expected.add(seedMatch(seedRequest(owner, "awaiting_responses", START), id, START.minusSeconds(n), 166));
+        }
+        var result = ProviderReadBudget.measure("inbox", size, 3, () -> service.inbox(caller));
+        assertThat(result.items()).extracting(RequestPayloads.InboxItem::matchId).containsExactlyElementsOf(expected);
+        assertThat(inboxOk(provider)).isEqualTo(mapper.readTree(mapper.writeValueAsBytes(result)));
+    }
 
     @Test void manySimultaneousAsksNotifyOneProviderAtMostFourTimesAnHourAndAgainTheNextHour() throws Exception {
         assertThat(MatchService.NOTIFICATIONS_PER_HOUR).isEqualTo(4);

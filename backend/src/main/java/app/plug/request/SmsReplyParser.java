@@ -10,7 +10,6 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -45,7 +44,7 @@ final class SmsReplyParser {
         static ParsedReply noOpenContext(boolean lateReply) { return new ParsedReply("no_open_context", null, null, null, lateReply); }
     }
 
-    private static final Pattern PRICE = Pattern.compile("\\$?([0-9]{1,4})(?:\\.([0-9]{2}))?");
+    private static final Pattern PRICE = Pattern.compile("\\$?([0-9]{1,8}|[0-9]{1,3}(?:,[0-9]{3}){1,2})(?:\\.([0-9]{2}))?");
     private static final Pattern TIME_COLON = Pattern.compile("([0-9]{1,2})[:.]([0-9]{2})(AM|PM)?");
     private static final Pattern TIME_HOUR_MERIDIEM = Pattern.compile("([0-9]{1,2})(AM|PM)");
 
@@ -55,8 +54,8 @@ final class SmsReplyParser {
     private final Set<String> confirmFirst;
     private final Set<String> releaseFirst;
     private final Set<String> nowWords;
-    private final int minDollars;
-    private final int maxDollars;
+    private final int minCents;
+    private final int maxCents;
     final int outreachReplyMinutes;
     final int hintRepliesPerContext;
     final int lateReplyMemoryHours;
@@ -73,28 +72,21 @@ final class SmsReplyParser {
     SmsReplyParser(JsonNode grammar) {
         this.keywords = new SmsKeywords(grammar);
         JsonNode kw = grammar.path("keywords");
-        this.offerFirst = words(kw, "offer_first");
-        this.declineFirst = words(kw, "decline_first");
-        this.confirmFirst = words(kw, "confirm_first");
-        this.releaseFirst = words(kw, "release_first");
-        this.nowWords = words(kw, "now");
+        this.offerFirst = SmsKeywords.words(kw, "offer_first");
+        this.declineFirst = SmsKeywords.words(kw, "decline_first");
+        this.confirmFirst = SmsKeywords.words(kw, "confirm_first");
+        this.releaseFirst = SmsKeywords.words(kw, "release_first");
+        this.nowWords = SmsKeywords.words(kw, "now");
         JsonNode offer = grammar.path("offer");
-        this.minDollars = offer.path("price_dollars").path("min").asInt(0);
-        this.maxDollars = offer.path("price_dollars").path("max").asInt(0);
-        if (minDollars < 1 || maxDollars < minDollars) throw new IllegalStateException("grammar.v1.json price_dollars is invalid");
+        this.minCents = offer.path("price_cents").path("min").asInt(0);
+        this.maxCents = offer.path("price_cents").path("max").asInt(0);
+        if (minCents < 1 || maxCents < minCents) throw new IllegalStateException("grammar.v1.json price_cents is invalid");
         this.outreachReplyMinutes = grammar.path("outreach_reply_minutes").asInt(5);
         this.hintRepliesPerContext = grammar.path("hint_replies_per_context").asInt(1);
         this.lateReplyMemoryHours = grammar.path("late_reply_memory_hours").asInt(24);
     }
 
     SmsKeywords keywords() { return keywords; }
-
-    private static Set<String> words(JsonNode keywords, String name) {
-        Set<String> set = new HashSet<>();
-        for (JsonNode word : keywords.path(name)) set.add(word.asText());
-        if (set.isEmpty()) throw new IllegalStateException("grammar.v1.json keywords." + name + " is missing");
-        return set;
-    }
 
     ParsedReply parse(String body, Context context) {
         var step1to5 = keywords.classify(body);
@@ -160,7 +152,6 @@ final class SmsReplyParser {
     }
 
     private ParsedReply validateOffer(int priceCents, Instant availableAt, Context context) {
-        if (context.budgetCents() != null && priceCents > context.budgetCents()) return ParsedReply.of("over_budget");
         if (context.neededBy() != null && availableAt.isAfter(context.neededBy())) return ParsedReply.of("outside_window");
         return ParsedReply.offer(priceCents, availableAt);
     }
@@ -168,11 +159,11 @@ final class SmsReplyParser {
     private Integer parsePriceCents(String token) {
         Matcher m = PRICE.matcher(token);
         if (!m.matches()) return null;
-        int dollars = Integer.parseInt(m.group(1));
+        int dollars = Integer.parseInt(m.group(1).replace(",", ""));
         int cents = m.group(2) == null ? 0 : Integer.parseInt(m.group(2));
-        int total = dollars * 100 + cents;
-        if (total < minDollars * 100 || total > maxDollars * 100) return null;
-        return total;
+        long total = dollars * 100L + cents;
+        if (total < minCents || total > maxCents) return null;
+        return (int) total;
     }
 
     private Instant parseTime(String first, String second, Context context) {

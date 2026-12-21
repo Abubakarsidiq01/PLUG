@@ -1,10 +1,15 @@
 package app.plug.identity;
 
+import app.plug.foundation.ExternalCall;
+import io.micrometer.observation.ObservationRegistry;
+import org.springframework.beans.factory.annotation.Autowired;
 import app.plug.foundation.ApiException;
 import app.plug.identity.IdentityRecords.ChallengeRow;
 import java.time.Clock;
 import java.time.Instant;
-import org.springframework.transaction.annotation.Transactional;
+import java.util.function.Function;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 // Phone verification: issue a code, then accept exactly one correct answer to it inside a
 // short window. Three separate controls apply, because each one covers a different attack.
@@ -17,6 +22,8 @@ import org.springframework.transaction.annotation.Transactional;
 // token the client branches on. Running out of attempts is rate_limited: the thing that
 // stopped the caller was a limit, and saying so lets a real person understand the wait.
 class PhoneVerificationService {
+    @Autowired private ObservationRegistry observations = ObservationRegistry.NOOP;
+
     private static final int CODE_DIGITS = 6;
 
     private final PhoneChallengeRepository challenges;
@@ -26,9 +33,11 @@ class PhoneVerificationService {
     private final Secrets secrets;
     private final IdentitySettings settings;
     private final Clock clock;
+    private final TransactionTemplate transaction;
 
     PhoneVerificationService(PhoneChallengeRepository challenges, OtpRateLimiter limiter, PhoneCodeSender sender,
-            AuditLog audit, Secrets secrets, IdentitySettings settings, Clock clock) {
+            AuditLog audit, Secrets secrets, IdentitySettings settings, Clock clock, PlatformTransactionManager manager) {
+        this.transaction = new TransactionTemplate(manager);
         this.challenges = challenges;
         this.limiter = limiter;
         this.sender = sender;
@@ -42,7 +51,6 @@ class PhoneVerificationService {
 
     // The response is the same whether or not the number is already known to PLUG. An
     // endpoint that answers differently for a known number is an account-enumeration tool.
-    @Transactional
     StartedChallenge start(String phoneNumber, String addressPrefix) {
         String phoneHash = secrets.hashSubject(phoneNumber);
         limiter.checkStart(phoneHash, addressPrefix);
@@ -53,16 +61,26 @@ class PhoneVerificationService {
         }
         String code = Secrets.numericCode(CODE_DIGITS);
         Instant expiresAt = clock.instant().plus(settings.phoneCodeTtl());
-        String challengeId = challenges.create(phoneHash, secrets.hashSubject(code), expiresAt);
-        sender.send(phoneNumber, code);
-        audit.recordAnonymous("otp.started", addressPrefix, null);
+        // Reserve before dispatch so database failure cannot initiate a send. A timeout may mean the
+        // gateway accepted the message. Never retry it automatically. Unconfirmed rows stay unusable
+        // until the normal expiry sweep removes them, including after a process crash.
+        String challengeId = challenges.reserve(phoneHash, secrets.hashSubject(code), expiresAt);
+        try (var call = ExternalCall.start(observations, ExternalCall.Operation.PHONE_CODE)) {
+            sender.send(phoneNumber, code);
+            call.success();
+        }
+        transaction.executeWithoutResult(ignored -> {
+            if (!challenges.activate(challengeId)) {
+                throw ApiException.dependencyUnavailable("That code expired. Request another code.", 60);
+            }
+            audit.recordChange(AuditLog.ACTOR_ANONYMOUS, AuditLog.ACTOR_ANONYMOUS, "otp.started", "address", addressPrefix, null);
+        });
         return new StartedChallenge(challengeId, expiresAt, settings.phoneCodeAttempts());
     }
 
-    // Returns the hashed phone number the challenge was issued for, which is what the
-    // account layer matches an identity against. The number itself is never recovered.
-    @Transactional
-    String verify(String challengeId, String code, String addressPrefix) {
+    // An attempt must commit even on refusal. Do it before borrowing the connection for
+    // sign-in so parallel requests cannot each hold one connection while waiting for another.
+    <T> T verifyAndSignIn(String challengeId, String code, String addressPrefix, Function<String, T> signIn) {
         limiter.checkVerify(challengeId, addressPrefix);
         // An unknown challenge id is reported as an expired one. Telling a caller that a
         // challenge never existed distinguishes a guessed id from a real one.
@@ -86,14 +104,16 @@ class PhoneVerificationService {
             }
             throw ApiException.validation("code", "invalid", "That code is not correct.");
         }
-        if (!challenges.consume(challengeId, settings.phoneCodeAttempts())) {
-            // Another caller already exchanged this challenge. One accepted code buys one
-            // session, never two.
-            throw expired();
-        }
+        T result = transaction.execute(ignored -> {
+            // Recheck expiry and attempts in the conditional update. Consumption and session
+            // creation commit together, including when two callers present the same code.
+            if (!challenges.consume(challengeId, settings.phoneCodeAttempts())) throw expired();
+            T session = signIn.apply(challenge.phoneHash());
+            audit.recordChange(AuditLog.ACTOR_ANONYMOUS, AuditLog.ACTOR_ANONYMOUS, "otp.verified", "address", addressPrefix, null);
+            return session;
+        });
         limiter.clearChallenge(challengeId);
-        audit.recordAnonymous("otp.verified", addressPrefix, null);
-        return challenge.phoneHash();
+        return result;
     }
 
     private static ApiException expired() {

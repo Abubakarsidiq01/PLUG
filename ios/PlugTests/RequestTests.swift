@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import Plug
 
@@ -37,6 +38,126 @@ final class RequestTests: XCTestCase {
         }
     }
 
+    func testTopicBelongsToQuestionNotVenue() throws {
+        let gym = LivePlace(placeId: "plc_gym", name: "Campus Gym")
+        let park = LivePlace(placeId: "plc_park", name: "City Park")
+        let cases: [(String, LiveTopic?)] = [
+            ("Campus Gym", nil), ("Is Campus Gym open?", .open), ("Parking spots at Campus Gym", .parking),
+            ("Any open parking spots at Campus Gym?", .parking),
+            ("When is Campus Gym quiet?", .busy), ("Line at Campus Gym", .line),
+            ("Crowds and parking at Campus Gym", nil), ("Is City Park crowded?", .busy)
+        ]
+        for (query, expected) in cases {
+            let match = try XCTUnwrap(LiveSelection.matches(query, in: [gym, park]).first)
+            XCTAssertEqual(match.topic, expected, query)
+        }
+    }
+
+    func testAlertConditionsRequireCurrentMatchingHumanEvidence() throws {
+        let now = Date()
+        func report(_ text: String, _ label: ServiceOffer.TruthLabel = .recent) -> PlaceAnswer {
+            PlaceAnswer(value: text, summary: "", truthLabel: label, sources: [.init(initials: "AA", answeredAt: now)],
+                        expiresAt: now.addingTimeInterval(30))
+        }
+        for topic in LiveTopic.allCases {
+            for goal in WatchGoal.choices(for: topic) {
+                let answer = report(topic.options.first { $0.0 == goal.option }?.1 ?? "Limited")
+                XCTAssertTrue(goal.matches(answer, at: now))
+                XCTAssertFalse(goal.matches(answer, at: now.addingTimeInterval(31)))
+                XCTAssertFalse(goal.matches(report(answer.value, .estimated), at: now))
+                XCTAssertFalse(goal.matches(nil, at: now))
+            }
+        }
+        let goals = WatchGoal.choices(for: .line)
+        XCTAssertTrue(goals[2].matches(report("1–5 min"), at: now))
+        XCTAssertFalse(goals[1].matches(report("6–10 min"), at: now))
+        XCTAssertFalse(goals[5].matches(report("No wait"), at: now))
+        let available = WatchGoal.choices(for: .parking)[0]
+        XCTAssertFalse(available.matches(report("Quiet"), at: now))
+        XCTAssertFalse(available.matches(report("Full"), at: now))
+        XCTAssertTrue(available.matches(report("Easy"), at: now))
+    }
+
+    func testHourlyTrendsRejectWrongTopicDuplicateAndInvalidHours() throws {
+        func decode(_ json: String) throws -> [Int: Int] {
+            try PlugJSON.decoder.decode(PlaceTrends.self, from: Data(json.utf8)).levels(for: .line)
+        }
+        XCTAssertEqual(try decode(#"{"hours":[{"hour_utc":11,"option":"1-5"}]}"#), [11: 1])
+        XCTAssertThrowsError(try decode(#"{"hours":[{"hour_utc":11,"option":"quiet"}]}"#))
+        XCTAssertThrowsError(try decode(#"{"hours":[{"hour_utc":24,"option":"none"}]}"#))
+        XCTAssertThrowsError(try decode(#"{"hours":[{"hour_utc":1,"option":"none"},{"hour_utc":1,"option":"31+"}]}"#))
+    }
+
+    func testFeaturedReportsBoundConcurrencyAndKeepIndependentResults() async {
+        let places = (1...4).map { LivePlace(placeId: "plc_\($0)", name: "Gym \($0)") }
+        var active = 0
+        var peak = 0
+        var succeeded = Set<String>()
+        var failed = Set<String>()
+        await FeaturedReports.load(places) { place in
+            active += 1
+            peak = max(peak, active)
+            defer { active -= 1 }
+            try await Task.sleep(for: .milliseconds(150))
+            if place.placeId == "plc_2" { throw URLError(.timedOut) }
+            return NowResult(status: .unknown, answer: nil, webAnswer: nil)
+        } receive: { id, report in
+            if report == nil { failed.insert(id) } else { succeeded.insert(id) }
+        }
+        XCTAssertEqual(peak, 3)
+        XCTAssertEqual(succeeded, ["plc_1", "plc_3"])
+        XCTAssertEqual(failed, ["plc_2"])
+    }
+
+    func testFeaturedReportsDiscardCanceledResultsAndSkipHiddenRows() async {
+        await FeaturedReports.load([]) { _ in
+            XCTFail("No visible place")
+            throw URLError(.cancelled)
+        } receive: { _, _ in XCTFail("Unexpected report") }
+        let started = expectation(description: "Report started")
+        let task = Task {
+            await FeaturedReports.load([LivePlace(placeId: "plc_A", name: "Market")]) { _ in
+                started.fulfill()
+                try? await Task.sleep(for: .seconds(5))
+                return NowResult(status: .unknown, answer: nil, webAnswer: nil)
+            } receive: { _, _ in XCTFail("Canceled report was published") }
+        }
+        await fulfillment(of: [started], timeout: 2)
+        task.cancel()
+        await task.value
+    }
+
+    func testPlaceArtworkUsesCategoriesWithoutClaimingABranch() {
+        XCTAssertEqual(PlaceKind.resolve("Campus gym"), .gym)
+        XCTAssertEqual(PlaceKind.resolve("Planet Fitness").topic, .busy)
+        XCTAssertEqual(PlaceKind.resolve("Market Square").topic, .line)
+        XCTAssertEqual(PlaceKind.resolve("University dining hall"), .restaurant)
+        XCTAssertEqual(PlaceKind.resolve("Market Street", category: "Gym"), .gym)
+        XCTAssertEqual(PlaceKind.resolve("Post office"), .post)
+        XCTAssertEqual(PlaceKind.resolve("Somewhere"), .place)
+        XCTAssertEqual(PlaceKind.resolve("Walmart Supercenter"), .market)
+        XCTAssertEqual(PlaceKind.resolve("Parish Café"), .cafe)
+        XCTAssertEqual(PlaceKind.resolve("Uber office"), .office)
+        XCTAssertEqual(PlaceKind.resolve("Marketing office"), .office)
+    }
+
+    func testLiveDirectoryRejectsAmbiguousBranchesAndInvalidReferences() {
+        let first = LivePlace(placeId: "plc_first", name: "Market on Main")
+        let second = LivePlace(placeId: "plc_second", name: "Market on Oak")
+        XCTAssertTrue(LivePlace.validList([first, second], limit: 50))
+        XCTAssertFalse(LivePlace.validList([first, second], limit: 1))
+        for invalid in [
+            LivePlace(placeId: first.placeId, name: second.name),
+            LivePlace(placeId: second.placeId, name: " MARKET ON MAIN "),
+            LivePlace(placeId: "plc_../", name: "Market"),
+            LivePlace(placeId: second.placeId, name: " "),
+            LivePlace(placeId: second.placeId, name: String(repeating: "a", count: 121))
+        ] {
+            XCTAssertFalse(LivePlace.validList([first, invalid], limit: 50))
+            XCTAssertFalse(LiveContext(topic: .busy, places: [first, invalid]).isValid)
+        }
+    }
+
     func testNowEvidenceAndExplicitWebFlag() throws {
         func read(_ json: String) throws -> NowResult {
             try PlugJSON.decoder.decode(NowResult.self, from: Data(json.utf8)).validated()
@@ -47,6 +168,7 @@ final class RequestTests: XCTestCase {
         let expiry = try XCTUnwrap(result.answer?.expiresAt)
         XCTAssertEqual(result.currentAnswer(at: expiry.addingTimeInterval(-1))?.value, "6–10 min")
         XCTAssertNil(result.currentAnswer(at: expiry))
+        XCTAssertNil(result.currentAnswer(at: expiry.addingTimeInterval(-121)))
         XCTAssertEqual(try read(web).webAnswer?.verified, false)
         XCTAssertThrowsError(try read(web.replacingOccurrences(of: "false", with: "true")))
         XCTAssertThrowsError(try read(web.replacingOccurrences(of: #""verified":false,"#, with: "")))
@@ -385,6 +507,12 @@ final class RequestTests: XCTestCase {
         XCTAssertEqual(keys.count, 2)
         XCTAssertNotEqual(keys.first, keys.last)
         XCTAssertTrue(model.hasActiveAsk)
+        XCTAssertEqual(model.recent.count, 1)
+        let summary = try XCTUnwrap(model.recent.first)
+        XCTAssertEqual(summary.status, "Ask stopped")
+        model.removeSummary(summary.id)
+        XCTAssertTrue(model.recent.isEmpty)
+        XCTAssertTrue(model.hasActiveAsk)
     }
 
     func testBusinessDetailsRoundTripAndUnsafeLinksStayInert() throws {
@@ -492,6 +620,31 @@ final class RequestTests: XCTestCase {
         while interval == nil { await Task.yield() }
         XCTAssertEqual(interval, submitted.pollAfterSeconds)
         XCTAssertEqual(model.request?.progress, submitted.progress)
+        model.setActive(false)
+    }
+
+    func testPollingStopsWhileHiddenAndRefreshesOnceOnResume() async throws {
+        let service = StubRequests()
+        let submitted = try resource("requests.get", "submitted")
+        service.onCreate = { _, _ in submitted }
+        var reads = 0
+        service.onGet = { _ in reads += 1; return submitted }
+        var sleeps = 0
+        let model = RequestModel(service: service, sleep: { _ in
+            sleeps += 1
+            try await Task.sleep(for: .seconds(60))
+        })
+        model.text = "Barber"
+        await model.submit(location: location)
+        while sleeps == 0 { await Task.yield() }
+        model.setActive(false)
+        await Task.yield()
+        XCTAssertTrue(model.isCached)
+        XCTAssertEqual(reads, 0)
+        model.setActive(true)
+        await model.refresh()
+        XCTAssertEqual(reads, 1)
+        XCTAssertFalse(model.isCached)
         model.setActive(false)
     }
 
@@ -800,7 +953,7 @@ final class RequestTests: XCTestCase {
                 checked += 1
             }
         }
-        XCTAssertEqual(checked, 7)
+        XCTAssertEqual(checked, 8)
     }
 
     func testMalformedInboxItemsFailClosed() throws {
@@ -810,7 +963,7 @@ final class RequestTests: XCTestCase {
         let cases: [[String: Any]] = [
             item.merging(["distance_m": 950]) { $1 },
             item.merging(["skill_tags": []]) { $1 },
-            item.merging(["budget_cents": 100]) { $1 },
+            item.merging(["budget_cents": 0]) { $1 },
             item.merging(["status": "offered"]) { $1 },               // offered with no offer
             selected.merging(["status": "selected"]) { $1 },          // selected with a confirmed reservation
             item.merging(["respond_by": item["notified_at"] as Any]) { $1 }
@@ -836,6 +989,23 @@ final class RequestTests: XCTestCase {
         let model = InboxModel(service: stub)
         await model.load()
         XCTAssertEqual(model.availability, .unavailable)
+        XCTAssertTrue(model.items.isEmpty)
+    }
+
+    func testUnchangedInboxDoesNotPublishRowsAgain() async throws {
+        let service = StubRequests()
+        let snapshot = try PlugJSON.decoder.decode(ProviderInbox.self, from: fixture("providers.inbox", "success"))
+        service.onInbox = { snapshot }
+        let model = InboxModel(service: service)
+        var changes = 0
+        let subscription = model.$items.dropFirst().sink { _ in changes += 1 }
+        defer { subscription.cancel() }
+        await model.load()
+        await model.load()
+        XCTAssertEqual(changes, 1)
+        service.onInbox = { nil }
+        await model.load()
+        XCTAssertEqual(changes, 2)
         XCTAssertTrue(model.items.isEmpty)
     }
 
@@ -870,12 +1040,18 @@ final class RequestTests: XCTestCase {
         XCTAssertEqual(draft.body()?.priceCents, 2800)
         draft.price = "28.50"
         XCTAssertEqual(draft.priceCents, 2850)
-        for price in ["", "abc", "4", "28.555", "-5"] {
+        for price in ["", "abc", "0", "1$2", "1,00", "28.555", "-5"] {
             draft.price = price
             XCTAssertNotNil(draft.errors(for: item, now: now)[.price], price)
         }
-        draft.price = "36"
-        XCTAssertNotNil(draft.errors(for: item, now: now)[.price]) // over the $35 budget
+        for price in ["0.01", "4", "35", "40", "500", "500.01", "21474836.47"] {
+            draft.price = price
+            XCTAssertNil(draft.errors(for: item, now: now)[.price])
+        }
+        draft.price = "$12,500.01"
+        XCTAssertEqual(draft.priceCents, 1250001)
+        draft.price = "21474836.48"
+        XCTAssertNotNil(draft.errors(for: item, now: now)[.price])
         draft.price = "30"
         draft.start = now.addingTimeInterval(-3600)
         XCTAssertNotNil(draft.errors(for: item, now: now)[.start])
@@ -1127,6 +1303,23 @@ extension RequestTests {
 }
 
 extension RequestTests {
+    func testOlderReviewsUseTheLastDisplayedRatingAndRejectRepeats() async throws {
+        let client = try await liveService()
+        TestTransport.handler = { request in
+            let url = try XCTUnwrap(request.url)
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            XCTAssertEqual(items.first { $0.name == "limit" }?.value, "11")
+            XCTAssertEqual(items.first { $0.name == "cursor" }?.value, "rat_last")
+            let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                headerFields: ["Content-Type": "application/json"]))
+            return (response, Data(#"[{"rating_id":"rat_last","score":55,"status":"published","can_dispute":true,"submitted_at":"2026-12-13T00:00:00Z"}]"#.utf8))
+        }
+        do {
+            _ = try await client.providerReviews(after: "rat_last")
+            XCTFail("A page cannot repeat its cursor")
+        } catch let error as APIError { XCTAssertEqual(error.code, "internal_error") }
+    }
+
     func testProviderCanDisputeOnlyPublishedRatings() async throws {
         let client = try await liveService()
         let key = UUID().uuidString

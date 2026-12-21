@@ -7,7 +7,7 @@
       {
         "field": "budget_cents",
         "code": "out_of_range",
-        "message": "Budget must be between $5 and $500."
+        "message": "Enter a positive budget in dollars and cents."
       },
       {
         "field": "needed_by",

@@ -71,7 +71,7 @@ public class LiveCheckController {
     }
 
     private void lock(PlugPrincipal caller, String key) {
-        if (key == null || !key.matches("[A-Za-z0-9_-]{16,128}")) throw invalid("Idempotency-Key");
+        if (!IdempotencyKey.valid(key)) throw invalid("Idempotency-Key");
         requests.lockAccount(caller);
     }
 
@@ -98,13 +98,28 @@ public class LiveCheckController {
     @GetMapping("/now")
     public Result current(@RequestParam(name = "place_id", required = false) String place,
             @RequestParam(name = "topic", required = false) String rawTopic) {
+        Topic topic = approvedTopic(place, rawTopic);
+        return evidence(place, topic, clock.instant(), false);
+    }
+
+    private Topic approvedTopic(String place, String rawTopic) {
         if (place == null || !place.matches("plc_[A-Za-z0-9-]{1,60}")) throw invalid("place_id");
         if (rawTopic == null) throw invalid("topic");
         Topic topic;
         try { topic = Topic.valueOf(rawTopic); }
         catch (IllegalArgumentException badTopic) { throw invalid("topic"); }
         approved(place);
-        return evidence(place, topic, clock.instant(), false);
+        return topic;
+    }
+
+    record Trends(List<LivePlaceReader.Hour> hours) {}
+
+    @GetMapping("/live-checks/trends")
+    public Trends trends(@RequestParam(name = "place_id", required = false) String place,
+                         @RequestParam(name = "topic", required = false) String rawTopic) {
+        Topic topic = approvedTopic(place, rawTopic);
+        if (topic != Topic.busy && topic != Topic.line) throw invalid("topic");
+        return new Trends(reader.trends(place, topic, clock.instant()));
     }
 
     private Result evidence(String place, Topic topic, Instant now, boolean allowWeb) {
@@ -155,17 +170,21 @@ public class LiveCheckController {
                 AND u.status='active' AND u.account_type<>'guest' AND
                 """ + UNBLOCKED + " ORDER BY random() LIMIT 50 FOR UPDATE OF s SKIP LOCKED",
                 String.class, id, place, Timestamp.from(now), requester);
-        int invited = 0;
-        for (String scout : candidates) {
-            int inserted = db.update("""
-                    INSERT INTO scout_tasks(id,check_id,scout,invited_at)
-                    SELECT ?,?,?,? FROM scout_tasks WHERE scout=? AND invited_at>?
-                    HAVING count(*)<6 AND count(*) FILTER(WHERE invited_at>?)<2
-                    """, "tsk_" + UUID.randomUUID(), id, scout, Timestamp.from(now), scout,
-                    Timestamp.from(now.minusSeconds(86400)), Timestamp.from(now.minusSeconds(3600)));
-            invited += inserted;
-            if (invited == 5) break;
-        }
+        if (candidates.isEmpty()) return;
+        // A separate statement sees any invitations committed before we acquired the locks.
+        // Ordinality retains the random draw even when a scout has reached either quota.
+        db.update("""
+                INSERT INTO scout_tasks(id, check_id, scout, invited_at)
+                SELECT 'tsk_' || gen_random_uuid(), ?, eligible.scout, ?
+                FROM (
+                    SELECT c.scout FROM unnest(?::text[]) WITH ORDINALITY AS c(scout, position)
+                    LEFT JOIN scout_tasks t ON t.scout=c.scout AND t.invited_at>?
+                    GROUP BY c.position,c.scout
+                    HAVING count(t.scout)<6 AND count(*) FILTER (WHERE t.invited_at>?)<2
+                    ORDER BY c.position LIMIT 5
+                ) eligible
+                """, id, Timestamp.from(now), candidates.toArray(String[]::new),
+                Timestamp.from(now.minusSeconds(86400)), Timestamp.from(now.minusSeconds(3600)));
     }
 
     @GetMapping("/live-checks/{id}")
@@ -259,14 +278,22 @@ public class LiveCheckController {
     @GetMapping("/scout/tasks")
     public Tasks tasks(@AuthenticationPrincipal PlugPrincipal caller) {
         Timestamp now = Timestamp.from(clock.instant());
-        var tasks = db.query("SELECT t.id,c.place_id,a.display_name,c.topic,c.expires_at " + ACTIVE + " ORDER BY c.expires_at LIMIT 6",
-                (r, i) -> new Task(r.getString(1), r.getString(2), r.getString(3), Topic.valueOf(r.getString(4)),
-                        r.getTimestamp(5).toInstant()), caller.userId(), now, now);
-        for (var task : tasks) {
-            if (db.update("UPDATE scout_tasks SET opened=true WHERE id=? AND NOT opened", task.taskId()) == 1) {
-                event(task.taskId(), "opened");
-            }
-        }
+        // Only rows actually changed by this reader emit an event, even for simultaneous opens.
+        var tasks = db.query("""
+                WITH visible AS (
+                    SELECT t.id,c.place_id,a.display_name,c.topic,c.expires_at
+                """ + ACTIVE + """
+                    ORDER BY c.expires_at,t.id LIMIT 6
+                ), opened AS (
+                    UPDATE scout_tasks SET opened=true
+                    WHERE id IN (SELECT id FROM visible) AND NOT opened RETURNING id
+                ), logged AS (
+                    INSERT INTO live_events(resource_id,outcome,request_id,recorded_at)
+                    SELECT id,'opened',?,? FROM opened
+                )
+                SELECT id,place_id,display_name,topic,expires_at FROM visible ORDER BY expires_at,id
+                """, (r, i) -> new Task(r.getString(1), r.getString(2), r.getString(3), Topic.valueOf(r.getString(4)),
+                        r.getTimestamp(5).toInstant()), caller.userId(), now, now, MDC.get("request_id"), now);
         return new Tasks(tasks);
     }
 

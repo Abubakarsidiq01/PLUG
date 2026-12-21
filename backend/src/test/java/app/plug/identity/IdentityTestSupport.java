@@ -98,11 +98,14 @@ abstract class IdentityTestSupport {
     // Stands in for the messaging provider Phase 3 will connect, so the verification path
     // can be exercised end to end without inventing an SMS integration a phase early.
     static final class RecordingPhoneCodeSender implements PhoneCodeSender {
-        private final List<String> sent = new ArrayList<>();
+        private final List<String> sent = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        volatile Runnable onSend = () -> {};
 
         @Override
         public void send(String phoneNumber, String code) {
             sent.add(code);
+            onSend.run();
         }
 
         @Override
@@ -120,6 +123,7 @@ abstract class IdentityTestSupport {
 
         void clear() {
             sent.clear();
+            onSend = () -> {};
         }
     }
 

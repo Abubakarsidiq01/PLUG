@@ -102,8 +102,9 @@ public class IdentityConfiguration {
 
     @Bean
     PhoneVerificationService phoneVerificationService(PhoneChallengeRepository challenges, OtpRateLimiter limiter,
-            PhoneCodeSender sender, AuditLog audit, Secrets secrets, IdentitySettings settings, Clock clock) {
-        return new PhoneVerificationService(challenges, limiter, sender, audit, secrets, settings, clock);
+            PhoneCodeSender sender, AuditLog audit, Secrets secrets, IdentitySettings settings, Clock clock,
+            org.springframework.transaction.PlatformTransactionManager manager) {
+        return new PhoneVerificationService(challenges, limiter, sender, audit, secrets, settings, clock, manager);
     }
 
     // Staff mail (ADR-013): none fails closed, development writes a local owner-only file,

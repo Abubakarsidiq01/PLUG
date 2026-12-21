@@ -4,15 +4,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const { color } = JSON.parse(readFileSync(new URL("../../design/tokens.json", import.meta.url), "utf8"));
-const get = (path) => path.split(".").reduce((node, key) => node[key], color);
+const { color, iosDark } = JSON.parse(readFileSync(new URL("../../design/tokens.json", import.meta.url), "utf8"));
+const get = (path, palette = color) => path.split(".").reduce((node, key) => node[key], palette);
 
 function luminance(hex) {
   const lin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
   const [r, g, b] = [1, 3, 5].map((i) => lin(parseInt(hex.slice(i, i + 2), 16) / 255));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
-const ratio = (a, b) => contrast(get(a), get(b));
+const ratio = (a, b, palette = color) => contrast(get(a, palette), get(b, palette));
 const contrast = (a, b) => {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
@@ -33,12 +33,18 @@ const NON_TEXT = [
   ["ink.400", "paper"], ["ink.400", "card"], ["brand.brass", "paper"],
 ];
 
-for (const [fg, bg] of TEXT) {
-  test(`${fg} on ${bg} is at least 4.5:1`, () => assert.ok(ratio(fg, bg) >= 4.5, `${ratio(fg, bg).toFixed(2)}:1`));
+for (const [name, palette] of [["light", color], ["iOS dark", iosDark]]) {
+  for (const [pairs, minimum] of [[TEXT, 4.5], [NON_TEXT, 3]]) {
+    for (const [fg, bg] of pairs) {
+      test(`${name} ${fg} on ${bg} is at least ${minimum}:1`, () => {
+        const measured = ratio(fg, bg, palette);
+        assert.ok(measured >= minimum, `${measured.toFixed(2)}:1`);
+      });
+    }
+  }
 }
-for (const [fg, bg] of NON_TEXT) {
-  test(`${fg} against ${bg} is at least 3:1 (WCAG 1.4.11)`, () => assert.ok(ratio(fg, bg) >= 3, `${ratio(fg, bg).toFixed(2)}:1`));
-}
+test("dark ink.950 stays brighter than ink.900", () =>
+  assert.ok(luminance(iosDark.ink[950]) > luminance(iosDark.ink[900])));
 test("ink.950 stays darker than ink.900", () => assert.ok(luminance(get("ink.950")) < luminance(get("ink.900"))));
 // ink.400 and brass are below 4.5:1 on cream, so they are non-text only and must not be in TEXT above.
 for (const fg of ["ink.400", "brand.brass"]) {

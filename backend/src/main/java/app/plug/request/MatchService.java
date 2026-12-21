@@ -16,6 +16,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -135,15 +136,16 @@ public class MatchService {
         Set<String> stillSms = smsFanout ? lockSmsCandidates(eligible, start) : Set.of();
 
         Timestamp hourAgo = Timestamp.from(start.minus(Duration.ofHours(1)));
+        // Count after acquiring recipient locks so concurrent waves see committed notifications.
+        Set<String> cappedApp = hourlyCapped(stillApp, hourAgo, true);
+        Set<String> cappedSms = hourlyCapped(stillSms, hourAgo, false);
         int slots = Math.min(wave == 1 ? INITIAL_FANOUT : EXPANSION_STEP, ABSOLUTE_CAP - already);
         List<Candidate> chosen = new ArrayList<>();
         List<Candidate> capped = new ArrayList<>();
         for (Candidate candidate : eligible) {
-            boolean locked = candidate.channel().equals("app")
-                    ? stillApp.contains(candidate.userId())
-                    : stillSms.contains(candidate.userId());
-            if (!locked) continue;
-            if (withinHourlyCap(candidate, hourAgo)) {
+            boolean app = candidate.channel().equals("app");
+            if (!(app ? stillApp : stillSms).contains(candidate.userId())) continue;
+            if (!(app ? cappedApp : cappedSms).contains(candidate.userId())) {
                 chosen.add(candidate);
                 if (chosen.size() == slots) break;
             } else {
@@ -151,14 +153,7 @@ public class MatchService {
             }
         }
         Timestamp now = Timestamp.from(clock.instant());
-        for (Candidate candidate : capped) {
-            double score = Math.round(candidate.rank() * 100) / 100.0;
-            int distanceM = Math.min(Math.max(candidate.distanceM(), 0), 80_000);
-            jdbc.update("INSERT INTO request_match_skips(request_id,channel,recipient_id,wave,distance_m,rank_score,reason,skipped_at)"
-                    + " VALUES(?,?,?,?,?,?,'capped',?)"
-                    + " ON CONFLICT (request_id, recipient_id) DO UPDATE SET wave=EXCLUDED.wave, skipped_at=EXCLUDED.skipped_at",
-                    request.requestId(), candidate.channel(), candidate.userId(), wave, distanceM, score, now);
-        }
+        recordCapped(request.requestId(), wave, capped, now);
         for (Candidate candidate : chosen) {
             double score = Math.round(candidate.rank() * 100) / 100.0;
             jdbc.update("DELETE FROM request_match_skips WHERE request_id=? AND recipient_id=?",
@@ -177,8 +172,23 @@ public class MatchService {
         return chosen.size();
     }
 
+    // Unlike chosen recipients, the number of skips is not bounded by the wave size.
+    private void recordCapped(String requestId, int wave, List<Candidate> capped, Timestamp now) {
+        if (capped.isEmpty()) return;
+        jdbc.update("""
+                INSERT INTO request_match_skips(request_id,channel,recipient_id,wave,distance_m,rank_score,reason,skipped_at)
+                SELECT ?, channel, recipient_id, ?, distance_m, rank_score, 'capped', ?
+                FROM unnest(?::text[], ?::text[], ?::integer[], ?::float8[]) AS skips(channel,recipient_id,distance_m,rank_score)
+                ON CONFLICT (request_id, recipient_id) DO UPDATE SET wave=EXCLUDED.wave, skipped_at=EXCLUDED.skipped_at
+                """, requestId, wave, now,
+                capped.stream().map(Candidate::channel).toArray(String[]::new),
+                capped.stream().map(Candidate::userId).toArray(String[]::new),
+                capped.stream().map(c -> Math.clamp(c.distanceM(), 0, 80_000)).toArray(Integer[]::new),
+                capped.stream().map(c -> Math.round(c.rank() * 100) / 100.0).toArray(Double[]::new));
+    }
+
     private List<Candidate> appCandidates(Resource request, Constraints c, String requester) {
-        return jdbc.query("""
+        List<Candidate> candidates = jdbc.query("""
                 SELECT pp.user_id, pp.time_zone,
                        round(ST_Distance(pp.base_location, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography))::integer AS distance_m,
                        COALESCE(ps.response_rate, 0.5) AS response_rate, COALESCE(ps.trust_score, 50) AS trust_score
@@ -190,17 +200,34 @@ public class MatchService {
                         OR EXISTS (SELECT 1 FROM provider_custom_skills cs WHERE cs.user_id = pp.user_id
                                     AND cardinality(ARRAY(SELECT unnest(cs.keywords) INTERSECT SELECT unnest(?::text[])))
                                         >= LEAST(2, cardinality(cs.keywords))))
+                   -- V6 caps travel at 80000 m. Give the spatial index a constant bound before the exact test.
+                   AND ST_DWithin(pp.base_location, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, 80000)
                    AND ST_DWithin(pp.base_location, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, pp.travel_radius_m)
                    AND (NOT ? OR pp.licence_ref IS NOT NULL)
                    AND NOT EXISTS (SELECT 1 FROM request_matches m WHERE m.request_id = ? AND m.provider_id = pp.user_id)
                 """, (rs, row) -> new Candidate("app", rs.getString("user_id"), rs.getInt("distance_m"),
                         rs.getDouble("response_rate"), rs.getInt("trust_score"), rs.getString("time_zone"),
-                        windows(rs.getString("user_id")), days(rs.getString("user_id"))),
+                        new ArrayList<>(), new ArrayList<>()),
                 c.location().longitude(), c.location().latitude(), requester, c.skillTags().toArray(String[]::new),
                 (c.category() != null && c.category().startsWith("custom_")
                         ? CustomSkills.keywords(c.serviceName() + " " + request.text())
                         : List.<String>of()).toArray(String[]::new),
+                c.location().longitude(), c.location().latitude(),
                 c.location().longitude(), c.location().latitude(), c.licenceRequired(), request.requestId());
+        if (candidates.isEmpty()) return candidates;
+
+        // Keep the candidate order for tied ranks. Read each day and its window from the same row.
+        Map<String, Candidate> byId = new HashMap<>();
+        for (Candidate candidate : candidates) byId.put(candidate.userId(), candidate);
+        jdbc.query("""
+                SELECT user_id, days, from_minute, to_minute FROM provider_availability
+                WHERE user_id = ANY(?) ORDER BY user_id, position
+                """, rs -> {
+                    Candidate candidate = byId.get(rs.getString("user_id"));
+                    candidate.days().add(rs.getString("days"));
+                    candidate.availability().add(new int[] {rs.getInt("from_minute"), rs.getInt("to_minute")});
+                }, (Object) byId.keySet().toArray(String[]::new));
+        return candidates;
     }
 
     private List<Candidate> smsCandidates(Resource request, Constraints c, Instant start) {
@@ -298,10 +325,12 @@ public class MatchService {
                 """, String.class, (Object) smsIds, now, now, outreachCutoff, now));
     }
 
-    private boolean withinHourlyCap(Candidate candidate, Timestamp hourAgo) {
-        String col = candidate.channel().equals("app") ? "provider_id" : "supplier_id";
-        return jdbc.queryForObject("SELECT count(*) FROM request_matches WHERE " + col + "=? AND notified_at>?",
-                Integer.class, candidate.userId(), hourAgo) < NOTIFICATIONS_PER_HOUR;
+    private Set<String> hourlyCapped(Set<String> recipients, Timestamp hourAgo, boolean app) {
+        if (recipients.isEmpty()) return Set.of();
+        String column = app ? "provider_id" : "supplier_id";
+        return new HashSet<>(jdbc.queryForList("SELECT " + column + " FROM request_matches WHERE " + column
+                + " = ANY(?) AND notified_at > ? GROUP BY " + column + " HAVING count(*) >= ?",
+                String.class, recipients.toArray(String[]::new), hourAgo, NOTIFICATIONS_PER_HOUR));
     }
 
     private void queueOutreach(String requestId, Constraints c, Candidate candidate, Timestamp now) {
@@ -311,13 +340,7 @@ public class MatchService {
         String window = c.neededBy() != null
                 ? SmsWebhookService.windowText(c.neededBy(), now.toInstant(), candidate.timeZone())
                 : "within 2 hours";
-        String budget;
-        if (c.budgetCents() == null) {
-            budget = "any price";
-        } else {
-            String candidateBudget = "under " + SmsWebhookService.priceText(c.budgetCents());
-            budget = candidateBudget.length() <= 11 ? candidateBudget : "under $" + (c.budgetCents() / 100);
-        }
+        String budget = c.budgetCents() == null ? "any price" : "aim " + SmsWebhookService.priceText(c.budgetCents());
         String params;
         try {
             params = mapper.writeValueAsString(Map.of(
@@ -341,14 +364,6 @@ public class MatchService {
             out.append(GSM7_BASIC.indexOf(ch) >= 0 ? ch : ' ');
         }
         return out.toString().replaceAll("\\s+", " ").strip();
-    }
-
-    private List<int[]> windows(String userId) {
-        return jdbc.query("SELECT from_minute,to_minute FROM provider_availability WHERE user_id=? ORDER BY position",
-                (rs, row) -> new int[] {rs.getInt(1), rs.getInt(2)}, userId);
-    }
-    private List<String> days(String userId) {
-        return jdbc.queryForList("SELECT days FROM provider_availability WHERE user_id=? ORDER BY position", String.class, userId);
     }
 
     /// True when any weekly window, read in the provider's or supplier's own time zone, overlaps [start, end].

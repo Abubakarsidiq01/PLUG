@@ -214,11 +214,33 @@ class ProviderOfferTest {
 
     // ---- 2. validation -------------------------------------------------------------------
 
-    @Test void aPriceAboveTheBudgetIsOverBudget() throws Exception {
-        var s = scene();
-        assertDetail(errorOf(offer(s.provider(), s.requestId(), body(3600, START.plus(Duration.ofMinutes(20)), null)), 400),
-                "price_cents", "over_budget");
-        offerOk(s.provider(), s.requestId(), body(3500, START.plus(Duration.ofMinutes(20)), null));
+    @Test void expensiveAndOneCentOffersSurviveRanking() throws Exception {
+        var s = scene("Barber under $6,000 in 30 minutes");
+        var slot = START.plus(Duration.ofMinutes(20));
+        offerOk(s.provider(), s.requestId(), body(1250001, slot, null));
+        offerOk(s.second(), s.requestId(), body(1, slot, null));
+        service.workOnce();
+        var offers = json(get(s.asker(), "/v1/requests/" + s.requestId() + "/offers")
+                .andExpect(status().isOk()), "OfferList");
+        assertThat(offers.findValuesAsText("price_cents")).containsExactly("1", "1250001");
+    }
+
+    @Test void providersCanQuoteAboveBudgetAndOnlyTheCustomerSelectsThePrice() throws Exception {
+        var s = scene("Barber under $30 in 30 minutes");
+        var slot = START.plus(Duration.ofMinutes(20));
+        var higher = offerOk(s.provider(), s.requestId(), body(4000, slot, null));
+        offerOk(s.second(), s.requestId(), body(3500, slot, null));
+        service.workOnce();
+        String path = "/v1/requests/" + s.requestId();
+        var current = json(get(s.asker(), path).andExpect(status().isOk()), "RequestResource");
+        assertThat(current.at("/constraints/budget_cents").asInt()).isEqualTo(3000);
+        assertThat(current.path("status").asText()).isEqualTo("ranked");
+        var offers = json(get(s.asker(), path + "/offers").andExpect(status().isOk()), "OfferList");
+        assertThat(offers.findValuesAsText("price_cents")).containsExactly("3500", "4000");
+        var selected = json(post(s.asker(), path + "/select", "{\"offer_id\":\"" + higher.path("offer_id").asText()
+                + "\"}", newKey()).andExpect(status().isOk()), "RequestResource");
+        assertThat(selected.at("/reservation/offer_id")).isEqualTo(higher.path("offer_id"));
+        assertThat(selected.at("/reservation/status").asText()).isEqualTo("pending");
     }
 
     @Test void aTimeInThePastOrAfterNeededByIsOutsideTheWindow() throws Exception {
@@ -285,8 +307,8 @@ class ProviderOfferTest {
         var s = scene();
         Instant at = START.plus(Duration.ofMinutes(20));
         errorOf(offer(s.provider(), s.requestId(), valid(), null), 400);
-        errorOf(offer(s.provider(), s.requestId(), body(499, at, null)), 400);
-        errorOf(offer(s.provider(), s.requestId(), body(50001, at, null)), 400);
+        errorOf(offer(s.provider(), s.requestId(), body(0, at, null)), 400);
+        errorOf(offer(s.provider(), s.requestId(), body(-1, at, null)), 400);
         errorOf(offer(s.provider(), s.requestId(), "{\"price_cents\":3000,\"currency\":\"USD\"}"), 400);
         errorOf(offer(s.provider(), s.requestId(), "{\"price_cents\":3000.5,\"currency\":\"USD\",\"available_at\":\"" + at + "\"}"), 400);
         errorOf(offer(s.provider(), s.requestId(), "{\"price_cents\":3000,\"currency\":\"USD\",\"available_at\":\"soon\"}"), 400);
@@ -371,6 +393,7 @@ class ProviderOfferTest {
         assertThat(item.path("request_id").asText()).isEqualTo(s.requestId());
         assertThat(item.path("status").asText()).isEqualTo("offered");
         assertThat(item.at("/offer/offer_id").asText()).isEqualTo(offerId);
+        assertThat(item.get("offer")).isEqualTo(sent);
         // The next worker pass ranks the request: every seed (none) replied and an offer is live.
         service.workOnce();
         assertThat(requestStatus(s.requestId())).isEqualTo("ranked");

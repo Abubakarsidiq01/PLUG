@@ -125,6 +125,7 @@ private struct BlockHistory {
 }
 
 private struct LocalBlocks: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let service: RequestService
     @State private var entries: [String: Date] = [:]
     @State private var failed = false
@@ -160,7 +161,10 @@ private struct LocalBlocks: View {
 
     private func reload() {
         do {
-            entries = try BlockHistory(user: service.userId).entries()
+            let fresh = try BlockHistory(user: service.userId).entries()
+            withAnimation(!reduceMotion && fresh.count < entries.count ? .snappy(duration: 0.28) : nil) {
+                entries = fresh
+            }
             failed = false
         } catch { failed = true }
     }

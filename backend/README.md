@@ -12,7 +12,7 @@ Person One owns this Java 21 / Spring Boot 3 modular monolith. V1 deploys as one
 
 The service defaults to port `8080` and environment `local`. Override with `PLUG_ENVIRONMENT`.
 
-`./dev` selects the Java 21 installation in `../.tools` if `JAVA_HOME` is unset, and keeps Gradle downloads/cache inside the project. On another machine, install Java 21 and set `JAVA_HOME`, then use the same commands. The Gradle wrapper pins version 8.14.3.
+`./dev` selects the Java 21 installation in `../.tools` if `JAVA_HOME` is unset, and keeps Gradle downloads/cache inside the project. On another machine, install Java 21 and set `JAVA_HOME`, then use the same commands. The Gradle wrapper pins version 9.8.2.
 
 Stop the foreground server with Ctrl+C. The request endpoint is a Phase 0 stub: it does not persist requests, contact suppliers, or process idempotency keys. Do not expose it publicly as a production service.
 
@@ -28,7 +28,7 @@ Future domains should be peers inside `com.plug`, not separate deployable servic
 
 ## Database and staging checks
 
-Start local PostgreSQL/PostGIS using `infra/compose.yml`, export `PLUG_DATABASE_PASSWORD`, and run `./dev databaseTest`. This check fails if the database is missing; it is not silently skipped.
+Run `../tools/test-postgis.sh` from this directory with Docker running. The runner uses a fresh PostGIS container, a dynamic loopback port and test-only credentials. Set `PLUG_LOCAL_WEBHOOK_DRILL=YES` to include a minute of simulated concurrent retries. The runner discards the database on exit.
 
 Staging must activate the `staging` profile and provide an HTTPS JWT issuer, audience, and separate runtime/migration database credentials. See `docs/runbooks/staging-deployment.md`. The runtime role must not own the database.
 

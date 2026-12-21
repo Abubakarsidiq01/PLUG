@@ -5,6 +5,49 @@ import Foundation
 @MainActor
 final class RequestModel: ObservableObject {
     @Published var text = ""
+    var openAnswer = false
+    struct Summary: Identifiable {
+        let id = UUID()
+        let title: String
+        let status: String
+        let at: Date
+        let symbol: String
+    }
+    @Published private(set) var recent: [Summary] = []
+
+    /// Keep only closed summaries for this signed-in session. Never archive answers or addresses.
+    private func recordClosed() {
+        guard !hasActiveAsk, let refreshedAt, request != nil || placeQuestion != nil else { return }
+        let title = request?.constraints.serviceName ?? (placeQuestion == nil ? "Service request" : "Place question")
+        let symbol = placeQuestion == nil ? "briefcase" : "mappin.circle"
+        recent.insert(Summary(title: title, status: statusTitle, at: refreshedAt, symbol: symbol), at: 0)
+        if recent.count > 10 { recent.removeLast() }
+    }
+
+    func removeSummary(_ id: UUID) { recent.removeAll { $0.id == id } }
+
+    var askedText: String { request?.text ?? placeQuestion?.text ?? text }
+
+    var statusTitle: String {
+        if askQuestion != nil || request?.clarification != nil { return "Needs your answer" }
+        if let placeQuestion {
+            switch placeQuestion.status {
+            case .asking: return "Waiting for local replies"
+            case .answered: return "Replies received"
+            case .unknown: return "No verified answer"
+            }
+        }
+        switch request?.status {
+        case .confirmed: return "Booking confirmed"
+        case .completed: return "Completed"
+        case .userSelected: return "Waiting for confirmation"
+        case .ranked: return offers.isEmpty ? "Review request" : "Review offers"
+        case .canceled: return "Ask stopped"
+        case .expired: return "Expired"
+        case .blocked: return "Unavailable"
+        default: return "Waiting for offers"
+        }
+    }
     @Published private(set) var request: ServiceRequest?
     /// Manual v4 §12A: one field, two kinds of ask. Exactly one of request, placeQuestion or
     /// askQuestion describes the current ask; the server decided which.
@@ -70,7 +113,7 @@ final class RequestModel: ObservableObject {
         do {
             let result = try await service.ask(attempt.body, key: attempt.key)
             guard revision == token else { return }
-            try await accept(result, token: token)
+            try await accept(result, token: token, replacing: true)
         } catch { fail(error, token: token, creating: true) }
         finish(token)
     }
@@ -182,6 +225,7 @@ final class RequestModel: ObservableObject {
 
     func startAgain() {
         guard !isWorking, !hasActiveAsk else { return }
+        recordClosed()
         polling?.cancel()
         revision = UUID()
         request = nil
@@ -212,8 +256,9 @@ final class RequestModel: ObservableObject {
         retryAfter = nil
         return revision
     }
-    private func accept(_ result: AskResult, token: UUID) async throws {
+    private func accept(_ result: AskResult, token: UUID, replacing: Bool = false) async throws {
         _ = try result.validated()
+        if replacing { recordClosed() }
         askId = result.askId
         placeQuestion = result.placeQuestion
         askQuestion = result.clarification
@@ -285,6 +330,7 @@ final class RequestModel: ObservableObject {
             } else if api.fieldCode == "consent_required" {
                 errorMessage = "Accept the current terms in your account before making a request. Nothing was created."
             } else if api.code == "unauthenticated" {
+                recent = []
                 // A revoked or switched account must never keep displaying the previous account's snapshot.
                 request = nil
                 askId = nil
@@ -303,7 +349,7 @@ final class RequestModel: ObservableObject {
                 errorMessage = "This request is no longer available to your account."
             } else if api.code == "validation_failed" {
                 errorMessage = api.fieldCode == "out_of_range"
-                    ? "Budgets can be from $5 to $5,000 and distances up to about 30 miles. Nothing was created."
+                    ? "Use a positive budget in dollars and cents and a distance up to about 30 miles. Nothing was created."
                     : "Check your request and location. Nothing was created."
             } else if api.code == "conflict" {
                 errorMessage = "This request changed on the server. Refresh to see its current state."

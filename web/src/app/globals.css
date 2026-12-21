@@ -970,6 +970,25 @@ ol {
   padding-bottom: var(--space-16);
 }
 
+/* Keep the footer below the fold until streamed results replace the short status. */
+.inspector-loading {
+  min-height: 100svh;
+}
+
+.inspector-placeholder {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-6);
+}
+
+.inspector-placeholder::before,
+.inspector-placeholder::after {
+  content: "";
+  height: var(--space-12);
+  border-radius: var(--radius-sm);
+  background: var(--color-sunk);
+}
+
 .inspector-section + .inspector-section {
   margin-top: var(--space-12);
 }

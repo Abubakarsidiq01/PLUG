@@ -1,4 +1,10 @@
 spring:
+  # One slot per fixed-delay job. Slow SMS, place feeds, reputation refresh and
+  # live-check expiry must not hold up request routing or each other.
+  task:
+    scheduling:
+      pool:
+        size: 5
   autoconfigure:
     exclude: []
   datasource:

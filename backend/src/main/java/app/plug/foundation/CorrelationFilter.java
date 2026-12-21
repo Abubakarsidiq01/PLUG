@@ -29,11 +29,13 @@ public class CorrelationFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        long started = System.nanoTime();
+        String route = safePath(request.getRequestURI());
         String incoming = request.getHeader(HEADER);
         String requestId = isValid(incoming) ? incoming : "req_" + UUID.randomUUID();
         request.setAttribute(REQUEST_ATTRIBUTE, requestId);
         MDC.put("request_id", requestId);
-        MDC.put("route", request.getMethod() + " " + safePath(request.getRequestURI()));
+        MDC.put("route", request.getMethod() + " " + route);
         response.setHeader(HEADER, requestId);
         response.setHeader("Cache-Control", "no-store");
         response.setHeader("X-Content-Type-Options", "nosniff");
@@ -46,33 +48,53 @@ public class CorrelationFilter extends OncePerRequestFilter {
         try {
             chain.doFilter(request, response);
         } finally {
-            log.info("http_request request_id={} method={} path={} status={}",
-                    requestId, request.getMethod(), safePath(request.getRequestURI()), response.getStatus());
+            log.info("http_request request_id={} method={} path={} status={} duration_ms={}",
+                    requestId, request.getMethod(), route, response.getStatus(),
+                    (System.nanoTime() - started) / 1_000_000.0);
             MDC.clear();
         }
     }
 
+    private record Route(String template, java.util.regex.Pattern pattern) {
+        Route(String template) {
+            this(template, java.util.regex.Pattern.compile(template.replaceAll("[{][a-z_]+[}]", "[^/]+")));
+        }
+    }
+
+    private static final java.util.List<Route> RESOURCES = java.util.List.of(
+            new Route("/v1/requests/{request_id}"),
+            new Route("/v1/requests/{request_id}/clarifications"),
+            new Route("/v1/requests/{request_id}/offers"),
+            new Route("/v1/requests/{request_id}/cancel"),
+            new Route("/v1/asks/{ask_id}"),
+            new Route("/v1/asks/{ask_id}/clarifications"),
+            new Route("/v1/me/sessions/{session_id}"),
+            new Route("/v1/admin/staff/{user_id}/disable"),
+            new Route("/v1/ratings/{rating_id}/disputes"),
+            new Route("/v1/admin/requests/{request_id}/recovery/challenge"),
+            new Route("/v1/admin/requests/{request_id}/recovery"),
+            new Route("/v1/admin/reports/{case_id}/challenge"),
+            new Route("/v1/admin/reports/{case_id}/decision"),
+            new Route("/v1/admin/cases/{case_id}/challenge"),
+            new Route("/v1/admin/cases/{case_id}/decision"),
+            new Route("/v1/requests/{request_id}/rating"),
+            new Route("/v1/requests/{request_id}/select"),
+            new Route("/v1/providers/me/inbox/{match_id}/decline"),
+            new Route("/v1/providers/me/inbox/{match_id}/reservation"),
+            new Route("/v1/admin/suppliers/{supplier_id}"),
+            new Route("/v1/admin/suppliers/{supplier_id}/verification"),
+            new Route("/v1/admin/requests/{request_id}/matches"),
+            new Route("/v1/admin/providers/{user_id}/standing"),
+            new Route("/v1/live-checks/{check_id}"),
+            new Route("/v1/live-checks/{check_id}/stop"),
+            new Route("/v1/scout/tasks/{task_id}/answer"),
+            new Route("/v1/me/blocks/{interaction_id}"));
+
     private String safeResourcePath(String path) {
-        if (path.matches("/v1/me/blocks/[^/]+")) return "/v1/me/blocks/{interaction_id}";
-        if (path.matches("/v1/live-checks/[^/]+/stop")) return "/v1/live-checks/{check_id}/stop";
-        if (path.matches("/v1/live-checks/[^/]+")) return "/v1/live-checks/{check_id}";
-        if (path.matches("/v1/scout/tasks/[^/]+/answer")) return "/v1/scout/tasks/{task_id}/answer";
-        if (path.matches("/v1/requests/[^/]+")) return "/v1/requests/{request_id}";
-        if (path.matches("/v1/asks/[^/]+")) return "/v1/asks/{ask_id}";
-        if (path.matches("/v1/asks/[^/]+/clarifications")) return "/v1/asks/{ask_id}/clarifications";
-        for (String suffix : java.util.List.of("offers", "clarifications", "cancel", "select")) {
-            if (path.matches("/v1/requests/[^/]+/" + suffix)) return "/v1/requests/{request_id}/" + suffix;
+        for (Route route : RESOURCES) {
+            if (route.pattern().matcher(path).matches()) return route.template();
         }
-        for (String suffix : java.util.List.of("decline", "reservation")) {
-            if (path.matches("/v1/providers/me/inbox/[^/]+/" + suffix)) return "/v1/providers/me/inbox/{match_id}/" + suffix;
-        }
-        if (path.matches("/v1/admin/reports/[^/]+/challenge")) return "/v1/admin/reports/{case_id}/challenge";
-        if (path.matches("/v1/admin/reports/[^/]+/decision")) return "/v1/admin/reports/{case_id}/decision";
-        if (path.matches("/v1/admin/staff/[^/]+/disable")) return "/v1/admin/staff/{user_id}/disable";
-        if (path.matches("/v1/admin/requests/[^/]+/recovery")) return "/v1/admin/requests/{request_id}/recovery";
-        if (path.matches("/v1/admin/requests/[^/]+/recovery/challenge")) return "/v1/admin/requests/{request_id}/recovery/challenge";
-        if (path.matches("/v1/admin/requests/[^/]+/matches")) return "/v1/admin/requests/{request_id}/matches";
-        return path.startsWith("/v1/me/sessions/") ? "/v1/me/sessions/{session_id}" : "unmapped";
+        return "unmapped";
     }
 
     // Never trust a client-supplied ID into logs without constraining it.
@@ -85,7 +107,11 @@ public class CorrelationFilter extends OncePerRequestFilter {
         // is only ever logged once it appears here, which also keeps identifiers out of the
         // log: /v1/me/sessions/ses_... collapses to its template rather than the real id.
         return switch (path) {
-            case "/v1/me/privacy", "/v1/me/notifications", "/v1/reports", "/health", "/health/ready", "/v1/requests", "/actuator/health",
+            case "/v1/me/reputation/v2", "/v1/providers/me/ratings", "/v1/admin/ratings",
+                    "/v1/suppliers/opt-in", "/v1/webhooks/twilio/inbound", "/v1/webhooks/twilio/status",
+                    "/v1/admin/suppliers", "/v1/admin/messages", "/v1/admin/opt-outs",
+                    "/v1/admin/providers", "/v1/live-checks/trends", "/v1/live-checks/places",
+                    "/v1/me/privacy", "/v1/me/notifications", "/v1/reports", "/health", "/health/ready", "/v1/requests", "/actuator/health",
                     "/actuator/health/readiness", "/actuator/health/liveness",
                     "/v1/auth/apple", "/v1/auth/google", "/v1/auth/phone/start", "/v1/auth/phone/verify",
                     "/v1/auth/guest", "/v1/auth/refresh", "/v1/auth/logout",

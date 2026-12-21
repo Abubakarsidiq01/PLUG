@@ -152,9 +152,10 @@ public class ProviderService {
                 "SELECT days,from_minute,to_minute FROM provider_availability WHERE user_id=? ORDER BY position",
                 (rs, n) -> new AvailabilityWindow(rs.getString(1), clockText(rs.getInt(2)), clockText(rs.getInt(3))), userId);
         var score = requests.scores.compute(userId);
-        return jdbc.queryForObject("SELECT * FROM provider_profiles WHERE user_id=?", (rs, n) -> new ProviderProfile(userId,
+        return jdbc.queryForObject("SELECT travel_radius_m,time_zone,accepting,licence_ref IS NOT NULL AS licensed,"
+                + "created_at,business FROM provider_profiles WHERE user_id=?", (rs, n) -> new ProviderProfile(userId,
                 skills, rs.getInt("travel_radius_m"), availability, rs.getString("time_zone"), rs.getBoolean("accepting"),
-                rs.getString("licence_ref") != null, score.score(), score.breakdown(), score.standing(),
+                rs.getBoolean("licensed"), score.score(), score.breakdown(), score.standing(),
                 rs.getTimestamp("created_at").toInstant(), BusinessProfiles.read(rs.getString("business")),
                 customSkills.labels(userId)), userId);
     }
@@ -174,8 +175,6 @@ public class ProviderService {
 
     /// Newest first, with the same opaque cursors as the other admin pages. Each read is audited. The
     /// controller has checked the owner.
-    /// shortcut: each row computes its score live (two queries a provider, at most 100 a page); store the
-    /// breakdown with provider_scores if the console needs larger pages.
     AdminInspection.Page<ProviderPayloads.AdminProvider> list(PlugPrincipal caller, String cursor, int limit) {
         audit(caller, "admin.read", "providers", "list", null);
         String[] after = cursor == null ? null : AdminInspection.decode(cursor, 2);
@@ -185,8 +184,31 @@ public class ProviderService {
                 : jdbc.queryForList("SELECT user_id FROM provider_profiles WHERE retired_at IS NULL AND (created_at, user_id) < (?, ?)"
                         + " ORDER BY created_at DESC, user_id DESC LIMIT ?", String.class,
                         Timestamp.from(AdminInspection.instant(after[0])), after[1], limit + 1);
-        return AdminInspection.page(ids.stream().map(this::admin).toList(), limit,
-                p -> AdminInspection.encode(p.createdAt().toString(), p.userId()));
+        if (ids.isEmpty()) return new AdminInspection.Page<>(List.of(), null);
+        // The lookahead is only needed for the cursor. Never load its scores or skills.
+        var visible = ids.subList(0, Math.min(limit, ids.size()));
+        var scores = requests.scores.computePage(visible);
+        var vocabulary = intent.vocabulary();
+        var items = jdbc.query("""
+                SELECT p.user_id,p.business->>'name' AS display_name,p.travel_radius_m,p.accepting,
+                       p.licence_ref IS NOT NULL AS licensed,p.created_at,
+                       ARRAY(SELECT skill_tag FROM provider_skills WHERE user_id=p.user_id ORDER BY skill_tag) AS skills,
+                       ARRAY(SELECT label FROM provider_custom_skills WHERE user_id=p.user_id ORDER BY position) AS labels
+                FROM provider_profiles p WHERE p.user_id=ANY(?) AND p.retired_at IS NULL
+                ORDER BY p.created_at DESC,p.user_id DESC
+                """, (rs, row) -> {
+                    String id = rs.getString("user_id");
+                    var score = scores.get(id);
+                    var skills = java.util.Arrays.stream((String[]) rs.getArray("skills").getArray())
+                            .map(vocabulary::get).map(SkillTag::of).toList();
+                    return new ProviderPayloads.AdminProvider(id, rs.getString("display_name"), skills,
+                            List.of((String[]) rs.getArray("labels").getArray()), rs.getInt("travel_radius_m"),
+                            rs.getBoolean("accepting"), rs.getBoolean("licensed"), score.standing(), score.score(),
+                            score.breakdown(), rs.getTimestamp("created_at").toInstant());
+                }, (Object) visible.toArray(String[]::new));
+        String next = ids.size() > limit && !items.isEmpty()
+                ? AdminInspection.encode(items.getLast().createdAt().toString(), items.getLast().userId()) : null;
+        return new AdminInspection.Page<>(items, next);
     }
 
     /// Suspends or reinstates a provider (P3.S14). Suspending withdraws their live offers and releases
