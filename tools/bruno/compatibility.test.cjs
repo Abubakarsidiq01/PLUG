@@ -47,3 +47,10 @@ paths:
   assert.equal(collection.items[0].examples[0].response.status, 200);
   assert.equal(collection.environments[0].variables[0].value, 'https://example.invalid');
 });
+
+test('Cheerio parses and serializes HTML with the patched parse5 override', () => {
+  const { load } = require('cheerio');
+  const $ = load('<p>PLUG &amp; friends</p>');
+  assert.equal($('p').text(), 'PLUG & friends');
+  assert.equal($('p').html(), 'PLUG &amp; friends');
+});
