@@ -26,23 +26,29 @@ final class LivePlaceReader {
     }
 
     private static final Pattern PREFIX = Pattern.compile(
-            "^(how busy is|how long is the (?:line|wait) at|is parking easy at|is it open (?:right now )?at) (.+?)(?: right now)?[?]?$");
-    private static final Pattern SUFFIX = Pattern.compile("^is (.+?) (busy|open)(?: right now)?[?]?$");
+            "^(how (?:busy|crowded|packed) is|(?:how long is the )?(?:line|wait|queue) at|"
+            + "(?:(?:is|is there|are there) )?(?:any )?(?:open )?parking(?: (?:spots?|spaces?))?"
+            + "(?: (?:available|easy))? (?:at|near)|is it open (?:right now )?at) (.+?)(?: right now)?[?]?$");
+    private static final Pattern SUFFIX = Pattern.compile("^is (.+?) (busy|crowded|packed|quiet|open|closed)(?: right now)?[?]?$");
 
     static Optional<Prompt> prompt(String text) {
         String normalized = text.strip().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
         var match = PREFIX.matcher(normalized);
         if (match.matches()) {
-            Topic topic = switch (match.group(1)) {
-                case "how busy is" -> Topic.busy;
-                case "is parking easy at" -> Topic.parking;
-                case "is it open at", "is it open right now at" -> Topic.open;
-                default -> Topic.line;
-            };
+            String question = match.group(1);
+            Topic topic = question.contains("parking") ? Topic.parking
+                    : question.startsWith("is it open") ? Topic.open
+                    : question.endsWith(" is") ? Topic.busy : Topic.line;
             return Optional.of(new Prompt(topic, match.group(2)));
         }
         match = SUFFIX.matcher(normalized);
-        if (match.matches()) return Optional.of(new Prompt(Topic.valueOf(match.group(2)), match.group(1)));
+        if (match.matches()) {
+            Topic topic = switch (match.group(2)) {
+                case "open", "closed" -> Topic.open;
+                default -> Topic.busy;
+            };
+            return Optional.of(new Prompt(topic, match.group(1)));
+        }
         return Optional.empty();
     }
 
@@ -68,6 +74,33 @@ final class LivePlaceReader {
                     .distinct().count() != places.size()) places = List.of();
             return Optional.of(new Context(prompt.topic(), places));
         });
+    }
+
+    record Hour(int hourUtc, String option) {}
+
+    // One vote per person per UTC hour of day. Complete days keep live answers out of the baseline.
+    List<Hour> trends(String place, Topic topic, Instant now) {
+        Instant end = now.truncatedTo(java.time.temporal.ChronoUnit.DAYS);
+        String options = topic == Topic.busy ? "quiet,moderate,busy" : "none,1-5,6-10,11-15,16-30,31+";
+        return db.query("""
+                WITH reports AS (
+                    SELECT t.scout, t.id, t.answered_at AT TIME ZONE 'UTC' AS observed,
+                           array_position(string_to_array(?, ','), t.reply) AS level
+                    FROM live_checks c JOIN scout_tasks t ON t.check_id=c.id
+                    JOIN users u ON u.id=t.scout AND u.status='active'
+                    WHERE c.place_id=? AND c.topic=? AND NOT t.canceled
+                      AND t.answered_at>=? AND t.answered_at<?
+                ), votes AS (
+                    SELECT DISTINCT ON (scout, extract(hour FROM observed))
+                           extract(hour FROM observed) AS hour_utc, observed::date AS day, level
+                    FROM reports WHERE level IS NOT NULL
+                    ORDER BY scout, extract(hour FROM observed), observed DESC, id DESC
+                )
+                SELECT hour_utc, percentile_disc(0.5) WITHIN GROUP (ORDER BY level)
+                FROM votes GROUP BY hour_utc HAVING count(*)>=3 AND count(DISTINCT day)>=3
+                ORDER BY hour_utc
+                """, (r, i) -> new Hour(r.getInt(1), options.split(",")[r.getInt(2) - 1]),
+                options, place, topic.name(), Timestamp.from(end.minusSeconds(28L * 86400)), Timestamp.from(end));
     }
 
     Evidence evidence(String place, Topic topic, Instant now, boolean allowWeb) {

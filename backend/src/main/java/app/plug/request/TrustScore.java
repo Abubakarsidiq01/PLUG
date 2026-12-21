@@ -5,6 +5,9 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /// Trust score v1 (P3.S13 and P3.S14; manual v4 §12C.2, §12C.3, §19A.5; contract 0.7.0
@@ -48,9 +51,18 @@ class TrustScore {
 
     /// The live score of a provider who has a profile.
     Score compute(String provider) {
+        Score result = computePage(List.of(provider)).get(provider);
+        if (result == null) throw new org.springframework.dao.EmptyResultDataAccessException(1);
+        return result;
+    }
+
+    // Aggregate bookings and replies separately to avoid multiplying the two histories.
+    Map<String, Score> computePage(List<String> providers) {
+        if (providers.isEmpty()) return Map.of();
         Instant now = clock.instant();
-        var facts = jdbc.queryForMap("""
-                SELECT pp.standing, COALESCE(pp.standing_changed_at, pp.created_at) AS since,
+        String[] ids = providers.toArray(String[]::new);
+        var rows = jdbc.queryForList("""
+                SELECT pp.user_id, pp.standing, COALESCE(pp.standing_changed_at, pp.created_at) AS since,
                        -- The last recompute (every event runs one), else the profile's creation: stable across reads.
                        COALESCE(max(ps.updated_at), pp.created_at) AS updated_at,
                        -- Confirmed bookings with a known outcome. Completed is the only one PLUG records today;
@@ -60,14 +72,23 @@ class TrustScore {
                   LEFT JOIN request_reservations v ON v.provider_id = pp.user_id
                   LEFT JOIN requests r ON r.id = v.request_id
                   LEFT JOIN provider_scores ps ON ps.user_id = pp.user_id
-                 WHERE pp.user_id = ? GROUP BY pp.user_id
-                """, provider);
+                 WHERE pp.user_id = ANY(?) GROUP BY pp.user_id
+                """, (Object) ids);
+        var replies = repliesByProvider(ids, now);
+        Map<String, Score> scores = new HashMap<>();
+        for (var facts : rows) {
+            String id = (String) facts.get("user_id");
+            scores.put(id, score(facts, replies.getOrDefault(id, NO_REPLIES), now));
+        }
+        return scores;
+    }
+
+    private static Score score(Map<String, Object> facts, RequestService.Responsiveness replies, Instant now) {
         int decided = ((Number) facts.get("decided")).intValue();
         int completed = decided;
         boolean active = "active".equals(facts.get("standing"));
         Instant since = ((Timestamp) facts.get("since")).toInstant();
         Instant updated = ((Timestamp) facts.get("updated_at")).toInstant();
-        RequestService.Responsiveness replies = responsiveness(provider);
         int matches = replies.answered() + replies.silent();
         Component completion = new Component(decided >= MIN_BOOKINGS ? percent(completed, decided) : null, decided);
         Component reliability = new Component(null, decided);
@@ -122,13 +143,20 @@ class TrustScore {
 
     private static int percent(int part, int whole) { return (int) Math.round(100.0 * part / whole); }
 
+    private static final RequestService.Responsiveness NO_REPLIES = new RequestService.Responsiveness(0, 0);
+
     /// The facts responsiveness rests on, in one query: matches answered by respond_by (an offer or a
     /// decline) and matches left silent: a reply after respond_by, or no reply where the inbox shows
     /// MatchStatus expired. Closed, not_chosen and open count as neither.
     RequestService.Responsiveness responsiveness(String provider) {
+        return repliesByProvider(new String[] {provider}, clock.instant()).getOrDefault(provider, NO_REPLIES);
+    }
+
+    private Map<String, RequestService.Responsiveness> repliesByProvider(String[] ids, Instant now) {
+        Map<String, RequestService.Responsiveness> replies = new HashMap<>();
         String respondBy = "m.notified_at + interval '" + RequestService.REPLY_WINDOW.toSeconds() + " seconds'";
-        return jdbc.queryForObject("""
-                SELECT count(*) FILTER (WHERE m.replied_at <= %1$s) AS answered,
+        jdbc.query("""
+                SELECT m.provider_id, count(*) FILTER (WHERE m.replied_at <= %1$s) AS answered,
                        count(*) FILTER (WHERE m.replied_at > %1$s OR (m.replied_at IS NULL
                            AND NOT EXISTS (SELECT 1 FROM request_reservations v
                                             WHERE v.request_id = m.request_id AND v.provider_id = m.provider_id)
@@ -144,8 +172,11 @@ class TrustScore {
                   -- When the asker first chose someone else's offer.
                   LEFT JOIN LATERAL (SELECT min(v.created_at) AS chosen FROM request_reservations v
                                       WHERE v.request_id = m.request_id AND v.provider_id IS DISTINCT FROM m.provider_id) c ON true
-                 WHERE m.provider_id = ?
-                """.formatted(respondBy), (rs, row) -> new RequestService.Responsiveness(rs.getInt("answered"), rs.getInt("silent")),
-                Timestamp.from(clock.instant()), provider);
+                 WHERE m.provider_id = ANY(?) GROUP BY m.provider_id
+                """.formatted(respondBy), rs -> {
+                    replies.put(rs.getString("provider_id"),
+                            new RequestService.Responsiveness(rs.getInt("answered"), rs.getInt("silent")));
+                }, Timestamp.from(now), ids);
+        return replies;
     }
 }

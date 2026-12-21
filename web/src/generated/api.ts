@@ -145,7 +145,7 @@ export interface paths {
          * A matched provider sends one offer, with a price and a time
          * @description P3.S11, the in-app path. The caller is a provider matched to this request (the request_id comes from their inbox), not its owner. Produces exactly the same validated Offer as an SMS reply: the same price range, the same time rules and the same expiry. One offer per provider per request, enforced by the database.
          *
-         *     Validation (400, details[0].code): `over_budget` when price_cents exceeds the request's budget; `outside_window` when available_at is in the past, more than 7 days ahead, or after the request's needed_by; `contact_in_note` when the note carries a phone number, email address or link. Conflicts (409): `already_offered` (a second, different offer; the same Idempotency-Key and body replay the first), `request_closed` (the request was selected, canceled or expired, or the match was declined). A request the caller was never matched to is 404, exactly like one that does not exist, and so is the asker sending an offer on their own request.
+         *     The budget is a target. Providers may quote above it. The customer chooses the actual offer price. Validation (400, details[0].code): `outside_window` when available_at is in the past, more than 7 days ahead, or after the request's needed_by; `contact_in_note` when the note carries a phone number, email address or link. Conflicts (409): `already_offered` (a second, different offer; the same Idempotency-Key and body replay the first), `request_closed` (the request was selected, canceled or expired, or the match was declined). A request the caller was never matched to is 404, exactly like one that does not exist, and so is the asker sending an offer on their own request.
          */
         post: operations["sendProviderOffer"];
         delete?: never;
@@ -768,7 +768,7 @@ export interface paths {
         };
         /**
          * Read your moderated reviews
-         * @description Ratings pilot only. Providers see their own history. Owner operations require MFA. Decisions bind the approval to the session, case, outcome, reason and revision. Only published ratings affect the private preview. V1 offer rankings are unchanged.
+         * @description Ratings pilot only. Reviews are ordered by submitted_at descending, then rating_id ascending. Pass the last returned rating_id as cursor to continue. A short page ends the history. If a cursor is no longer visible, restart from the first page. Only published ratings affect the private preview. V1 offer rankings are unchanged.
          */
         get: operations["getProviderReviews"];
         put?: never;
@@ -1409,6 +1409,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/live-checks/trends": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read typical hourly crowd or line ranges for an approved place */
+        get: operations["getPlaceTrends"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/live-checks/places": {
         parameters: {
             query?: never;
@@ -1830,6 +1847,13 @@ export interface components {
                 name: string;
             }[];
         };
+        PlaceTrends: {
+            hours: {
+                hour_utc: number;
+                /** @enum {string} */
+                option: "quiet" | "moderate" | "busy" | "none" | "1-5" | "6-10" | "11-15" | "16-30" | "31+";
+            }[];
+        };
         /** @enum {string} */
         NowTopic: "busy" | "line" | "open" | "parking";
         LiveCheckCreate: {
@@ -1975,7 +1999,7 @@ export interface components {
              */
             text: string;
             category?: components["schemas"]["Category"];
-            /** @description Upper price limit in integer cents, $5.00–$5,000.00. Requires currency. */
+            /** @description Target budget in positive integer cents. Requires currency. */
             budget_cents?: number;
             currency?: components["schemas"]["Currency"];
             /**
@@ -2045,7 +2069,7 @@ export interface components {
             licence_required: boolean;
             /** @description Null while status is draft awaiting the category clarification, and remains null if that unanswered draft is canceled or expires with no_result_reason clarification_unanswered. Never invent a category to close an unanswered request. All other states require a concrete category. */
             category: components["schemas"]["Category"] | null;
-            /** @description Null means no budget filter. */
+            /** @description Customer target in cents. Providers may quote more. Null means no target. */
             budget_cents: number | null;
             currency: components["schemas"]["Currency"];
             /** @description Null means as soon as possible. */
@@ -2778,7 +2802,7 @@ export interface components {
             next_cursor: string | null;
         };
         /**
-         * @description The grammar's verdict on one inbound SMS (contracts/messages/grammar.md). Only offer, decline, confirm and release touch a request, and only offer creates an offer. incomplete, over_budget, outside_window, unparseable and no_open_context create nothing and cost the supplier nothing. duplicate is a replayed MessageSid.
+         * @description The grammar's verdict on one inbound SMS (contracts/messages/grammar.md). Only offer, decline, confirm and release touch a request, and only offer creates an offer. over_budget is historical only. incomplete, outside_window, unparseable and no_open_context create nothing and cost the supplier nothing. duplicate is a replayed MessageSid.
          * @enum {string}
          */
         InboundParseResult: "offer" | "decline" | "confirm" | "release" | "stop" | "start" | "pause" | "help" | "incomplete" | "over_budget" | "outside_window" | "unparseable" | "no_open_context" | "duplicate";
@@ -4255,7 +4279,11 @@ export interface operations {
     };
     getProviderReviews: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Last visible rating ID from the preceding page. */
+                cursor?: string;
+                limit?: number;
+            };
             header?: {
                 /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
                 "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
@@ -4274,6 +4302,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProviderReviews"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -5409,6 +5438,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NowResult"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getPlaceTrends: {
+        parameters: {
+            query: {
+                place_id: components["schemas"]["Place"]["place_id"];
+                topic: "busy" | "line";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Prior 28 complete UTC days. One latest observation per Scout per hour of day. Median category with at least three Scouts across three days. Missing hours are unknown. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaceTrends"];
                 };
             };
             400: components["responses"]["ValidationFailed"];

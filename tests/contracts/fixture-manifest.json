@@ -1,5 +1,5 @@
 {
-  "contract_version": "0.12.0",
+  "contract_version": "0.13.3",
   "status": "proposed",
   "clock": "2026-10-01T20:00:10Z",
   "responses": [
@@ -307,7 +307,7 @@
         {
           "field": "budget_cents",
           "code": "out_of_range",
-          "message": "Budget must be between $5 and $500."
+          "message": "Enter a positive budget in dollars and cents."
         },
         {
           "field": "needed_by",
@@ -1471,8 +1471,7 @@
       "file": "fixtures/requests.send-offer/over-budget.json",
       "method": "post",
       "path": "/v1/requests/{request_id}/offers",
-      "status": 400,
-      "error_code": "validation_failed"
+      "status": 201
     },
     {
       "file": "fixtures/requests.send-offer/outside-window.json",
@@ -2523,6 +2522,13 @@
       "method": "get",
       "path": "/v1/providers/me/ratings",
       "status": 200
+    },
+    {
+      "file": "fixtures/providers.getProviderReviews/invalid-cursor.json",
+      "method": "get",
+      "path": "/v1/providers/me/ratings",
+      "status": 400,
+      "error_code": "validation_failed"
     },
     {
       "file": "fixtures/providers.getProviderReviews/auth-error.json",

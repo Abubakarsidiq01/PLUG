@@ -62,10 +62,98 @@ class AskProviderTest {
 
     // Thursday 2026-10-01 15:00 in Chicago.
     @TestConfiguration static class TimeConfiguration {
+        @Bean @Primary TestIntentProvider testIntentProvider() { return new TestIntentProvider(); }
+
         @Bean @Primary RequestClock fixedRequestClock() {
             return new RequestClock(Clock.fixed(Instant.parse("2026-10-01T20:00:00Z"), ZoneOffset.UTC));
         }
     }
+    static class TestIntentProvider implements IntentAdapter.Provider {
+        volatile Runnable onExtract = () -> {};
+        @Override public String extract(String text, Instant now, java.time.ZoneId zone, java.time.Duration deadline) {
+            onExtract.run();
+            return null;
+        }
+    }
+
+    @Autowired TestIntentProvider testProvider;
+
+    @Test void slowClarificationAllowsReads() throws Exception {
+        var person = guest();
+        var unclear = ask(person, "Something");
+        String path = "/v1/asks/" + unclear.path("ask_id").asText();
+        String answer = mapper.writeValueAsString(new RequestPayloads.Answer(
+                unclear.at("/clarification/clarification_id").asText(), "barber"));
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        testProvider.onExtract = () -> {
+            entered.countDown();
+            try { release.await(750, java.util.concurrent.TimeUnit.MILLISECONDS); }
+            catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+        };
+        try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            var slow = executor.submit(() -> send(person, path + "/clarifications", answer, true));
+            assertThat(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            long begin = System.nanoTime();
+            var original = body(read(person, path).andExpect(status().isOk()), "AskResult");
+            System.out.println("IOBENCH ask readMs=" + (System.nanoTime() - begin) / 1000000);
+            release.countDown();
+            slow.get().andExpect(status().isOk());
+            assertThat(original.path("clarification").isObject()).isTrue();
+        } finally {
+            testProvider.onExtract = () -> {};
+        }
+    }
+
+    private ResultActions answerWithKey(JsonNode person, String path, String payload, String key) throws Exception {
+        return mvc.perform(post(path + "/clarifications")
+                .header("Authorization", "Bearer " + person.get("access_token").asText())
+                .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(payload));
+    }
+
+    @Test void delayedAnswerCannotOverwriteAnotherChoiceOrCreateTwoRequests() throws Exception {
+        for (boolean retry : new boolean[]{true, false}) {
+            var person = guest();
+            var unclear = ask(person, "Something");
+            String path = "/v1/asks/" + unclear.path("ask_id").asText();
+            String id = unclear.at("/clarification/clarification_id").asText();
+            String serviceAnswer = mapper.writeValueAsString(new RequestPayloads.Answer(id, "barber"));
+            String winner = retry ? serviceAnswer : mapper.writeValueAsString(new RequestPayloads.Answer(id, "place_question"));
+            String key = "clarify-" + UUID.randomUUID();
+            String winnerKey = retry ? key : "clarify-" + UUID.randomUUID();
+            var entered = new java.util.concurrent.CountDownLatch(1);
+            var release = new java.util.concurrent.CountDownLatch(1);
+            var calls = new java.util.concurrent.atomic.AtomicInteger();
+            testProvider.onExtract = () -> {
+                if (calls.incrementAndGet() == 1) {
+                    entered.countDown();
+                    try { release.await(5, java.util.concurrent.TimeUnit.SECONDS); }
+                    catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+                }
+            };
+            try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+                var slow = executor.submit(() -> answerWithKey(person, path, serviceAnswer, key));
+                assertThat(entered.await(3, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                var accepted = body(answerWithKey(person, path, winner, winnerKey).andExpect(status().isOk()), "AskResult");
+                release.countDown();
+                if (retry) {
+                    assertThat(body(slow.get().andExpect(status().isOk()), "AskResult")).isEqualTo(accepted);
+                } else {
+                    slow.get().andExpect(status().isConflict());
+                }
+                int before = calls.get();
+                assertThat(body(answerWithKey(person, path, winner, winnerKey).andExpect(status().isOk()), "AskResult"))
+                        .isEqualTo(accepted);
+                assertThat(calls.get()).isEqualTo(before);
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM requests WHERE user_id=?", Integer.class,
+                        person.at("/account/user_id").asText())).isEqualTo(retry ? 1 : 0);
+            } finally {
+                release.countDown();
+                testProvider.onExtract = () -> {};
+            }
+        }
+    }
+
     static final String HERE = "{\"latitude\":32.528,\"longitude\":-92.714,\"precision\":\"coarse\"}";
 
     JsonNode guest() throws Exception {

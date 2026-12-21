@@ -71,12 +71,12 @@ test('the consent version is one the contract accepts', () => {
   assert.match(templates.consent_version, new RegExp(schemas.SupplierOptIn.properties.consent_version.pattern));
 });
 
-test('the cases cover every parse result and every keyword, with unique ids', () => {
+test('the cases cover every current parse result and every keyword, with unique ids', () => {
   const ids = suite.cases.map(item => item.id);
   assert.equal(new Set(ids).size, ids.length);
   assert.equal(suite.grammar, grammar.version);
   const results = new Set(suite.cases.map(item => item.expect.result));
-  assert.deepEqual([...results].sort(), [...schemas.InboundParseResult.enum].sort());
+  assert.deepEqual([...results].sort(), schemas.InboundParseResult.enum.filter(result => result !== "over_budget").sort());
   const used = new Set(suite.cases.flatMap(item => words(item.body)));
   for (const keyword of keywords) assert.ok(used.has(keyword), `No case uses ${keyword}`);
 });
@@ -89,10 +89,10 @@ for (const item of suite.cases) {
     if (context.kind === 'reservation') assert.match(context.ref, new RegExp(schemas.Reservation.properties.booking_ref.pattern));
     if (item.expect.result === 'offer') {
       assert.equal(context.kind, 'outreach');
-      const { min, max } = grammar.offer.price_dollars;
+      const { min, max } = grammar.offer.price_cents;
       assert.ok(Number.isInteger(item.expect.price_cents));
-      assert.ok(item.expect.price_cents >= min * 100 && item.expect.price_cents <= max * 100);
-      if (context.budget_cents !== null) assert.ok(item.expect.price_cents <= context.budget_cents);
+      assert.ok(item.expect.price_cents >= min && item.expect.price_cents <= max);
+      if (item.id === "over-budget") assert.ok(item.expect.price_cents > context.budget_cents);
       const at = Date.parse(item.expect.available_at);
       assert.match(item.expect.available_at, /Z$/);
       assert.ok(at >= Date.parse(context.received_at) - 60_000, 'Offer time before the reply');

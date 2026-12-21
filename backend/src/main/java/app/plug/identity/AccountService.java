@@ -49,7 +49,7 @@ public class AccountService {
         requirePublishedConsent(consentVersion);
         UserRow user = identities.createUser(AccountType.GUEST);
         identities.recordConsent(user.id(), consentVersion, requestId);
-        audit.record(user.id(), AccountType.GUEST.storage(), "account.created", "user", user.id(), "guest");
+        audit.recordChange(user.id(), AccountType.GUEST.storage(), "account.created", "user", user.id(), "guest");
         return issueFor(user, false);
     }
 
@@ -70,12 +70,11 @@ public class AccountService {
                 consentVersion, caller, requestId, intent);
     }
 
-    @Transactional
     public SignIn verifyPhone(String challengeId, String code, String consentVersion,
             PlugPrincipal caller, String addressPrefix, String requestId, String intent) {
         requirePublishedConsent(consentVersion);
-        String phoneHash = phones.verify(challengeId, code, addressPrefix);
-        return completeSignIn(AccountType.PHONE, phoneHash, consentVersion, caller, requestId, intent);
+        return phones.verifyAndSignIn(challengeId, code, addressPrefix,
+                phoneHash -> completeSignIn(AccountType.PHONE, phoneHash, consentVersion, caller, requestId, intent));
     }
 
     // The three-way decision every verified sign-in makes. Written once so the Apple path
@@ -117,7 +116,7 @@ public class AccountService {
             // under the weaker guest identity stops working (manual.docx 25.2). The user
             // id does not change, so nothing the guest started is lost.
             sessions.revokeAllForUser(guest.id(), AccountType.GUEST, "security_change");
-            audit.record(guest.id(), type.storage(), "account.upgraded", "user", guest.id(), type.storage());
+            audit.recordChange(guest.id(), type.storage(), "account.upgraded", "user", guest.id(), type.storage());
             log.info("account_upgraded user={} to={}", PlugPrincipal.hashForLogging(guest.id()), type.storage());
             return issueFor(identities.findUser(guest.id()).orElseThrow(), false);
         }
@@ -129,9 +128,9 @@ public class AccountService {
                 if ("sign_up".equals(intent)) { throw alreadyRegistered(); }
                 throw ApiException.conflict("That sign-in is already connected to another PLUG account.");
             }
-            audit.record(user.id(), type.storage(), "account.created", "user", user.id(), type.storage());
+            audit.recordChange(user.id(), type.storage(), "account.created", "user", user.id(), type.storage());
         } else {
-            audit.record(user.id(), type.storage(), "account.signed_in", "user", user.id(), type.storage());
+            audit.recordChange(user.id(), type.storage(), "account.signed_in", "user", user.id(), type.storage());
         }
         identities.recordConsent(user.id(), consentVersion, requestId);
         return issueFor(user, false);

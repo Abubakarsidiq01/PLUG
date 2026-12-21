@@ -51,11 +51,6 @@ public class AccountSafetyController {
         return result;
     }
 
-    private void key(String key) {
-        if (key == null || !key.matches("[A-Za-z0-9_-]{16,128}"))
-            throw ApiException.validation("Idempotency-Key", "invalid", "A retry key is required.");
-    }
-
     private void validate(JsonNode body, List<String> fields) {
         var revision = body.path("revision");
         if (!body.isObject() || body.size() != fields.size() + 1 || !revision.isIntegralNumber()
@@ -102,7 +97,7 @@ public class AccountSafetyController {
     public ObjectNode update(@AuthenticationPrincipal PlugPrincipal caller, @PathVariable String kind,
             @RequestHeader(name = "Idempotency-Key", required = false) String retry, @RequestBody JsonNode body) {
         authorize(caller);
-        key(retry);
+        IdempotencyKey.require(retry, "A retry key is required.");
         boolean privacy = kind.equals("privacy");
         validate(body, privacy ? List.of("profile_visible") : List.of("request_updates", "provider_matches", "scout_tasks"));
         var current = settings(caller.userId(), kind);
@@ -164,7 +159,7 @@ public class AccountSafetyController {
     @PutMapping("/v1/me/blocks/{ref}")
     public ObjectNode updateBlock(@AuthenticationPrincipal PlugPrincipal caller, @PathVariable String ref,
             @RequestHeader(name = "Idempotency-Key", required = false) String retry, @RequestBody JsonNode body) {
-        key(retry);
+        IdempotencyKey.require(retry, "A retry key is required.");
         validate(body, List.of("blocked"));
         String user = caller.userId();
         requests.requireCaller(caller);
@@ -204,7 +199,7 @@ public class AccountSafetyController {
     public ObjectNode report(@AuthenticationPrincipal PlugPrincipal caller,
             @RequestHeader(name = "Idempotency-Key", required = false) String retry, @RequestBody PrivateReport input) {
         authorize(caller);
-        key(retry);
+        IdempotencyKey.require(retry, "A retry key is required.");
         JsonNode body = ordered(input.body());
         String ref = body.path("reference_id").asText("");
         String subject = body.path("subject").asText("");

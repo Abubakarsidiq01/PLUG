@@ -72,8 +72,7 @@ public class RatingController {
     @Transactional
     public Receipt submit(@AuthenticationPrincipal PlugPrincipal caller, @PathVariable String id,
             @RequestHeader(name = "Idempotency-Key", required = false) String key, @RequestBody JsonNode body) {
-        if (key == null || !key.matches("[A-Za-z0-9_-]{16,128}"))
-            throw ApiException.validation("Idempotency-Key", "invalid", "A retry key is required.");
+        IdempotencyKey.require(key, "A retry key is required.");
         var score = body.path("score");
         var review = body.get("review");
         if (!body.isObject() || body.size() != (review == null ? 1 : 2) || !score.isIntegralNumber()

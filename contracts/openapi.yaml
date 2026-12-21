@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PLUG API
-  version: 0.12.0
+  version: 0.13.3
   description: >
     Phase 0 to Phase 5 contract shared by the PLUG iOS app and the modular-monolith backend.
     Source of truth for method, route, auth, request, response, enums and errors
@@ -224,8 +224,8 @@ paths:
         same expiry. One offer per provider per request, enforced by the database.
 
 
-        Validation (400, details[0].code): `over_budget` when price_cents exceeds the
-        request's budget; `outside_window` when available_at is in the past, more than 7 days
+        The budget is a target. Providers may quote above it. The customer chooses the actual offer price.
+        Validation (400, details[0].code): `outside_window` when available_at is in the past, more than 7 days
         ahead, or after the request's needed_by; `contact_in_note` when the note carries a
         phone number, email address or link. Conflicts (409): `already_offered` (a second,
         different offer; the same Idempotency-Key and body replay the first), `request_closed`
@@ -1101,19 +1101,28 @@ paths:
       operationId: getProviderReviews
       summary: Read your moderated reviews
       description: >
-        Ratings pilot only. Providers see their own history. Owner operations require MFA.
-        Decisions bind the approval to the session, case, outcome, reason and revision.
+        Ratings pilot only. Reviews are ordered by submitted_at descending, then rating_id ascending.
+        Pass the last returned rating_id as cursor to continue. A short page ends the history.
+        If a cursor is no longer visible, restart from the first page.
         Only published ratings affect the private preview. V1 offer rankings are unchanged.
       security:
         - plugSession: []
       parameters:
         - $ref: '#/components/parameters/RequestIdHeader'
+        - name: cursor
+          in: query
+          description: Last visible rating ID from the preceding page.
+          schema: { type: string, pattern: '^rat_[A-Za-z0-9-]{1,60}$' }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 50 }
       responses:
         '200':
           description: Read your moderated reviews
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProviderReviews' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -2144,6 +2153,25 @@ paths:
         '403': &denied { $ref: '#/components/responses/Forbidden' }
         '404': &missing { $ref: '#/components/responses/NotFound' }
         '429': &limit { $ref: '#/components/responses/RateLimited' }
+  /v1/live-checks/trends:
+    get:
+      operationId: getPlaceTrends
+      summary: Read typical hourly crowd or line ranges for an approved place
+      security: *session
+      parameters:
+        - { in: query, name: place_id, required: true, schema: *place }
+        - { in: query, name: topic, required: true, schema: { type: string, enum: [busy, line] } }
+      responses:
+        '200':
+          description: Prior 28 complete UTC days. One latest observation per Scout per hour of day. Median category with at least three Scouts across three days. Missing hours are unknown.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlaceTrends' }
+        '400': *invalid
+        '401': *auth
+        '403': *denied
+        '404': *missing
+        '429': *limit
   /v1/live-checks/places:
     get:
       operationId: listLivePlaces
@@ -2711,6 +2739,7 @@ components:
             - resolved
     ProviderReviews:
       type: array
+      maxItems: 50
       items:
         type: object
         additionalProperties: false
@@ -2940,6 +2969,21 @@ components:
             properties:
               place_id: *place
               name: { type: string, minLength: 1, maxLength: 120 }
+    PlaceTrends:
+      type: object
+      additionalProperties: false
+      required: [hours]
+      properties:
+        hours:
+          type: array
+          maxItems: 24
+          items:
+            type: object
+            additionalProperties: false
+            required: [hour_utc, option]
+            properties:
+              hour_utc: { type: integer, minimum: 0, maximum: 23 }
+              option: { type: string, enum: [quiet, moderate, busy, none, '1-5', '6-10', '11-15', '16-30', '31+'] }
     NowTopic: { type: string, enum: [busy, line, open, parking] }
     LiveCheckCreate:
       type: object
@@ -3119,9 +3163,9 @@ components:
         category: { $ref: '#/components/schemas/Category' }
         budget_cents:
           type: integer
-          minimum: 500
-          maximum: 500000
-          description: Upper price limit in integer cents, $5.00–$5,000.00. Requires currency.
+          minimum: 1
+          maximum: 2147483647
+          description: Target budget in positive integer cents. Requires currency.
         currency: { $ref: '#/components/schemas/Currency' }
         needed_by:
           type: string
@@ -3270,9 +3314,9 @@ components:
             an unanswered request. All other states require a concrete category.
         budget_cents:
           oneOf:
-            - { type: integer, minimum: 500, maximum: 500000 }
+            - { type: integer, minimum: 1, maximum: 2147483647 }
             - { type: 'null' }
-          description: Null means no budget filter.
+          description: Customer target in cents. Providers may quote more. Null means no target.
         currency: { $ref: '#/components/schemas/Currency' }
         needed_by:
           oneOf:
@@ -3427,7 +3471,7 @@ components:
           maxLength: 140
           description: 0.7.0. The provider's own note on an in-app offer, plain text. Never on SMS offers.
         service_name: { type: string, minLength: 1, maxLength: 80 }
-        price_cents: { type: integer, minimum: 500, maximum: 50000 }
+        price_cents: { type: integer, minimum: 1, maximum: 2147483647 }
         currency: { $ref: '#/components/schemas/Currency' }
         available_at:
           type: string
@@ -4147,7 +4191,7 @@ components:
         skill_tags: { type: array, minItems: 1, maxItems: 5, items: { $ref: '#/components/schemas/Category' } }
         budget_cents:
           oneOf:
-            - { type: integer, minimum: 500, maximum: 500000 }
+            - { type: integer, minimum: 1, maximum: 2147483647 }
             - { type: 'null' }
           description: Null when the asker set no budget.
         currency: { $ref: '#/components/schemas/Currency' }
@@ -4202,7 +4246,7 @@ components:
       additionalProperties: false
       required: [price_cents, currency, available_at]
       properties:
-        price_cents: { type: integer, minimum: 500, maximum: 50000 }
+        price_cents: { type: integer, minimum: 1, maximum: 2147483647 }
         currency: { $ref: '#/components/schemas/Currency' }
         available_at:
           type: string
@@ -4505,7 +4549,7 @@ components:
       description: >
         The grammar's verdict on one inbound SMS (contracts/messages/grammar.md). Only offer,
         decline, confirm and release touch a request, and only offer creates an offer.
-        incomplete, over_budget, outside_window, unparseable and no_open_context create
+        over_budget is historical only. incomplete, outside_window, unparseable and no_open_context create
         nothing and cost the supplier nothing. duplicate is a replayed MessageSid.
     DeliveryStatus:
       type: string

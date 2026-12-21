@@ -6,6 +6,14 @@ The shared Debug launch scheme enables requests and points to the Mac's loopback
 
 Activity links back to Ask. Provider profiles also get an Inbox tab.
 
+## Checking a place
+
+Use a pilot backend with Live Checks enabled and set `PLUG_LIVE_CHECKS_ENABLED=YES` in the app’s Debug environment. Open a directory place from Home to choose crowds, wait time, opening status or parking. A search like “parking spots at Campus Gym” can open the relevant report directly. A place name alone or a question with multiple topics leaves the choice open.
+
+Select **Set an alert** to choose the condition. A matching recent or confirmed report can trigger immediately. The app checks every minute for up to 15 minutes while the screen is active. Closing the page or changing the topic stops the watch. Background push delivery is unavailable. **Ask something else** uses the regular place question flow and has no automatic alert.
+
+A **Live Check** invites Scouts separately. To test concurrent use, start a crowd check, dismiss the place, reopen it from Home and choose parking. The original check should still be manageable from Now.
+
 ## Sign in with Apple
 
 Until configured, the Apple button explains availability and offers Google. Email uses the address as a Google sign-in hint. Only a verified provider session completes authentication. Before enabling it, provision the app identifier with Sign in with Apple, add the corresponding entitlement in `Plug/Resources/Plug.entitlements`, verify signing and set `PLUG_APPLE_SIGN_IN_ENABLED = YES`. Test the resulting login on a physical device.

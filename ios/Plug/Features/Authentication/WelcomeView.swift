@@ -79,7 +79,6 @@ struct WelcomeView: View {
         }
         .foregroundStyle(PlugTokens.Color.ink900)
         .buttonStyle(AuthActionStyle())
-        .preferredColorScheme(.light)
         .animation(.plugSheet(reduceMotion: reduceMotion), value: page)
     }
 
@@ -126,8 +125,7 @@ struct WelcomeView: View {
 
     private var header: some View {
         VStack(spacing: 12) {
-            PlugLogotype(size: 34)
-            StreetHero().frame(maxWidth: AuthLayout.contentWidth)
+            PlugLogotype(size: 54).padding(.vertical, 34)
         }
         .padding(.top, 20)
         .frame(maxWidth: .infinity)

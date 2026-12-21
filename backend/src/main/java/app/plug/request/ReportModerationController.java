@@ -69,8 +69,7 @@ public class ReportModerationController {
     private Action validate(PlugPrincipal owner, String id, String key, Decision decision) {
         approval.owner(owner);
         if (!id.matches("case_[A-Za-z0-9-]{1,60}")) throw ApiException.notFound("Case not found.");
-        if (key == null || !key.matches("[A-Za-z0-9_-]{16,128}"))
-            throw ApiException.validation("Idempotency-Key", "invalid", "Supply a retry key.");
+        IdempotencyKey.require(key, "Supply a retry key.");
         if (!"substantiated".equals(decision.outcome()) && !"dismissed".equals(decision.outcome()))
             throw ApiException.validation("outcome", "invalid", "Choose a report outcome.");
         if (decision.revision() < 1)

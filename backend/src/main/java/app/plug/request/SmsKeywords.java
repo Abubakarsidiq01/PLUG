@@ -44,7 +44,7 @@ final class SmsKeywords {
         if (pauseHours < 1) throw new IllegalStateException("grammar.v1.json pause_hours is missing");
     }
 
-    private static Set<String> words(JsonNode keywords, String name) {
+    static Set<String> words(JsonNode keywords, String name) {
         Set<String> set = new HashSet<>();
         for (JsonNode word : keywords.path(name)) set.add(word.asText());
         if (set.isEmpty()) throw new IllegalStateException("grammar.v1.json keywords." + name + " is missing");

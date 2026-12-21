@@ -70,8 +70,12 @@ class SmsReplyParserTest {
         var outreach = SmsReplyParser.Context.outreach(50000, Instant.parse("2026-10-09T23:30:00Z"), "America/Chicago", now);
         assertThat(parser.parse("YES 5 1:00pm", outreach).priceCents()).isEqualTo(500);
         assertThat(parser.parse("YES $500.00 now", outreach).availableAt()).isEqualTo(now);
-        assertThat(parser.parse("YES $500.01 now", outreach).result()).isEqualTo("unparseable");
-        assertThat(parser.parse("YES 4.99 now", outreach).result()).isEqualTo("unparseable");
+        assertThat(parser.parse("YES $12,500.01 now", outreach).priceCents()).isEqualTo(1250001);
+        assertThat(parser.parse("YES $21474836.47 now", outreach).priceCents()).isEqualTo(Integer.MAX_VALUE);
+        assertThat(parser.parse("YES $21474836.48 now", outreach).result()).isEqualTo("unparseable");
+        assertThat(parser.parse("YES 0.01 now", outreach).priceCents()).isEqualTo(1);
+        assertThat(parser.parse("YES 12,50 now", outreach).result()).isEqualTo("unparseable");
+        assertThat(parser.parse("YES 0 now", outreach).result()).isEqualTo("unparseable");
         assertThat(parser.parse("YES 30 99:00", outreach).result()).isEqualTo("unparseable");
         assertThat(parser.parse("YES 3 PM", outreach).result()).isEqualTo("incomplete");
     }

@@ -141,7 +141,7 @@ public class RequestService {
             jdbc.update("INSERT INTO requests(id,user_id,text,status,clarification_id,clarification_options,"
                     + "created_at,updated_at,expires_at) VALUES(?,?,?,?,?,?::jsonb,?,?,?)", id, caller.userId(), text,
                     clarification == null ? "submitted" : "draft", clarification,
-                    clarification == null ? null : json(extracted.clarificationOptions()), time(now), time(now), time(expires));
+                    clarification == null ? null : encode(extracted.clarificationOptions()), time(now), time(now), time(expires));
             jdbc.update("INSERT INTO request_constraints(request_id,category,service_name,skill_tags,licence_required,"
                     + "budget_cents,currency,needed_by,max_distance_m,latitude,longitude,precision) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", id,
                     constraints.category(), constraints.serviceName(), constraints.skillTags().toArray(String[]::new),
@@ -153,7 +153,7 @@ public class RequestService {
         }
     }
     public Resource get(PlugPrincipal caller, String id) {
-        return transaction.execute(ignored -> { lockOwned(caller, id); expire(id); return read(id); });
+        return transaction.execute(ignored -> { lockOwned(caller, id); return expireAndRead(id); });
     }
     public Resource clarify(PlugPrincipal caller, String id, String key, Answer answer) {
         return transaction.execute(ignored -> {
@@ -162,8 +162,7 @@ public class RequestService {
             lockOwned(caller, id);
             Resource replay = replay(caller, "clarify:" + id, key, answer, Resource.class);
             if (replay != null) return replay;
-            expire(id);
-            Resource current = read(id);
+            Resource current = expireAndRead(id);
             if (!current.status().equals("draft") || !current.clarification().clarificationId().equals(answer.clarificationId())) {
                 throw stateConflict("clarification_id", "not_awaiting_clarification", "This request is not awaiting that clarification.");
             }
@@ -183,8 +182,7 @@ public class RequestService {
     public Resource cancel(PlugPrincipal caller, String id) {
         return transaction.execute(ignored -> {
             lockOwned(caller, id);
-            expire(id);
-            Resource current = read(id);
+            Resource current = expireAndRead(id);
             if (current.status().equals("canceled")) return current;
             if (!RequestStateMachine.allows(current.status(), "canceled", false)) {
                 throw stateConflict("request_id", "not_cancelable", "This request can no longer be canceled.");
@@ -217,8 +215,7 @@ public class RequestService {
             // Before the ownership check, so probing other people's ids spends the caller's budget.
             limit(limiter, "select:" + caller.userId(), 10);
             lockOwned(caller, id);
-            expire(id);
-            String state = status(id);
+            String state = expireAndRead(id).status();
             if (List.of("user_selected", "confirmed", "completed").contains(state)) {
                 throw stateConflict("offer_id", "already_selected", "You already chose an offer for this request.");
             }
@@ -277,7 +274,7 @@ public class RequestService {
             // Request first, then match: the same order every request-level writer uses.
             jdbc.queryForList("SELECT id FROM requests WHERE id=? FOR UPDATE", id);
             jdbc.queryForList("SELECT match_id FROM request_matches WHERE match_id=? FOR UPDATE", matchId);
-            expire(id);
+            expireAndRead(id);
             var rows = jdbc.queryForList("SELECT id,offer_id,status,confirm_by FROM request_reservations"
                     + " WHERE request_id=? AND provider_id=? ORDER BY created_at DESC,id DESC LIMIT 1", id, provider);
             if (rows.isEmpty()) throw stateConflict("match_id", "no_reservation", "There is no reservation waiting for you.");
@@ -330,17 +327,14 @@ public class RequestService {
             jdbc.queryForList("SELECT id FROM requests WHERE id=? FOR UPDATE", id);
             var match = jdbc.queryForMap("SELECT distance_m,declined_at FROM request_matches WHERE match_id=? FOR UPDATE",
                     matched.getFirst());
-            expire(id);
+            Resource current = expireAndRead(id);
             // A declined match is closed to this provider (contract 0.7.1 declineMatch).
-            if (!LIVE.contains(status(id)) || match.get("declined_at") != null) {
+            if (!LIVE.contains(current.status()) || match.get("declined_at") != null) {
                 throw stateConflict("request_id", "request_closed", "This request has closed.");
             }
-            Constraints c = read(id).constraints();
+            Constraints c = current.constraints();
             Instant now = clock.instant();
             Instant available = input.availableAt();
-            if (c.budgetCents() != null && input.priceCents() > c.budgetCents()) {
-                throw ApiException.validation("price_cents", "over_budget", "That is above the customer's budget.");
-            }
             if (available.isBefore(now) || available.isAfter(now.plus(Duration.ofDays(7)))
                     || (c.neededBy() != null && available.isAfter(c.neededBy()))) {
                 throw ApiException.validation("available_at", "outside_window", "Choose a time before the customer needs it.");
@@ -383,7 +377,7 @@ public class RequestService {
             var row = jdbc.queryForMap("SELECT declined_at FROM request_matches WHERE match_id=? FOR UPDATE", matchId);
             // Declining again returns the first decline unchanged.
             if (row.get("declined_at") != null) return inboxItem(caller.userId(), matchId);
-            expire(id);
+            expireAndRead(id);
             boolean offered = jdbc.queryForObject("SELECT count(*) FROM request_offers WHERE request_id=? AND provider_id=?",
                     Integer.class, id, caller.userId()) > 0;
             if (offered || !LIVE.contains(status(id))) throw stateConflict("match_id", "request_closed", "This request has closed.");
@@ -443,7 +437,7 @@ public class RequestService {
     }
 
     private void closeOffers(String id, String provider, Instant now) {
-        expire(id);
+        expireAndRead(id);
         jdbc.update("UPDATE request_offers o SET withdrawn_at=? WHERE request_id=? AND provider_id=? AND withdrawn_at IS NULL"
                 + " AND NOT EXISTS (SELECT 1 FROM request_reservations v WHERE v.offer_id=o.id AND v.status='confirmed')",
                 time(now), id, provider);
@@ -464,33 +458,32 @@ public class RequestService {
             if (jdbc.queryForObject("SELECT count(*) FROM provider_profiles WHERE user_id=?", Integer.class, caller.userId()) == 0) {
                 throw ApiException.notFound("You have not offered a service yet.");
             }
-            // The first sort key is inboxItem's "open", in SQL, so the 50 kept are the right 50.
-            List<String> ids = jdbc.queryForList("SELECT m.match_id FROM request_matches m JOIN requests r ON r.id=m.request_id"
-                    + " WHERE m.provider_id=? AND NOT m.safety_closed AND m.notified_at>? ORDER BY (m.replied_at IS NULL AND m.notified_at>?"
-                    + " AND r.status IN ('submitted','routed','awaiting_responses','ranked') AND NOT EXISTS (SELECT 1 FROM request_offers o"
-                    + " WHERE o.request_id=m.request_id AND o.provider_id=m.provider_id)"
-                    + " AND NOT EXISTS (SELECT 1 FROM request_reservations v WHERE v.request_id=m.request_id)) DESC,m.notified_at DESC,m.match_id LIMIT 50",
-                    String.class, caller.userId(), time(now.minus(Duration.ofDays(7))), time(now.minus(REPLY_WINDOW)));
-            return new RequestPayloads.ProviderInbox(ids.stream().map(id -> inboxItem(caller.userId(), id)).toList(),
-                    MatchService.NOTIFICATIONS_PER_HOUR);
+            // Rank before limiting so an older open match cannot be displaced by a closed one.
+            var items = jdbc.query(INBOX_SELECT + """
+                    WHERE m.provider_id=? AND NOT m.safety_closed AND m.notified_at>?
+                    ORDER BY (m.replied_at IS NULL AND m.notified_at>?
+                        AND r.status IN ('submitted','routed','awaiting_responses','ranked')
+                        AND o.id IS NULL AND v.id IS NULL AND other.chosen IS NULL) DESC,
+                        m.notified_at DESC,m.match_id LIMIT 50
+                    """, (rs, row) -> inboxRow(rs, now), caller.userId(),
+                    time(now.minus(Duration.ofDays(7))), time(now.minus(REPLY_WINDOW)));
+            return new RequestPayloads.ProviderInbox(items, MatchService.NOTIFICATIONS_PER_HOUR);
         });
     }
     /// Contract 0.7.1: respond_by is notified_at plus this outreach reply window.
     static final Duration REPLY_WINDOW = Duration.ofMinutes(5);
     /// The provider's view of one match: never the asker's words, location or identity.
     RequestPayloads.InboxItem inboxItem(String provider, String matchId) {
-        MatchRow match = jdbc.queryForObject("SELECT m.request_id,m.distance_m,m.notified_at,m.declined_at,r.status,r.updated_at,r.expires_at,"
-                + "c.service_name,c.skill_tags,c.budget_cents,c.currency,c.needed_by FROM request_matches m"
-                + " JOIN requests r ON r.id=m.request_id JOIN request_constraints c ON c.request_id=m.request_id"
-                + " WHERE m.match_id=? AND m.provider_id=?", (rs, row) -> new MatchRow(rs.getString("request_id"),
-                        rs.getInt("distance_m"), instant(rs, "notified_at"), instant(rs, "declined_at"), rs.getString("status"),
-                        instant(rs, "updated_at"), instant(rs, "expires_at"), rs.getString("service_name"),
-                        List.of((String[]) rs.getArray("skill_tags").getArray()), (Integer) rs.getObject("budget_cents"),
-                        rs.getString("currency"), instant(rs, "needed_by")), matchId, provider);
-        String requestId = match.requestId();
-        Reservation reservation = jdbc.query("SELECT * FROM request_reservations WHERE request_id=? AND provider_id=?"
-                + " ORDER BY created_at DESC,id DESC LIMIT 1", RESERVATION_ROW, requestId, provider).stream().findFirst().orElse(null);
-        Instant now = clock.instant();
+        return jdbc.queryForObject(INBOX_SELECT + " WHERE m.match_id=? AND m.provider_id=?",
+                (rs, row) -> inboxRow(rs, clock.instant()), matchId, provider);
+    }
+
+    private static RequestPayloads.InboxItem inboxRow(ResultSet rs, Instant now) throws SQLException {
+        String requestId = rs.getString("request_id");
+        Reservation reservation = rs.getString("reservation_id") == null ? null : new Reservation(
+                rs.getString("reservation_id"), rs.getString("offer_id"), rs.getString("reservation_status"),
+                rs.getString("booking_ref"), instant(rs, "confirm_by"), instant(rs, "confirmed_at"),
+                instant(rs, "ended_at"), instant(rs, "created_at"));
         // A pending reservation past confirm_by reads as the timeout settleReservation will write, so the
         // list takes no request or match lock and never waits for the worker.
         if (reservation != null && reservation.status().equals("pending") && !now.isBefore(reservation.confirmBy())) {
@@ -498,11 +491,7 @@ public class RequestService {
                     reservation.confirmBy(), null, reservation.confirmBy(), reservation.createdAt());
         }
         // A released or timed-out offer is withdrawn but still shown, as in the contract examples.
-        Offer found = reservation != null
-                ? reservation.offerId() == null ? null
-                        : jdbc.query(OFFER_SELECT + " WHERE o.id=?", OFFER_ROW, reservation.offerId()).stream().findFirst().orElse(null)
-                : jdbc.query(OFFER_SELECT + " WHERE o.request_id=? AND o.provider_id=? ORDER BY o.observed_at DESC,o.id DESC LIMIT 1",
-                        OFFER_ROW, requestId, provider).stream().findFirst().orElse(null);
+        Offer found = rs.getString("id") == null ? null : OFFER_ROW.mapRow(rs, 0);
         // The provider sees the asker's distance only to the nearest 100 m (§25 data minimisation).
         // A portal offer's distance was rounded when it was written.
         Offer offer = found == null || found.place() == null ? found : new Offer(found.offerId(),
@@ -510,8 +499,9 @@ public class RequestService {
                         roundedDistance(found.place().distanceM())), roundedDistance(found.distanceM()), found.note(),
                 found.serviceName(), found.priceCents(), found.currency(), found.availableAt(), found.expiresAt(),
                 found.observedAt(), found.truthLabel(), found.source(), found.providerScore(), found.business());
-        Instant respondBy = match.notifiedAt().plus(REPLY_WINDOW);
-        String request = match.requestStatus();
+        Instant notifiedAt = instant(rs, "notified_at");
+        Instant respondBy = notifiedAt.plus(REPLY_WINDOW);
+        String request = rs.getString("status");
         boolean live = List.of("submitted", "routed", "awaiting_responses", "ranked").contains(request);
         // Contract 0.7.1 MatchStatus.
         String status = reservation != null ? switch (reservation.status()) {
@@ -523,20 +513,18 @@ public class RequestService {
         } : offer != null ? (request.equals("canceled") ? "closed"
                 : live && offer.expiresAt().isAfter(now) ? "offered" : "not_chosen")
         // A decline is a reply, never silence, whatever the request did afterwards.
-        : match.declinedAt() != null ? "declined"
+        : rs.getTimestamp("declined_at") != null ? "declined"
         // Silent so far. Whether the reply window closed before the request did decides silence.
-        : silentStatus(requestId, provider, request, match.updatedAt(), match.expiresAt(), respondBy, now);
-        return new RequestPayloads.InboxItem(matchId, requestId, status, match.serviceName(), match.skillTags(),
-                match.budgetCents(), match.currency(), match.neededBy(), roundedDistance(match.distanceM()),
-                respondBy, match.notifiedAt(), offer, reservation);
+        : silentStatus(instant(rs, "chosen"), request, instant(rs, "updated_at"), instant(rs, "request_expires_at"), respondBy, now);
+        return new RequestPayloads.InboxItem(rs.getString("match_id"), requestId, status, rs.getString("match_service"),
+                List.of((String[]) rs.getArray("skill_tags").getArray()), (Integer) rs.getObject("budget_cents"),
+                rs.getString("match_currency"), instant(rs, "needed_by"), roundedDistance(rs.getInt("distance_m")),
+                respondBy, notifiedAt, offer, reservation);
     }
     /// MatchStatus for a provider who neither offered nor replied (contract 0.7.1).
-    private String silentStatus(String requestId, String provider, String request, Instant updatedAt, Instant expiresAt,
+    private static String silentStatus(Instant chosen, String request, Instant updatedAt, Instant expiresAt,
             Instant respondBy, Instant now) {
-        // When the asker first chose someone else's offer: exact, from the reservation.
-        Timestamp chosen = jdbc.queryForObject("SELECT min(created_at) FROM request_reservations WHERE request_id=?"
-                + " AND provider_id IS DISTINCT FROM ?", Timestamp.class, requestId, provider);
-        if (chosen != null) return chosen.toInstant().isBefore(respondBy) ? "not_chosen" : "expired";
+        if (chosen != null) return chosen.isBefore(respondBy) ? "not_chosen" : "expired";
         // Canceled is terminal and only transition() writes updated_at, so it is the cancel time.
         if (request.equals("canceled")) return updatedAt.isBefore(respondBy) ? "closed" : "expired";
         // Expiry is lazy, so updated_at is when someone looked; the request ended no later than that or
@@ -549,8 +537,6 @@ public class RequestService {
         if (!List.of("submitted", "routed", "awaiting_responses", "ranked").contains(request)) return "closed";
         return now.isBefore(respondBy) ? "open" : "expired";
     }
-    private record MatchRow(String requestId, int distanceM, Instant notifiedAt, Instant declinedAt, String requestStatus,
-            Instant updatedAt, Instant expiresAt, String serviceName, List<String> skillTags, Integer budgetCents, String currency, Instant neededBy) {}
     private static int roundedDistance(int metres) { return (int) Math.min(80_000, Math.round(metres / 100.0) * 100); }
     /// Release or timeout: the offer is withdrawn and the asker gets the other live offers back.
     private void endReservation(String id, String reservationId, String offerId, String outcome, Instant endedAt) {
@@ -592,8 +578,7 @@ public class RequestService {
     public Offers offers(PlugPrincipal caller, String id) {
         return transaction.execute(ignored -> {
             lockOwned(caller, id);
-            expire(id);
-            String status = status(id);
+            String status = expireAndRead(id).status();
             return new Offers(id, List.of("awaiting_responses", "ranked").contains(status) ? listOffers(id) : List.of());
         });
     }
@@ -643,7 +628,7 @@ public class RequestService {
                 + " VALUES(?,?,?,'queued',?,?,?::jsonb,?)",
                 "msg_" + UUID.randomUUID(), supplierId, template, now, requestId, encode(params), now);
     }
-    private String encode(Object value) {
+    String encode(Object value) {
         try { return mapper.writeValueAsString(value); }
         catch (com.fasterxml.jackson.core.JsonProcessingException failure) { throw new IllegalStateException("Cannot encode request"); }
     }
@@ -661,20 +646,23 @@ public class RequestService {
         RequestStateMachine.require(status(id), next, supplierEvent);
         jdbc.update("UPDATE requests SET revision=revision+1,status=?,no_result_reason=?,updated_at=? WHERE id=?", next, reason, time(clock.instant()), id);
     }
-    private void expire(String id) {
+    // Caller holds the request lock. Only an expiry transition invalidates the post-settlement snapshot.
+    private Resource expireAndRead(String id) {
         settleReservation(id);
         Resource resource = read(id);
-        if (!List.of("draft", "submitted", "routed", "awaiting_responses", "ranked").contains(resource.status())) return;
+        if (!List.of("draft", "submitted", "routed", "awaiting_responses", "ranked").contains(resource.status())) return resource;
         boolean deadline = !resource.expiresAt().isAfter(clock.instant());
         boolean offersGone = resource.status().equals("ranked") && resource.progress().offersReady() == 0;
-        if (!deadline && !offersGone) return;
+        if (!deadline && !offersGone) return resource;
         if (resource.status().equals("submitted")) transition(id, "routed", null);
         String reason = resource.status().equals("draft") ? "clarification_unanswered"
                 : resource.progress().contacted() == 0 ? "no_coverage" : "no_offers";
         transition(id, "expired", reason);
+        return read(id);
     }
     Resource read(String id) {
-        return jdbc.queryForObject("SELECT r.*,c.category,c.service_name,c.skill_tags,c.licence_required,c.budget_cents,c.currency,c.needed_by,c.max_distance_m,"
+        return jdbc.queryForObject("SELECT r.status,r.text,r.clarification_id,r.clarification_options,"
+                + "r.no_result_reason,r.created_at,r.updated_at,r.expires_at,c.category,c.service_name,c.skill_tags,c.licence_required,c.budget_cents,c.currency,c.needed_by,c.max_distance_m,"
                 + "c.latitude,c.longitude,c.precision FROM requests r JOIN request_constraints c ON c.request_id=r.id WHERE r.id=?",
                 (rs, row) -> {
                     String state = rs.getString("status");
@@ -685,7 +673,7 @@ public class RequestService {
                             rs.getString("currency"), instant(rs, "needed_by"), rs.getInt("max_distance_m"),
                             new Location(rs.getDouble("latitude"), rs.getDouble("longitude"), rs.getString("precision")));
                     Clarification question = state.equals("draft") ? new Clarification(rs.getString("clarification_id"), "category",
-                            "What should PLUG look for?", options(rs.getString("clarification_options"))) : null;
+                            "What should PLUG look for?", decodeOptions(rs.getString("clarification_options"))) : null;
                     Integer poll = switch (action) {
                         case "wait_for_offers" -> 1;
                         case "await_supplier_confirmation" -> 5;
@@ -697,7 +685,8 @@ public class RequestService {
                 }, id);
     }
     private Reservation reservation(String id) {
-        return jdbc.query("SELECT * FROM request_reservations WHERE request_id=?"
+        return jdbc.query("SELECT id,offer_id,status,booking_ref,confirm_by,confirmed_at,ended_at,created_at"
+                + " FROM request_reservations WHERE request_id=?"
                 + " ORDER BY (status IN ('pending','confirmed')) DESC,created_at DESC,id DESC LIMIT 1",
                 RESERVATION_ROW, id).stream().findFirst().orElse(null);
     }
@@ -705,12 +694,17 @@ public class RequestService {
             rs.getString("id"), rs.getString("offer_id"), rs.getString("status"), rs.getString("booking_ref"),
             instant(rs, "confirm_by"), instant(rs, "confirmed_at"), instant(rs, "ended_at"), instant(rs, "created_at"));
     private Progress progress(String id) {
-        Integer contacted = jdbc.queryForObject("SELECT (SELECT count(*) FROM request_seed_work WHERE request_id=?)"
-                + " + (SELECT count(*) FROM request_matches WHERE request_id=?)", Integer.class, id, id);
-        Integer replied = jdbc.queryForObject("SELECT (SELECT count(*) FROM request_seed_work WHERE request_id=? AND replied_at IS NOT NULL)"
-                + " + (SELECT count(*) FROM request_matches WHERE request_id=? AND replied_at IS NOT NULL)", Integer.class, id, id);
-        Integer offers = jdbc.queryForObject("SELECT count(*) FROM request_offers WHERE request_id=? AND expires_at>? AND withdrawn_at IS NULL", Integer.class, id, time(clock.instant()));
-        return new Progress(contacted, replied, offers);
+        return jdbc.queryForObject("""
+                SELECT count(*) AS contacted, count(replied_at) AS replied,
+                       (SELECT count(*) FROM request_offers
+                        WHERE request_id=? AND expires_at>? AND withdrawn_at IS NULL) AS offers_ready
+                FROM (
+                    SELECT replied_at FROM request_seed_work WHERE request_id=?
+                    UNION ALL
+                    SELECT replied_at FROM request_matches WHERE request_id=?
+                ) contacts
+                """, (rs, row) -> new Progress(rs.getInt("contacted"), rs.getInt("replied"), rs.getInt("offers_ready")),
+                id, time(clock.instant()), id, id);
     }
     private List<Offer> listOffers(String id) {
         return jdbc.query(OFFER_SELECT + " WHERE o.request_id=? AND o.expires_at>? AND o.withdrawn_at IS NULL"
@@ -718,12 +712,40 @@ public class RequestService {
     }
     /// Seed offers take their place and distance from the seed work; portal offers have neither and
     /// carry their own rounded distance.
-    private static final String OFFER_SELECT = "SELECT o.*,p.name,p.address,COALESCE(w.distance_m,o.distance_m) AS offer_distance_m,"
+    private static final String OFFER_FIELDS = "o.id,o.place_id,o.note,o.service_name,o.price_cents,o.currency,"
+            + "o.available_at,o.expires_at,o.observed_at,o.truth_label,o.source,p.name,p.address,COALESCE(w.distance_m,o.distance_m) AS offer_distance_m,"
             + "b.business,COALESCE(ps.completed_jobs, (SELECT count(*) FROM request_reservations v JOIN requests r ON r.id=v.request_id"
-            + " WHERE v.provider_id=o.supplier_id AND v.status='confirmed' AND r.status='completed')) AS completed_jobs,ps.trust_score"
-            + " FROM request_offers o LEFT JOIN places p ON p.id=o.place_id"
+            + " WHERE v.provider_id=o.supplier_id AND v.status='confirmed' AND r.status='completed')) AS completed_jobs,ps.trust_score";
+    private static final String OFFER_JOINS = " LEFT JOIN places p ON p.id=o.place_id"
             + " LEFT JOIN request_seed_work w ON w.request_id=o.request_id AND w.place_id=o.place_id"
             + " LEFT JOIN provider_profiles b ON b.user_id=o.provider_id LEFT JOIN provider_scores ps ON ps.user_id=o.provider_id";
+    private static final String OFFER_SELECT = "SELECT " + OFFER_FIELDS + " FROM request_offers o" + OFFER_JOINS;
+
+    // At most one row per match. A reservation pins the original offer even after withdrawal.
+    // Only the time of another provider's selection may affect the silent-match status.
+    private static final String INBOX_SELECT = """
+            SELECT m.match_id,m.request_id,m.distance_m,m.notified_at,m.declined_at,r.status,r.updated_at,r.expires_at AS request_expires_at,
+                   c.service_name AS match_service,c.skill_tags,c.budget_cents,c.currency AS match_currency,c.needed_by,
+                   v.id AS reservation_id,v.offer_id,v.status AS reservation_status,v.booking_ref,v.confirm_by,
+                   v.confirmed_at,v.ended_at,v.created_at,other.chosen,
+            """ + OFFER_FIELDS + """
+             FROM request_matches m
+             JOIN requests r ON r.id=m.request_id
+             JOIN request_constraints c ON c.request_id=m.request_id
+             LEFT JOIN LATERAL (
+                 SELECT id,offer_id,status,booking_ref,confirm_by,confirmed_at,ended_at,created_at
+                 FROM request_reservations WHERE request_id=m.request_id AND provider_id=m.provider_id
+                 ORDER BY created_at DESC,id DESC LIMIT 1
+             ) v ON true
+             LEFT JOIN LATERAL (
+                 SELECT min(created_at) AS chosen FROM request_reservations
+                 WHERE request_id=m.request_id AND provider_id IS DISTINCT FROM m.provider_id
+             ) other ON true
+             LEFT JOIN request_offers o ON o.id = CASE WHEN v.id IS NOT NULL THEN v.offer_id ELSE (
+                 SELECT id FROM request_offers WHERE request_id=m.request_id AND provider_id=m.provider_id
+                 ORDER BY observed_at DESC,id DESC LIMIT 1
+             ) END
+            """ + OFFER_JOINS + "\n";
     private static final org.springframework.jdbc.core.RowMapper<Offer> OFFER_ROW = (rs, row) -> new Offer(rs.getString("id"),
             rs.getString("place_id") == null ? null
                     : new Place(rs.getString("place_id"), rs.getString("name"), rs.getString("address"), rs.getInt("offer_distance_m")),
@@ -733,11 +755,7 @@ public class RequestService {
             // Seeded demo suppliers have no completed PLUG jobs: New, never a zero.
             RequestPayloads.ProviderScore.of(rs.getInt("completed_jobs"), (Integer) rs.getObject("trust_score")),
             BusinessProfiles.read(rs.getString("business")));
-    private String json(List<Option> options) {
-        try { return mapper.writeValueAsString(options); }
-        catch (com.fasterxml.jackson.core.JsonProcessingException failure) { throw new IllegalStateException("options"); }
-    }
-    private List<Option> options(String stored) {
+    List<Option> decodeOptions(String stored) {
         try { return List.of(mapper.readValue(stored, Option[].class)); }
         catch (com.fasterxml.jackson.core.JsonProcessingException failure) { throw new IllegalStateException("options"); }
     }
@@ -771,8 +789,7 @@ public class RequestService {
                         (Object) done.toArray(String[]::new));
                 if (ids.isEmpty()) return null;
                 String id = ids.getFirst();
-                expire(id);
-                Resource resource = read(id);
+                Resource resource = expireAndRead(id);
                 switch (resource.status()) {
                     case "submitted" -> route(resource);
                     case "routed" -> transition(id, "awaiting_responses", null);

@@ -81,8 +81,7 @@ public class RequestRecoveryController {
     private Action validate(PlugPrincipal owner, String id, String key, Decision decision) {
         approval.owner(owner);
         if (!id.matches("req_[A-Za-z0-9-]{1,60}")) throw ApiException.notFound("Request not found.");
-        if (key == null || !key.matches("[A-Za-z0-9_-]{16,128}"))
-            throw ApiException.validation("Idempotency-Key", "invalid", "Supply a retry key.");
+        IdempotencyKey.require(key, "Supply a retry key.");
         if (!"retry_routing".equals(decision.action()))
             throw ApiException.validation("action", "invalid", "Only a routing retry is supported.");
         if (decision.revision() < 1)

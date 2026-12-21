@@ -1,5 +1,8 @@
 package app.plug.request;
 
+import app.plug.foundation.ExternalCall;
+import io.micrometer.observation.ObservationRegistry;
+import org.springframework.beans.factory.annotation.Autowired;
 import app.plug.request.LiveCheckPolicy.Topic;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -17,6 +20,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 /// Pull one operator-configured public catalog. Never construct an upstream request from an Ask.
 /// All request handlers use the in-memory snapshot, including when the provider is unavailable.
 final class PlaceWebFeed {
+    @Autowired private ObservationRegistry observations = ObservationRegistry.NOOP;
+
     private static final int MAX_BYTES = 262144;
     private static final int MAX_AGE_SECONDS = 86400;
     private final ObjectMapper mapper;
@@ -51,7 +56,7 @@ final class PlaceWebFeed {
                 return;
             }
             var connection = (HttpsURLConnection) uri.toURL().openConnection();
-            try {
+            try (var call = ExternalCall.start(observations, ExternalCall.Operation.PLACE_FEED)) {
                 connection.setInstanceFollowRedirects(false);
                 connection.setUseCaches(false);
                 connection.setConnectTimeout(2000);
@@ -60,6 +65,7 @@ final class PlaceWebFeed {
                 if (connection.getResponseCode() != 200) throw new IOException("Feed unavailable");
                 try (InputStream data = connection.getInputStream()) {
                     replace(data.readNBytes(MAX_BYTES + 1));
+                    call.success();
                 }
             } finally {
                 connection.disconnect();

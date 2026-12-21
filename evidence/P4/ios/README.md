@@ -27,7 +27,7 @@ The local database has one Market Square and two Riverside Market branches. Ask 
 
 ## Connected local checks
 
-Start `tools/run-phase4-local.sh` with Docker running. It builds the local API, creates a disposable PostGIS database on port 55441 and adds one synthetic place. The API listens on loopback port 18089. Stopping the script discards the test database. Keep the release flag off.
+Start `tools/run-phase4-local.sh` with Docker running. It builds the local API, creates a disposable PostGIS database on port 55441 and adds five synthetic places, including two branches with the same base name. The API listens on loopback port 18089. Stopping the script discards the test database. Keep the release flag off.
 
 For a Debug simulator launch, set `PLUG_API_URL=http://127.0.0.1:18089`, `PLUG_REQUESTS_V2_ENABLED=YES` and `PLUG_LIVE_CHECKS_ENABLED=YES`. Open Ask → Know before you go → Live Checks & Scout. Guest sessions can ask. Only signed-in members can enroll as Scouts.
 
@@ -36,7 +36,8 @@ Run the following in a second shell while the local pilot is running.
 ```sh
 node tools/p4-local-admission.mjs
 TEST_RUNNER_PLUG_P4_LOCAL_CHECKS=YES TEST_RUNNER_PLUG_P3_LOCAL_BOOKING=YES TEST_RUNNER_PLUG_INTEGRATION_API_URL=http://127.0.0.1:18089 tools/ios-test.sh unit
-PLUG_DATABASE_URL=jdbc:postgresql://127.0.0.1:55441/plug_test PLUG_DATABASE_USER=plug PLUG_DATABASE_PASSWORD=local-test-only ./backend/dev databaseTest --tests '*LiveCheckDatabaseTest'
+# Run destructive database tests separately from the pilot.
+tools/test-postgis.sh
 ```
 
 The concurrency check sends four simultaneous retries, then races four independent starts for the remaining three slots. The database suite uses separate accounts with a test-only member role. It covers owner access, eligibility, skipped invitations, the hourly cap, credit replay, one reward per place per hour, expiry and opt-out. Never run these tests against staging or a shared database.
@@ -52,3 +53,10 @@ The following simulator tests passed separately on December 13, 2026.
 - `testLiveCheckUnknownBeforeWeb` checks ordering and refresh on a closed Live Check.
 
 The database tests inject a time-stamped catalog entry. They verify that no pre-window web result appears, human answers take precedence, disagreement stays Unknown and a malformed feed clears the fallback. Six prohibited Ask cases returned 422 and recorded refusal reasons without creating an Ask or Live Check. These are targeted regression tests. The full staging abuse review remains pending.
+
+
+## December 19, 2026 comparison pilot
+
+The connected local run passed all 111 PlugTests with both integration flags enabled. In the simulator, `testComparePlacesWithoutInvitingScouts` showed Unknown for Market Square and Quiet for East Market. The primary place stayed identified on the Live Check action. Separate scenarios passed for start, recovery and stop, the unverified fallback, and Scout opt-in, credit and opt-out. To repeat the comparison, run `tools/ios-test.sh ui PlugUITests/RequestScreenshotTests/testComparePlacesWithoutInvitingScouts`. These are synthetic conditions. No real-world wait time was measured.
+
+The isolated backend run with `PLUG_LOCAL_WEBHOOK_DRILL=YES tools/test-postgis.sh` passed 362 tests with zero skipped. The simulated retry drill processed 6,000 deliveries, recorded 60 transitions and recognized 5,940 duplicates. No external carrier was used.

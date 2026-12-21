@@ -1,6 +1,5 @@
 package app.plug.request;
 
-import app.plug.foundation.ApiException;
 import app.plug.request.RequestPayloads.Answer;
 import app.plug.request.RequestPayloads.AskBody;
 import app.plug.request.RequestPayloads.AskResult;
@@ -25,15 +24,10 @@ public class AskController {
     private final AskService asks;
     public AskController(AskService asks) { this.asks = asks; }
 
-    private static void validateKey(String key) {
-        if (key == null || !key.matches("[A-Za-z0-9_-]{16,128}")) {
-            throw ApiException.validation("Idempotency-Key", "invalid", "Provide a valid idempotency key.");
-        }
-    }
     @PostMapping
     ResponseEntity<AskResult> create(@AuthenticationPrincipal PlugPrincipal caller,
             @RequestHeader(value = "Idempotency-Key", required = false) String key, @Valid @RequestBody AskBody body) {
-        validateKey(key);
+        IdempotencyKey.require(key);
         return ResponseEntity.status(201).body(asks.create(caller, key, body));
     }
     @GetMapping("/{id}")
@@ -43,7 +37,7 @@ public class AskController {
     @PostMapping("/{id}/clarifications")
     AskResult clarify(@AuthenticationPrincipal PlugPrincipal caller, @PathVariable String id,
             @RequestHeader(value = "Idempotency-Key", required = false) String key, @Valid @RequestBody Answer answer) {
-        validateKey(key);
+        IdempotencyKey.require(key);
         return asks.clarify(caller, id, key, answer);
     }
 }

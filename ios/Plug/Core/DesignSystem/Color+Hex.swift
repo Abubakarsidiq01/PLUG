@@ -1,14 +1,18 @@
 import SwiftUI
+import UIKit
 
-// Backs the hex literals in the generated Tokens.swift (design/generate-tokens.mjs).
-// Tokens are RGB only per design/tokens.json — no alpha channel in the source file.
 extension Color {
-    init(hex: String) {
-        var value: UInt64 = 0
-        Scanner(string: hex).scanHexInt64(&value)
-        let r = Double((value >> 16) & 0xFF) / 255
-        let g = Double((value >> 8) & 0xFF) / 255
-        let b = Double(value & 0xFF) / 255
-        self.init(red: r, green: g, blue: b)
+    init(hex: String, dark: String) {
+        let day = UIColor(plugHex: hex)
+        let night = UIColor(plugHex: dark)
+        self.init(uiColor: UIColor { $0.userInterfaceStyle == .dark ? night : day })
+    }
+}
+
+private extension UIColor {
+    convenience init(plugHex: String) {
+        let value = UInt32(plugHex, radix: 16) ?? 0
+        self.init(red: CGFloat(value >> 16) / 255, green: CGFloat((value >> 8) & 255) / 255,
+                  blue: CGFloat(value & 255) / 255, alpha: 1)
     }
 }

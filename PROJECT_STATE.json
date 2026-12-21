@@ -1,7 +1,7 @@
 {
   "schema_version": "plug-state/1",
   "product": "PLUG",
-  "updated_at": "2026-12-19T21:47:29+00:00",
+  "updated_at": "2026-12-21T01:51:49+00:00",
   "updated_by": "person_one (sole owner, iOS first)",
   "completed_phases": [
     "P0",
@@ -338,7 +338,7 @@
   ],
   "do_not_touch": [],
   "open_risks": [
-    "Know before you go (PR #64): place search text and the approximate coordinates of a nearby search go to Apple MapKit on the phone, before any ask is sent. The privacy notice must disclose this before launch; the legal documents were not edited.",
+    "Know before you go (PR #64): place search text and the approximate coordinates of a nearby search go to Apple MapKit on the phone, before any ask is sent. The private iOS and web drafts now disclose this. Final privacy approval and consent review remain open.",
     "Bruno audit exception (approved by the owner 2026-11-17, review 2026-12-01): GHSA-fc5q-39xc-vjpf picomatch ReDoS has no patched release. tools/bruno/audit-gate.cjs allows only this ID. It is not reachable: Bruno uses jscodeshift's core API, and picomatch is loaded only by jscodeshift's CLI Runner. Remove when picomatch ships a patched release.",
     "Own-words skills (ADR-011) are matched by simple keywords and are not reviewed; a provider can describe a lawful skill vaguely or misleadingly. The restricted-intent policy and listed-skill rule guard them, but popular labels should be reviewed and promoted into skills.yaml through vocabulary_gaps.",
     "Scope is open to any lawful service and any public place; the restricted-intent policy is now the only refusal path. It is rule-based, has 46 labelled vectors plus backend tests, and has not been red-teamed by a second person (Person Two P2.S11).",
@@ -1022,6 +1022,31 @@
       "results": "104 iOS tests, 115 backend tests, 10 backend contract tests, 16 database tests and 636 schema tests passed. Web typecheck and both Java style checks passed.",
       "evidence": "evidence/P4/ios/README.md",
       "pending": "External CI, contract merge, APNs, full abuse review, final device checks."
+    },
+    "ios_appearance": {
+      "date": "2026-12-19",
+      "scope": "System, Light and Dark in Profile, adaptive branding, circular theme reveal, animated checkmarks and list removals with Reduce Motion support.",
+      "verification": "112 iOS tests, appearance and Scout UI tests, SwiftLint and 798 contract tests passed.",
+      "pending": "Review motion and haptics on physical devices."
+    },
+    "ios_question_alerts": {
+      "date": "2026-12-20",
+      "scope": "Directory places open with a question picker. Explicit search topics carry into the report. Users choose conditions for parking, crowd, wait and opening status. A different topic can be checked while Now manages an active Live Check. Provider setup explains missing fields beside Save.",
+      "verification": "24 distinct simulator journeys passed across local pilot and fixture runs including reruns after fixes. 115 iOS tests, 128 server tests, 362 database tests and 799 contract tests passed. One database drill skipped. SwiftLint clean.",
+      "pending": "Watch checks run on the active page for up to 15 minutes. Free text uses ordinary Ask. Production identity, messaging and physical device checks remain open."
+    },
+    "ios_place_discovery": {
+      "date": "2026-12-20",
+      "scope": "PLUG directory search, category symbols, current request and session summaries, provider editing and hourly trends. No request text sent to Maps. The proposed 0.13.0 pilot endpoint aggregates prior UTC days and suppresses sparse hours.",
+      "verification": "113 iOS tests passed against the local pilot. Ten simulator journeys passed for gym and market reports, search, watch, comparison, branching, Live Checks, provider setup, booking, sorting and cancellation. 799 contract checks, 127 backend tests and 362 database tests passed. The opt-in webhook load drill was skipped.",
+      "pending": "Review the proposed API before rollout and verify on real devices. Historical charts require enough qualifying reports. Alerts run only on the visible detail page. No release flag changes."
+    },
+    "p4_now_comparison": {
+      "date": "2026-12-19",
+      "scope": "Private pilot only. Compare approved branches using existing NOW reports. No new location collection, invitations or credit writes from comparison.",
+      "results": "111 iOS tests against the disposable pilot, 127 backend tests, 362 isolated database tests, 764 shared contract checks and 192 browser tests passed. Simulator comparison, start and stop, unverified fallback and Scout credit passed.",
+      "evidence": "evidence/P4/ios/README.md",
+      "pending": "Release flag remains off. See docs/roadmap/now-visit-planning.md for source, staging, device and consent checks."
     },
     "p4_web_and_safety": {
       "date": "2026-12-13",

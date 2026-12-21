@@ -59,13 +59,13 @@ try {
   });
   if (iosProvider) {
     const request = await call('customer', '/requests', {
-      text: 'Barber under $35 in 24 hours', location: { ...location, latitude: 47 }
+      text: 'Barber under $30 in 24 hours', location: { ...location, latitude: 47 }
     }, 201);
     const path = '/requests/' + request.request_id;
     await waitFor('provider offer', async () => (await call('customer', path)).status === 'ranked');
     const { offers } = await call('customer', path + '/offers');
     assert.equal(offers.length, 1);
-    assert.equal(offers[0].price_cents, 3000);
+    assert.equal(offers[0].price_cents, 1250000);
     const selected = await call('customer', path + '/select', { offer_id: offers[0].offer_id });
     assert.equal(selected.reservation.status, 'pending');
     const result = await waitFor('iOS confirmation', async () => {
@@ -76,9 +76,9 @@ try {
   } else if (companion) {
     const inbox = '/providers/me/inbox';
     const match = await waitFor('iOS customer', async () =>
-      (await call('provider', inbox)).items.find(item => item.status === 'open' && item.budget_cents === 3500));
+      (await call('provider', inbox)).items.find(item => item.status === 'open' && item.budget_cents === 3000));
     const offer = await call('provider', '/requests/' + match.request_id + '/offers', {
-      price_cents: 3000, currency: 'USD', available_at: new Date(Date.now() + 1200000).toISOString()
+      price_cents: 1250000, currency: 'USD', available_at: new Date(Date.now() + 1200000).toISOString()
     }, 201);
     await waitFor('iOS selection', async () => (await call('provider', inbox)).items.some(item =>
       item.match_id === match.match_id && item.offer?.offer_id === offer.offer_id && item.status === 'selected'));

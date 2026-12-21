@@ -37,7 +37,7 @@ class IntentAdapterTest {
     @Test void everyUntrustedProviderFailureFallsBackWithoutModelReasoning() throws Exception {
         List<String> invalid = List.of("invalid JSON", "null", "{}", "{\"ask_type\":\"guess\"}",
                 "{\"ask_type\":\"service_request\",\"skill_tags\":[],\"reasoning\":\"private model reasoning\"}",
-                "{\"ask_type\":\"service_request\",\"skill_tags\":[],\"budget_cents\":499}",
+                "{\"ask_type\":\"service_request\",\"skill_tags\":[],\"budget_cents\":0}",
                 "{\"ask_type\":\"service_request\",\"skill_tags\":[],\"budget_cents\":3500.5}",
                 "{\"ask_type\":\"service_request\",\"skill_tags\":[],\"max_distance_m\":50001}",
                 "{\"ask_type\":\"service_request\",\"skill_tags\":[],\"needed_by\":\"2026-10-01T19:00:00Z\"}",
@@ -76,6 +76,24 @@ class IntentAdapterTest {
             assertThat(ask(adapter, "Something").askType()).isEqualTo(IntentAdapter.AskType.UNCLEAR);
         }
     }
+    @Test void placeQuestionsKeepTheRequestedTopic() {
+        try (var adapter = adapter(NONE)) {
+            var custom = ask(adapter, "At Campus Gym: Is the elevator working?");
+            assertThat(custom.askType()).isEqualTo(IntentAdapter.AskType.PLACE_QUESTION);
+            assertThat(custom.placeName()).isEqualTo("Campus Gym");
+            for (String question : List.of("Is parking easy at Campus Gym right now?", "Parking spots at Campus Gym", "Is there parking at Campus Gym?",
+                    "Are there any open parking spaces near Campus Gym?")) {
+                assertThat(ask(adapter, question).askType()).isEqualTo(IntentAdapter.AskType.PLACE_QUESTION);
+                assertThat(LivePlaceReader.prompt(question)).contains(
+                        new LivePlaceReader.Prompt(LiveCheckPolicy.Topic.parking, "campus gym"));
+            }
+            assertThat(LivePlaceReader.prompt("Is Campus Gym closed?").orElseThrow().topic()).isEqualTo(LiveCheckPolicy.Topic.open);
+            assertThat(LivePlaceReader.prompt("How crowded is Campus Gym?").orElseThrow().topic()).isEqualTo(LiveCheckPolicy.Topic.busy);
+            assertThat(LivePlaceReader.prompt("Queue at Campus Gym").orElseThrow().topic()).isEqualTo(LiveCheckPolicy.Topic.line);
+            assertThat(LivePlaceReader.prompt("I need a parking lot cleaned")).isEmpty();
+        }
+    }
+
     @Test void allFourIosPlacePromptsKeepThePlaceNameWhenTheModelIsUnavailable() {
         try (var adapter = adapter(NONE)) {
             for (String prompt : List.of("How busy is %s right now?", "How long is the line at %s right now?",
@@ -219,7 +237,7 @@ class IntentAdapterTest {
             for(String text:List.of("Barber under $35.999", "Barber under $-5", "Barber under $1,00", "Barber under $10,0000",
                     "Barber under $", "Barber under $30 or $35", "Barber in 9999999 hours", "Barber in -1 minutes",
                     "Barber in 1.5 hours", "Barber in 0 minutes", "Barber in 20 minutes or in 30 minutes",
-                    "Barber under $5001", "Barber for 45 dollars or $50", "Barber in 30 minutes tomorrow", "Barber within 100 miles")) {
+                    "Barber under $21474836.48", "Barber for 45 dollars or $50", "Barber in 30 minutes tomorrow", "Barber within 100 miles")) {
                 assertThatThrownBy(()->adapter.extract(input(text))).as(text).isInstanceOf(ApiException.class);
             }
             assertThatThrownBy(()->adapter.extract(input("Barber tomorrow", "Mars/Olympus"))).isInstanceOf(ApiException.class);
@@ -234,7 +252,7 @@ class IntentAdapterTest {
                 case "timeout" -> throw new java.util.concurrent.TimeoutException();
                 case "invalid_json" -> "{bad";
                 case "unknown_field" -> "{\"ask_type\":\"service_request\",\"skill_tags\":[\"barber\"],\"reason\":\"secret\"}";
-                case "out_of_range_budget" -> "{\"ask_type\":\"service_request\",\"skill_tags\":[\"barber\"],\"budget_cents\":999999}";
+                case "out_of_range_budget" -> "{\"ask_type\":\"service_request\",\"skill_tags\":[\"barber\"],\"budget_cents\":0}";
                 case "invalid_category" -> "{\"ask_type\":\"service_request\",\"skill_tags\":[\"Plumber!\"]}";
                 default -> throw new IllegalArgumentException("Unknown fixture provider");
             };

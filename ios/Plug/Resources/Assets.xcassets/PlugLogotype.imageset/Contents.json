@@ -3,6 +3,16 @@
     {
       "filename": "plug-logotype.svg",
       "idiom": "universal"
+    },
+    {
+      "filename": "plug-logotype-dark.svg",
+      "idiom": "universal",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
     }
   ],
   "info": {

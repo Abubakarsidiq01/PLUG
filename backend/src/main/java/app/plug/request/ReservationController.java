@@ -45,9 +45,7 @@ public class ReservationController {
             @RequestHeader(value = "Idempotency-Key", required = false) String key,
             @RequestBody(required = false) RedactedBody selection) {
         JsonNode body = selection == null ? null : selection.json;
-        if (key == null || !key.matches("[A-Za-z0-9_-]{16,128}")) {
-            throw ApiException.validation("Idempotency-Key", "invalid", "Provide a valid idempotency key.");
-        }
+        IdempotencyKey.require(key);
         // OfferSelection: exactly one field, offer_id, matching the contract pattern.
         JsonNode offer = body == null || !body.isObject() || body.size() != 1 ? null : body.get("offer_id");
         if (offer == null || !offer.isTextual() || offer.asText().length() > 64 || !offer.asText().matches("off_[A-Za-z0-9-]+")) {
@@ -60,9 +58,7 @@ public class ReservationController {
             @RequestHeader(value = "Idempotency-Key", required = false) String key,
             @RequestBody(required = false) RedactedBody offer) {
         JsonNode body = offer == null ? null : offer.json;
-        if (key == null || !key.matches("[A-Za-z0-9_-]{16,128}")) {
-            throw ApiException.validation("Idempotency-Key", "invalid", "Provide a valid idempotency key.");
-        }
+        IdempotencyKey.require(key);
         // ProviderOfferCreate: price_cents, currency, available_at and an optional note, nothing else.
         if (body == null || !body.isObject()) throw ApiException.validation("body", "invalid", "Send an offer.");
         body.fieldNames().forEachRemaining(field -> {
@@ -71,8 +67,8 @@ public class ReservationController {
             }
         });
         JsonNode price = body.get("price_cents");
-        if (price == null || !price.isIntegralNumber() || !price.canConvertToInt() || price.intValue() < 500 || price.intValue() > 50000) {
-            throw ApiException.validation("price_cents", "invalid", "Enter a price from $5 to $500.");
+        if (price == null || !price.isIntegralNumber() || !price.canConvertToInt() || price.intValue() <= 0) {
+            throw ApiException.validation("price_cents", "invalid", "Enter a positive price in whole cents.");
         }
         JsonNode currency = body.get("currency");
         if (currency == null || !currency.isTextual() || !currency.asText().matches("[A-Z]{3}")) {

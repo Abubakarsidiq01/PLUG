@@ -22,7 +22,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 FIXTURES = Path(__file__).resolve().parents[3] / "fixtures"
 
@@ -149,8 +149,6 @@ class Handler(BaseHTTPRequestHandler):
         note = body.get("note")
         if note and re.search(r"@|https?:|www\.|\d{3}[ -.]?\d{3}[ -.]?\d{4}", note):
             return self.respond(fixture("requests.send-offer", "contact-in-note"), 400)
-        if item["budget_cents"] is not None and body["price_cents"] > item["budget_cents"]:
-            return self.respond(fixture("requests.send-offer", "over-budget"), 400)
         now = datetime.now(timezone.utc)
         start = datetime.fromisoformat(body["available_at"].replace("Z", "+00:00"))
         offer = fixture("requests.send-offer", "success")
@@ -386,8 +384,29 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/v1/scout/tasks":
             return self.respond({"tasks": Handler.scout_tasks.get(self.caller(), [])})
         if path == "/v1/live-checks/places":
-            return self.respond({"places": [{"place_id": "plc_demo", "name": "Market Square"}]})
+            return self.respond({"places": [{"place_id": "plc_demo", "name": "Market Square"},
+                                             {"place_id": "plc_east", "name": "East Market"}]})
+        if path == "/v1/live-checks/trends":
+            if parse_qs(urlparse(self.path).query).get("topic") == ["busy"]:
+                return self.respond({"hours": []})
+            return self.respond({"hours": [{"hour_utc": hour, "option": value} for hour, value in enumerate(
+                ["16-30", "11-15", "6-10", "1-5", "none", "none", "none", "none", "none", "none", "none", "none",
+                 "none", "1-5", "1-5", "1-5", "6-10", "6-10", "11-15", "11-15", "16-30", "16-30", "31+", "31+"])]})
         if path == "/v1/now":
+            query = parse_qs(urlparse(self.path).query)
+            if query.get("place_id") == ["plc_demo"] and query.get("topic") == ["line"]:
+                now = datetime.now(timezone.utc)
+                return self.respond({"status": "answered", "web_answer": None, "answer": {
+                    "value": "1–5 min", "summary": "Two people reported this.", "truth_label": "confirmed",
+                    "expires_at": stamp(now + timedelta(seconds=55)),
+                    "sources": [{"initials": name, "answered_at": stamp(now - timedelta(seconds=60))}
+                                for name in ["AB", "CD"]]}})
+            if query.get("place_id") == ["plc_east"] and query.get("topic") == ["busy"]:
+                now = datetime.now(timezone.utc)
+                return self.respond({"status": "answered", "web_answer": None, "answer": {
+                    "value": "Quiet", "summary": "One person reported this.", "truth_label": "confirmed",
+                    "expires_at": stamp(now + timedelta(seconds=100)),
+                    "sources": [{"initials": "AB", "answered_at": stamp(now - timedelta(seconds=20))}]}})
             return self.respond({"status": "unknown", "answer": None, "web_answer": None})
         if path == "/v1/live-checks/chk_fixture":
             if self.path.startswith("/closed-fixture/"):
@@ -413,9 +432,16 @@ class Handler(BaseHTTPRequestHandler):
                                  "verified": True, "updated_at": "2026-12-12T10:00:00Z"})
         if path == "/v1/providers/me/ratings":
             held = self.caller() in Handler.disputed
-            return self.respond([{"rating_id": "rat_demo", "submitted_at": "2026-12-12T10:00:00Z", "score": 55,
-                                  "review": None if held else "I booked a different service.",
-                                  "can_dispute": not held, "status": "held" if held else "published"}])
+            query = parse_qs(urlparse(self.path).query)
+            reviews = [{"rating_id": "rat_demo", "submitted_at": "2026-12-12T10:00:00Z", "score": 55,
+                        "review": None if held else "I booked a different service.",
+                        "can_dispute": not held, "status": "held" if held else "published"}]
+            for n in range(1, 11):
+                reviews.append({"rating_id": f"rat_old{n}", "submitted_at": f"2026-12-{12-n:02}T10:00:00Z",
+                                "score": 90, "review": f"Earlier booking {n}", "status": "published", "can_dispute": False})
+            if query.get("cursor") == ["rat_old9"]:
+                return self.respond(reviews[10:])
+            return self.respond(reviews[:int(query.get("limit", ["50"])[0])])
         if path == "/v1/providers/me":
             profile = Handler.providers.get(self.caller())
             if profile is None:

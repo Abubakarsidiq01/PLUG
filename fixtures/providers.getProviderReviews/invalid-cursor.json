@@ -1,0 +1,14 @@
+{
+  "error": {
+    "code": "validation_failed",
+    "message": "We could not accept that request.",
+    "request_id": "req_01H8XK4Q7N",
+    "details": [
+      {
+        "field": "cursor",
+        "code": "invalid",
+        "message": "Refresh your reviews to start again."
+      }
+    ]
+  }
+}

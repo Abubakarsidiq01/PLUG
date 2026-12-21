@@ -81,6 +81,23 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["Block"].waitForExistence(timeout: 8))
     }
 
+    func testAppearanceSwitchKeepsProfileAndHome() {
+        let app = launch(largest: false, live: true)
+        enterGuest(app)
+        app.buttons["navigation-profile"].tap()
+        let modes = ["system", "light", "dark"].map { app.buttons["appearance-" + $0] }
+        XCTAssertTrue(modes[0].waitForExistence(timeout: 10))
+        let initial = modes.first(where: { $0.isSelected }) ?? modes[0]
+        for mode in [modes[1], modes[2], initial] {
+            mode.tap()
+            XCTAssertTrue(until({ mode.isSelected }, timeout: 5))
+            XCTAssertTrue(app.staticTexts["Your corner of PLUG"].exists)
+            capture("settings-" + mode.identifier)
+        }
+        app.buttons["navigation-ask"].tap()
+        XCTAssertTrue(app.staticTexts["ask-home-title"].waitForExistence(timeout: 5))
+    }
+
     func testAccountSettings() {
         for largest in [false, true] {
             let app = launch(largest: largest)
@@ -178,6 +195,10 @@ final class RequestScreenshotTests: XCTestCase {
             XCTAssertTrue(skill.waitForExistence(timeout: 20))
             XCTAssertTrue(skill.isSelected)
             capture("direct-skill-\(largest ? "largest" : "default")")
+            let mornings = app.buttons["Mornings, 8 to 12"]
+            reveal(mornings, in: app)
+            if !mornings.isSelected { mornings.tap() }
+            XCTAssertTrue(mornings.isSelected)
             let base = app.buttons["Use my approximate location"]
             reveal(base, in: app)
             base.tap()
@@ -191,9 +212,11 @@ final class RequestScreenshotTests: XCTestCase {
             XCTAssertTrue(located.waitForExistence(timeout: 20))
             let save = app.buttons["provider-save"]
             reveal(save, in: app)
+            capture("direct-skill-save-\(largest ? "largest" : "default")")
+            XCTAssertTrue(mornings.isSelected)
             XCTAssertTrue(save.isEnabled)
             save.tap()
-            XCTAssertTrue(app.buttons["Inbox"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.buttons["navigation-inbox"].waitForExistence(timeout: 20))
         }
     }
 
@@ -345,6 +368,12 @@ final class RequestScreenshotTests: XCTestCase {
             reveal(button, in: app)
             button.tap()
         }
+        let useLocation = app.buttons["Use my location"]
+        if useLocation.waitForExistence(timeout: 3) {
+            reveal(useLocation, in: app)
+            useLocation.tap()
+            allowLocation(unless: { app.buttons["Be a Scout for 10 minutes"].exists })
+        }
         let field = app.textFields["scout-initials"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
@@ -388,6 +417,123 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertTrue(south.waitForExistence(timeout: 10))
     }
 
+    func testDirectorySearchOpensReportWithoutSubmitting() {
+        let app = launch(largest: false, live: true)
+        enterGuest(app)
+        let field = app.descendants(matching: .any).matching(identifier: "request-text").firstMatch
+        field.tap()
+        field.typeText("wait at Market Square")
+        let result = app.buttons["suggestion-plc_demo"]
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        result.tap()
+        XCTAssertTrue(app.staticTexts["Checkout wait"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Stop Live Check"].exists)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["ask-submit"].waitForExistence(timeout: 8))
+    }
+
+    func testParkingIntentThenChangeGoal() {
+        let app = launch(largest: false, live: true)
+        enterGuest(app)
+        let field = app.descendants(matching: .any).matching(identifier: "request-text").firstMatch
+        field.tap()
+        field.typeText("Parking spots at Market Square")
+        let result = app.buttons["suggestion-plc_demo"]
+        XCTAssertTrue(result.waitForExistence(timeout: 10))
+        result.tap()
+        let alert = app.buttons["Set an alert"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["check-topic-parking"].isSelected)
+        XCTAssertFalse(app.staticTexts["Typical wait by hour"].exists)
+        alert.tap()
+        app.buttons["Parking is easy"].tap()
+        XCTAssertTrue(app.buttons["Stop watching"].waitForExistence(timeout: 5))
+        capture("place-parking-watch")
+        app.buttons["check-topic-open"].tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Stop watching"].exists)
+        alert.tap()
+        app.buttons["It’s closed"].tap()
+        XCTAssertTrue(app.buttons["Stop watching"].waitForExistence(timeout: 5))
+        app.buttons["Stop watching"].tap()
+        app.buttons["check-other"].tap()
+        let other = app.descendants(matching: .any).matching(identifier: "kbg-other-text").firstMatch
+        XCTAssertTrue(other.waitForExistence(timeout: 5))
+        other.tap()
+        other.typeText("Is the elevator working?")
+        XCTAssertTrue(app.buttons["kbg-send"].isEnabled)
+    }
+
+    func testHomePlaceWatchAndBookmark() {
+        let app = launch(largest: false, live: true)
+        enterGuest(app)
+        let market = app.buttons["directory-plc_demo"]
+        XCTAssertTrue(market.waitForExistence(timeout: 12))
+        market.tap()
+        XCTAssertFalse(app.buttons["Set an alert"].exists)
+        app.buttons["check-topic-line"].tap()
+        let watch = app.buttons["Set an alert"]
+        XCTAssertTrue(watch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Checkout wait"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["1–5 min"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["Typical ranges by hour over 28 days"].waitForExistence(timeout: 5))
+        capture("place-wait")
+        app.buttons["Save place"].tap()
+        XCTAssertTrue(app.buttons["Remove saved place"].waitForExistence(timeout: 5))
+        app.buttons["Remove saved place"].tap()
+        watch.tap()
+        app.buttons["No wait"].tap()
+        XCTAssertTrue(app.buttons["Stop watching"].waitForExistence(timeout: 5))
+        app.buttons["Stop watching"].tap()
+        XCTAssertFalse(app.buttons["Stop Live Check"].exists)
+        app.buttons["Done"].tap()
+        app.buttons["navigation-now"].tap()
+        XCTAssertTrue(app.buttons["check-topic-open"].waitForExistence(timeout: 10))
+    }
+
+    func testActiveCheckDoesNotOverrideANewVisit() {
+        let app = launch(largest: false, live: true)
+        enterGuest(app)
+        let market = app.buttons["directory-plc_demo"]
+        for button in [market, app.buttons["check-topic-busy"], app.buttons["Start Live Check"]] {
+            guard button.waitForExistence(timeout: 12) else { XCTFail("Missing \(button)"); return }
+            reveal(button, in: app)
+            button.tap()
+        }
+        XCTAssertTrue(app.buttons["Stop Live Check"].waitForExistence(timeout: 10))
+        app.buttons["Done"].tap()
+        market.tap()
+        let parking = app.buttons["check-topic-parking"]
+        guard parking.waitForExistence(timeout: 10) else { XCTFail("Stuck on the previous question"); return }
+        parking.tap()
+        XCTAssertTrue(app.buttons["Set an alert"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Start Live Check"].exists)
+        app.buttons["Done"].tap()
+        app.buttons["navigation-now"].tap()
+        let stop = app.buttons["Stop Live Check"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 10))
+        reveal(stop, in: app)
+        stop.tap()
+        XCTAssertTrue(app.staticTexts["live-notice"].waitForExistence(timeout: 10))
+    }
+
+    func testComparePlacesWithoutInvitingScouts() {
+        let app = launch(largest: false, live: true)
+        enterGuest(app)
+        for title in ["ask-example-place", "open-live-checks", "check-topic-busy", "compare-place", "East Market", "Compare now"] {
+            let button = title == "East Market"
+                ? app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
+                : app.buttons[title].firstMatch
+            guard button.waitForExistence(timeout: 12) else { XCTFail("Missing " + title); return }
+            reveal(button, in: app)
+            button.tap()
+        }
+        XCTAssertTrue(app.staticTexts["Quiet"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Unknown"].exists)
+        XCTAssertTrue(app.staticTexts["Live Check for Market Square"].exists)
+        XCTAssertFalse(app.buttons["Stop Live Check"].exists)
+    }
+
     func testLiveCheckUnknownBeforeWeb() {
         let app = launch(largest: false, live: true, closed: true)
         enterGuest(app)
@@ -397,7 +543,7 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["kbg-search"].waitForExistence(timeout: 20))
         allowLocation(unless: { app.buttons["kbg-place-0"].exists || app.buttons["kbg-use-location"].exists })
         let headline = app.staticTexts["Usually quiet in the afternoon"]
-        for title in ["open-live-checks", "See current answer", "Start Live Check"] {
+        for title in ["open-live-checks", "check-topic-busy", "Start Live Check"] {
             let button = app.buttons[title].firstMatch
             XCTAssertTrue(button.waitForExistence(timeout: 12))
             XCTAssertFalse(headline.exists)
@@ -425,7 +571,7 @@ final class RequestScreenshotTests: XCTestCase {
         place.tap()
         XCTAssertTrue(app.descendants(matching: .any)["kbg-search"].waitForExistence(timeout: 20))
         allowLocation(unless: { app.buttons["kbg-place-0"].exists || app.buttons["kbg-use-location"].exists })
-        for title in ["open-live-checks", "See current answer", "Start Live Check", "Stop Live Check"] {
+        for title in ["open-live-checks", "check-topic-busy", "Start Live Check", "Stop Live Check"] {
             let button = app.buttons[title].firstMatch
             guard button.waitForExistence(timeout: 12) else { XCTFail("Missing " + title); return }
             reveal(button, in: app)
@@ -500,22 +646,23 @@ final class RequestScreenshotTests: XCTestCase {
             try submit(app, text: "business sorting barber under $35")
             let details = app.buttons["View details"].firstMatch
             XCTAssertTrue(details.waitForExistence(timeout: 20))
-            let priceSort = app.buttons["Lowest price"]
-            reveal(priceSort, in: app, upward: false)
-            priceSort.tap()
-            XCTAssertTrue(priceSort.isSelected)
+            let sort = app.buttons["offers-sort"].firstMatch
+            reveal(sort, in: app, upward: false)
+            sort.tap()
+            app.buttons["Lowest price"].firstMatch.tap()
+            XCTAssertTrue(sort.label.contains("Lowest price"))
             XCTAssertLessThan(app.staticTexts["Studio B · Test profile"].frame.minY,
                               app.staticTexts["Sharp Cuts Studio"].frame.minY)
-            let forYou = app.buttons["For you"]
-            reveal(forYou, in: app, upward: false)
-            forYou.tap()
-            XCTAssertTrue(forYou.isSelected)
+            reveal(sort, in: app, upward: false)
+            sort.tap()
+            app.buttons["For you"].firstMatch.tap()
+            XCTAssertTrue(sort.label.contains("For you"))
             XCTAssertLessThan(app.staticTexts["Sharp Cuts Studio"].frame.minY,
                               app.staticTexts["Studio B · Test profile"].frame.minY)
-            let closest = app.buttons["Closest"]
-            reveal(closest, in: app, upward: false)
-            closest.tap()
-            XCTAssertTrue(closest.isSelected)
+            reveal(sort, in: app, upward: false)
+            sort.tap()
+            app.buttons["Closest"].firstMatch.tap()
+            XCTAssertTrue(sort.label.contains("Closest"))
             XCTAssertLessThan(app.staticTexts["Studio B · Test profile"].frame.minY,
                               app.staticTexts["Sharp Cuts Studio"].frame.minY)
             capture("business-results-\(suffix)")
@@ -532,9 +679,13 @@ final class RequestScreenshotTests: XCTestCase {
             XCTAssertTrue(app.staticTexts["Your corner of PLUG"].waitForExistence(timeout: 20))
             capture("marketplace-profile-\(suffix)")
             app.buttons["navigation-activity"].tap()
-            XCTAssertTrue(app.staticTexts["Your asks, in one place"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.staticTexts["Your requests"].waitForExistence(timeout: 20))
             capture("activity-\(suffix)")
-            app.buttons["Go to Ask"].tap()
+            let viewRequest = app.buttons["View request"]
+            reveal(viewRequest, in: app)
+            viewRequest.tap()
+            XCTAssertTrue(app.staticTexts["Sharp Cuts Studio"].waitForExistence(timeout: 20))
+            swipeBack(app)
             let stop = app.buttons["ask-stop"]
             XCTAssertTrue(stop.waitForExistence(timeout: 20))
             reveal(stop, in: app)
@@ -594,6 +745,44 @@ final class RequestScreenshotTests: XCTestCase {
     }
 
     #if targetEnvironment(simulator)
+    func testLocalGymAndMarketUseDifferentReports() throws {
+        guard ProcessInfo.processInfo.environment["PLUG_P4_LOCAL_CHECKS"] == "YES",
+              let api = ProcessInfo.processInfo.environment["PLUG_INTEGRATION_API_URL"],
+              ["http://127.0.0.1:18089", "http://127.0.0.1:18090", "http://127.0.0.1:18091"].contains(api) else {
+            throw XCTSkip("Requires a local Live Checks pilot")
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment["PLUG_API_URL"] = api
+        app.launchEnvironment["PLUG_REQUESTS_V2_ENABLED"] = "YES"
+        app.launchEnvironment["PLUG_LIVE_CHECKS_ENABLED"] = "YES"
+        app.launch()
+        if app.buttons["Continue as guest"].waitForExistence(timeout: 4) { enterGuest(app) }
+        let gym = app.buttons["directory-plc_gym"]
+        XCTAssertTrue(gym.waitForExistence(timeout: 15))
+        capture("home-local")
+        gym.tap()
+        XCTAssertTrue(app.buttons["check-topic-parking"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Set an alert"].exists)
+        capture("gym-choose-local")
+        app.buttons["check-topic-parking"].tap()
+        XCTAssertTrue(app.buttons["Set an alert"].waitForExistence(timeout: 10))
+        app.buttons["Set an alert"].tap()
+        app.buttons["Parking is easy"].tap()
+        XCTAssertTrue(app.buttons["Stop watching"].waitForExistence(timeout: 5))
+        capture("gym-parking-local")
+        app.buttons["check-topic-busy"].tap()
+        XCTAssertTrue(app.staticTexts["Crowd level"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Set an alert"].exists)
+        XCTAssertFalse(app.staticTexts["Checkout wait"].exists)
+        capture("gym-local")
+        app.buttons["Done"].tap()
+        app.buttons["directory-plc_pilot"].tap()
+        app.buttons["check-topic-line"].tap()
+        XCTAssertTrue(app.staticTexts["Checkout wait"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Set an alert"].exists)
+        app.buttons["Done"].tap()
+    }
+
     private func localBookingApp(latitude: Double) throws -> XCUIApplication {
         guard ProcessInfo.processInfo.environment["PLUG_P3_LOCAL_BOOKING"] == "YES" else {
             throw XCTSkip("Requires the isolated P3 API and an independent local account")
@@ -627,12 +816,12 @@ final class RequestScreenshotTests: XCTestCase {
 
     func testLocalCustomerBooksWithIndependentProvider() throws {
         let app = try localBookingApp(latitude: 44)
-        try choose(app, text: "Barber under $35 in 30 minutes", name: "local", suffix: "default")
+        try choose(app, text: "Barber under $30 in 30 minutes", name: "local", suffix: "default")
         let confirmed = app.descendants(matching: .any)["booking-confirmed"].firstMatch
         XCTAssertTrue(confirmed.waitForExistence(timeout: 45))
         reveal(confirmed, in: app, upward: false)
         let price = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label CONTAINS 'Price' AND label CONTAINS '30'")).firstMatch
+            NSPredicate(format: "label CONTAINS 'Price' AND label CONTAINS '12' AND label CONTAINS '500'")).firstMatch
         XCTAssertTrue(price.waitForExistence(timeout: 5))
         let starts = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Starts'")).firstMatch
         XCTAssertTrue(starts.exists)
@@ -718,6 +907,18 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertTrue(dispute.waitForExistence(timeout: 15))
         reveal(dispute, in: app)
         capture("provider-rating")
+        let older = app.buttons["older-reviews"]
+        for _ in 0..<6 where !older.exists { app.swipeUp() }
+        XCTAssertTrue(older.waitForExistence(timeout: 5))
+        reveal(older, in: app)
+        older.tap()
+        let last = app.staticTexts["Earlier booking 10"]
+        for _ in 0..<3 where !last.exists { app.swipeUp() }
+        XCTAssertTrue(last.waitForExistence(timeout: 5))
+        XCTAssertFalse(older.exists)
+        capture("provider-older-reviews")
+        for _ in 0..<6 where !dispute.exists { app.swipeDown() }
+        reveal(dispute, in: app, upward: false)
         dispute.tap()
         let submit = app.buttons["Submit dispute"]
         XCTAssertTrue(submit.waitForExistence(timeout: 10))
@@ -833,25 +1034,26 @@ final class RequestScreenshotTests: XCTestCase {
         }
     }
 
-    /// On an open request: an over-budget price is refused inline, then a fair one is sent.
+    /// Zero is invalid. A valid quote above the customer’s budget can be sent.
     private func sendOffer(_ app: XCUIApplication, suffix: String?) throws {
         let price = app.textFields["Your price in dollars"]
         XCTAssertTrue(price.waitForExistence(timeout: 20))
         let send = app.buttons["offer-send"]
         reveal(price, in: app, upward: false)
         price.tap()
-        price.typeText("40")
+        price.typeText("00")
         dismissKeyboard(app)
         reveal(send, in: app)
         send.tap()
-        let overBudget = app.staticTexts["Their budget is $35. Offer that or less."]
-        XCTAssertTrue(overBudget.waitForExistence(timeout: 10))
-        reveal(overBudget, in: app, upward: false)
+        let invalidPrice = app.staticTexts["Enter a positive price in dollars and cents."]
+        XCTAssertTrue(invalidPrice.waitForExistence(timeout: 10))
+        reveal(invalidPrice, in: app, upward: false)
         if let suffix { capture("inbox-composer-error-\(suffix)") }
         reveal(price, in: app, upward: false)
         price.tap()
-        price.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + "30")
-        XCTAssertEqual(price.value as? String, "30")
+        price.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + "12500")
+        let entered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "12500"), object: price)
+        XCTAssertEqual(XCTWaiter.wait(for: [entered], timeout: 5), .completed)
         dismissKeyboard(app)
         reveal(send, in: app)
         send.tap()
@@ -870,6 +1072,11 @@ final class RequestScreenshotTests: XCTestCase {
         chosen.tap()
         let confirm = app.buttons["inbox-confirm"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 20))
+        if suffix == "local" {
+            let price = app.descendants(matching: .any).matching(
+                NSPredicate(format: "label CONTAINS 'Agreed price' AND label CONTAINS '12' AND label CONTAINS '500'")).firstMatch
+            XCTAssertTrue(price.waitForExistence(timeout: 5))
+        }
         capture("inbox-chosen-\(suffix ?? "default")")
         reveal(confirm, in: app)
         capture("inbox-chosen-actions-\(suffix ?? "default")", onlyIfChanged: true)
@@ -927,6 +1134,9 @@ final class RequestScreenshotTests: XCTestCase {
         details.tap()
         let choose = app.buttons["offer-choose"]
         XCTAssertTrue(choose.waitForExistence(timeout: 30))
+        if name == "local" {
+            XCTAssertTrue(app.staticTexts["offer-above-budget"].waitForExistence(timeout: 5))
+        }
         capture("offer-detail-\(name)-\(suffix)")
         // Hold at the end of the drag so the tap cannot merely stop a decelerating sheet.
         for _ in 0..<8 where !choose.isHittable {
@@ -1022,6 +1232,9 @@ final class RequestScreenshotTests: XCTestCase {
         reveal(details, in: app)
         details.tap()
         XCTAssertTrue(app.navigationBars["Offer"].waitForExistence(timeout: 20))
+        if name == "local" {
+            XCTAssertTrue(app.staticTexts["offer-above-budget"].waitForExistence(timeout: 5))
+        }
         capture("offer-detail-\(suffix)")
         openDetails(app, expecting: "How choosing works", name: "offer-details-\(suffix)", inSheet: true)
         closeOffer(app)
@@ -1235,7 +1448,13 @@ final class RequestScreenshotTests: XCTestCase {
             return element.frame.midY < bar.frame.minY - 4
         }
         for direction in [upward, !upward] {
-            for _ in 0..<10 where !clear() { direction ? app.swipeUp() : app.swipeDown() }
+            for _ in 0..<10 where !clear() {
+                // Keep tall Dynamic Type cards in view instead of flicking past their buttons.
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: direction ? 0.73 : 0.3))
+                let delta = app.frame.height * (direction ? -0.4 : 0.4)
+                start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: delta)),
+                            withVelocity: .slow, thenHoldForDuration: 0.3)
+            }
             if clear() { return }
         }
         XCTAssertTrue(clear(), "Expected control to remain reachable when scrolling")

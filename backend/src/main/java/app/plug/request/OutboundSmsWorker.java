@@ -1,5 +1,8 @@
 package app.plug.request;
 
+import app.plug.foundation.ExternalCall;
+import io.micrometer.observation.ObservationRegistry;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
@@ -35,6 +38,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 /// the tick early (circuit breaker); the rows not reached stay queued. A permanent failure is failed with
 /// Twilio's code. Suppressed and failed rows are audited. Logs carry the row id and outcome only.
 public class OutboundSmsWorker {
+    @Autowired private ObservationRegistry observations = ObservationRegistry.NOOP;
+
     static final int BATCH = 10;
     static final int MAX_ATTEMPTS = 3;
     static final int BREAKER = 5;
@@ -168,8 +173,9 @@ public class OutboundSmsWorker {
             return retry(id, attempts, now);
         }
         String sid;
-        try {
+        try (var call = ExternalCall.start(observations, ExternalCall.Operation.SMS)) {
             sid = gateway.send(to, body, statusCallback);
+            call.success();
         } catch (SmsGateway.PermanentFailure refused) {
             String code = refused.getErrorCode();
             finish(id, "failed", code != null && code.matches("[0-9]{1,10}") ? code : null, "provider refused the text", now);

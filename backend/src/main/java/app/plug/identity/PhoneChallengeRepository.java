@@ -22,19 +22,25 @@ class PhoneChallengeRepository {
         this.jdbc = jdbc;
     }
 
-    String create(String phoneHash, String codeHash, Instant expiresAt) {
+    @org.springframework.transaction.annotation.Transactional
+    String reserve(String phoneHash, String codeHash, Instant expiresAt) {
         // Expired challenges are cleared on the way past rather than by a separate job, so
         // the table stays the size of one expiry window.
         jdbc.update("DELETE FROM phone_challenges WHERE expires_at < now() - interval '1 hour'");
         String id = Secrets.identifier("cha_");
-        jdbc.update("INSERT INTO phone_challenges (id, phone_hash, code_hash, expires_at) VALUES (?, ?, ?, ?)",
+        jdbc.update("INSERT INTO phone_challenges (id, phone_hash, code_hash, expires_at, delivery_accepted) VALUES (?, ?, ?, ?, false)",
                 id, phoneHash, codeHash, Timestamp.from(expiresAt));
         return id;
     }
 
+    boolean activate(String id) {
+        return jdbc.update("UPDATE phone_challenges SET delivery_accepted=true"
+                + " WHERE id=? AND NOT delivery_accepted AND expires_at > clock_timestamp()", id) == 1;
+    }
+
     Optional<ChallengeRow> find(String challengeId) {
         return jdbc.query("SELECT id, phone_hash, code_hash, attempts_used, expires_at, consumed_at"
-                        + " FROM phone_challenges WHERE id = ?", CHALLENGE, challengeId).stream().findFirst();
+                        + " FROM phone_challenges WHERE id = ? AND delivery_accepted", CHALLENGE, challengeId).stream().findFirst();
     }
 
     // Returns the attempt count after the increment. Counting in the database rather than
@@ -53,7 +59,7 @@ class PhoneChallengeRepository {
     // accepted code from being exchanged for two sessions.
     boolean consume(String challengeId, int maximumAttempts) {
         return jdbc.update("UPDATE phone_challenges SET consumed_at = now()"
-                + " WHERE id = ? AND consumed_at IS NULL AND expires_at > clock_timestamp()"
+                + " WHERE id = ? AND delivery_accepted AND consumed_at IS NULL AND expires_at > clock_timestamp()"
                 + " AND attempts_used <= ?", challengeId, maximumAttempts) == 1;
     }
 }

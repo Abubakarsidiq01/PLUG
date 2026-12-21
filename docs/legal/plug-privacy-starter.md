@@ -14,6 +14,10 @@ PLUG processes provider authentication credentials and identity claims, a keyed 
 
 ## 3. Requests and technical records
 
+December 19, 2026 pilot update. In Know before you go, Apple Maps receives place search text as you type and the search area when an approximate location is available. You can search by name without granting device location access. Sending a place question shares the question and approximate location with PLUG.
+
+Where Live Checks are enabled, comparing places sends their identifiers and the selected topic to PLUG. Starting a Live Check invites nearby Scouts. If you opt in as a Scout, PLUG uses a rounded location to match nearby places. Availability lasts up to ten minutes. People viewing your replies can see your initials and the time you answered.
+
 The test request API can receive submitted text and coordinates, including precise coordinates; it validates and acknowledges requests without arranging a booking. Support receives information you choose to send. Request IDs, outcomes, security events and some network-address prefixes support troubleshooting and abuse prevention. Connection providers process technical metadata, including IP addresses. Do not submit unnecessary sensitive information, another person’s private information, passwords or one-time codes.
 
 ## 4. Purposes and recipients

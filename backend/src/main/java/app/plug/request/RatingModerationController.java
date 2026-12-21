@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -50,8 +51,7 @@ public class RatingModerationController {
                  String reason, String before, String after, Instant recordedAt) {}
 
     private void validate(String reason, String key) {
-        if (key == null || !key.matches("[A-Za-z0-9_-]{16,128}"))
-            throw ApiException.validation("Idempotency-Key", "invalid", "Supply a retry key.");
+        IdempotencyKey.require(key, "Supply a retry key.");
         if (reason == null || reason.isBlank() || reason.indexOf(0) >= 0 || reason.codePointCount(0, reason.length()) > 500)
             throw ApiException.validation("reason", "invalid", "Give a reason in up to 500 characters.");
     }
@@ -63,21 +63,48 @@ public class RatingModerationController {
                 """, actor.userId(), actor.hasScope("admin") ? "owner" : "provider", action, resource, change, MDC.get("request_id"));
     }
 
+    private static final String VISIBLE_REVIEWS = """
+            FROM job_ratings j JOIN request_reservations v USING(request_id)
+            WHERE v.status='confirmed' AND v.provider_id=? AND j.status <> 'submitted'
+              AND (j.status <> 'overturned' OR j.disputed_at IS NOT NULL)
+            """;
+
     @GetMapping("/v1/providers/me/ratings")
-    public List<Review> reviews(@AuthenticationPrincipal PlugPrincipal caller) {
+    public List<Review> reviews(@AuthenticationPrincipal PlugPrincipal caller,
+            @RequestParam(required = false) String cursor, @RequestParam(name = "limit", required = false) String size) {
         requests.requireCaller(caller);
         requests.requireConsent(caller);
+        if (size != null && !size.matches("[1-9]|[1-4][0-9]|50")) {
+            throw ApiException.validation("limit", "out_of_range", "Choose 1 to 50 reviews.");
+        }
+        int limit = size == null ? 50 : Integer.parseInt(size);
+        var args = new java.util.ArrayList<Object>();
+        args.add(caller.userId());
+        String boundary = "";
+        if (cursor != null) {
+            if (!cursor.matches("rat_[A-Za-z0-9-]{1,60}")) throw invalidCursor();
+            // Resolve the timestamp on the server to retain full precision and scope the cursor to its owner.
+            var at = jdbc.queryForList("SELECT j.submitted_at " + VISIBLE_REVIEWS + " AND j.id=?",
+                    Timestamp.class, caller.userId(), cursor).stream().findFirst().orElseThrow(this::invalidCursor);
+            boundary = " AND (j.submitted_at<? OR (j.submitted_at=? AND j.id>?))";
+            args.add(at);
+            args.add(at);
+            args.add(cursor);
+        }
+        args.add(limit);
         return jdbc.query("""
-                SELECT j.* FROM job_ratings j JOIN request_reservations v USING(request_id)
-                WHERE v.status='confirmed' AND v.provider_id=? AND j.status <> 'submitted'
-                  AND (j.status <> 'overturned' OR j.disputed_at IS NOT NULL)
-                ORDER BY j.submitted_at DESC,j.id
-                """, (rs, n) -> {
+                SELECT j.id,j.score,j.status,j.disputed_at,j.submitted_at,
+                       CASE WHEN j.status='published' THEN j.review END AS review
+                """ + VISIBLE_REVIEWS + boundary + " ORDER BY j.submitted_at DESC,j.id LIMIT ?", (rs, n) -> {
             boolean published = "published".equals(rs.getString("status"));
-            return new Review(rs.getString("id"), rs.getInt("score"), published ? rs.getString("review") : null,
+            return new Review(rs.getString("id"), rs.getInt("score"), rs.getString("review"),
                     rs.getString("status"), published && rs.getTimestamp("disputed_at") == null,
                     rs.getTimestamp("submitted_at").toInstant());
-        }, caller.userId());
+        }, args.toArray());
+    }
+
+    private ApiException invalidCursor() {
+        return ApiException.validation("cursor", "invalid", "Refresh your reviews to start again.");
     }
 
     @PostMapping("/v1/ratings/{id}/disputes")
@@ -111,7 +138,8 @@ public class RatingModerationController {
         approval.owner(owner);
         audit(owner, "rating.queue_read", "queue", null);
         return jdbc.query("""
-                SELECT * FROM job_ratings WHERE status IN ('submitted','held') ORDER BY submitted_at,id LIMIT 50
+                SELECT case_id,revision,status,score,review,dispute_reason,risk_signal
+                FROM job_ratings WHERE status IN ('submitted','held') ORDER BY submitted_at,id LIMIT 50
                 """, (rs, n) -> new Case(rs.getString("case_id"), rs.getInt("revision"), rs.getString("status"),
                 rs.getInt("score"), rs.getString("review"), rs.getString("dispute_reason"), rs.getString("risk_signal")));
     }

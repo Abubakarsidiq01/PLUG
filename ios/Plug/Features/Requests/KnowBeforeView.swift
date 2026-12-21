@@ -58,11 +58,10 @@ struct NearbyPlace: Hashable {
     let category: String?
     let street: String?
     let metres: Double?
+    var mapItem: MKMapItem? = nil
 }
 
-/// Places around the approximate location the Ask screen already holds, or a name search
-/// anywhere when there is none. Results stay on the phone; only the question the person
-/// chooses to send leaves it.
+/// Browse points of interest around an approved approximate location. Name filtering stays on device.
 @MainActor
 final class PlaceSearch: ObservableObject {
     @Published private(set) var places: [NearbyPlace] = []
@@ -87,22 +86,12 @@ final class PlaceSearch: ObservableObject {
         places.filter { ($0.metres ?? .greatestFiniteMagnitude) <= limit }
     }
 
-    func load(_ query: String, near: RequestLocation?, only: MKPointOfInterestCategory? = nil) async {
+    func load(near: RequestLocation?, only: MKPointOfInterestCategory? = nil) async {
         generation += 1
         let current = generation
-        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let centre = near.map { CLLocation(latitude: $0.latitude, longitude: $0.longitude) }
         let search: MKLocalSearch
-        if !text.isEmpty {
-            let request = MKLocalSearch.Request()
-            request.naturalLanguageQuery = text
-            request.resultTypes = .pointOfInterest
-            if let centre {
-                request.region = MKCoordinateRegion(center: centre.coordinate, latitudinalMeters: 10_000, longitudinalMeters: 10_000)
-                if #available(iOS 18, *) { request.regionPriority = .required }
-            }
-            search = MKLocalSearch(request: request)
-        } else if let centre {
+        if let centre {
             let request = MKLocalPointsOfInterestRequest(center: centre.coordinate, radius: 2_000)
             request.pointOfInterestFilter = MKPointOfInterestFilter(including: only.map { [$0] } ?? Self.categories.map(\.0))
             search = MKLocalSearch(request: request)
@@ -113,6 +102,7 @@ final class PlaceSearch: ObservableObject {
             isSearching = false
             return
         }
+        places = []
         isSearching = true
         do {
             let items = try await search.start().mapItems
@@ -123,7 +113,7 @@ final class PlaceSearch: ObservableObject {
                 return NearbyPlace(name: name, label: KnowBefore.placeName(name, street: street),
                                    category: Self.name(item.pointOfInterestCategory),
                                    street: street,
-                                   metres: centre.flatMap { centre in item.placemark.location.map { $0.distance(from: centre) } })
+                                   metres: centre.flatMap { centre in item.placemark.location.map { $0.distance(from: centre) } }, mapItem: item)
             }
             places = (centre == nil ? found : Self.nearbyOnly(found))
             .sorted { ($0.metres ?? .greatestFiniteMagnitude) < ($1.metres ?? .greatestFiniteMagnitude) }
@@ -143,6 +133,10 @@ final class PlaceSearch: ObservableObject {
 struct KnowBeforeSheet: View {
     @ObservedObject var location: RequestLocationModel
     var liveService: RequestService? = nil
+    var initialQuery = ""
+    @State private var directory: [LivePlace] = []
+    @State private var directoryFailed = false
+    @State private var selectedItem: MKMapItem?
     let onSend: (String) -> Void
     @StateObject private var search = PlaceSearch()
     @State private var query = ""
@@ -172,29 +166,49 @@ struct KnowBeforeSheet: View {
                     .accessibilityIdentifier("open-live-checks")
                 }
                 searchField
+                if let liveService, !matches.isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Overline("PLUG places")
+                        ForEach(matches) { match in
+                            let item = match.place
+                            NavigationLink {
+                                LiveChecksView(service: liveService, location: location,
+                                               selection: match, onOther: { onSend($0); dismiss() })
+                            } label: {
+                                HStack {
+                                    SymbolTile(name: PlaceKind.resolve(item.name).rawValue)
+                                    Text(item.name).plugText(.title3)
+                                    Spacer()
+                                    chevron
+                                }.padding(.vertical, 8).contentShape(Rectangle())
+                            }.accessibilityIdentifier("place-result-" + item.placeId)
+                            PlugDivider()
+                        }
+                    }
+                }
+                if directoryFailed {
+                    Button("Retry PLUG places") { Task { await loadDirectory() } }
+                }
                 if !trimmedQuery.isEmpty { typedPlace }
-                nearby
+                if trimmedQuery.isEmpty || !nearbyMatches.isEmpty { nearby }
             }
             .knowBeforePage()
             .knowBeforeChrome("Know before you go") { dismiss() }
             .navigationDestination(item: $place) { chosen in
-                KnowBeforeQuestion(place: chosen) { question in onSend(question); dismiss() }
+                KnowBeforeQuestion(place: chosen, mapItem: selectedItem) { question in
+                    onSend(question)
+                    dismiss()
+                }
             }
+            .task { await loadDirectory() }
             .task(id: searchKey) {
-                // A short pause so each typed letter is not its own Apple Maps search.
-                if !trimmedQuery.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
-                guard !Task.isCancelled else { return }
-                await search.load(query, near: near, only: kind)
+                // Only browse nearby points of interest. Free text stays in PLUG.
+                await search.load(near: near, only: kind)
             }
         }
         .tint(PlugTokens.Color.ink900)
         .knowBeforePresentation()
-        .task {
-            // Find the person's own area on open; a typed address, even one not checked yet, is kept.
-            if !location.isWorking, location.address.isEmpty, location.location == nil || location.isStale() {
-                location.useDeviceLocation()
-            }
-        }
+        .onAppear { if query.isEmpty { query = initialQuery } }
     }
 
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -206,7 +220,19 @@ struct KnowBeforeSheet: View {
         return "Near you"
     }
     private var searchKey: String {
-        "\(trimmedQuery)|\(kind?.rawValue ?? "all")|\(near.map { "\($0.latitude),\($0.longitude)" } ?? "-")"
+        "\(kind?.rawValue ?? "all")|\(near.map { "\($0.latitude),\($0.longitude)" } ?? "-")"
+    }
+
+    private var matches: [LiveSelection] {
+        LiveSelection.matches(trimmedQuery, in: directory)
+    }
+
+    private func loadDirectory() async {
+        guard let liveService, liveService.client.environment.liveChecksEnabled else { return }
+        do {
+            directory = try await liveService.liveDirectory()
+            directoryFailed = false
+        } catch { if !Task.isCancelled { directoryFailed = true } }
     }
 
     private var searchField: some View {
@@ -247,7 +273,7 @@ struct KnowBeforeSheet: View {
 
     /// The plain fallback: the name exactly as typed, for when Apple Maps has no match.
     private var typedPlace: some View {
-        Button { place = trimmedQuery } label: {
+        Button { selectedItem = nil; place = trimmedQuery } label: {
             HStack(spacing: PlugTokens.Space.s3) {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
                     Text("Ask about \u{201C}\(trimmedQuery)\u{201D}").plugText(.title3)
@@ -269,36 +295,36 @@ struct KnowBeforeSheet: View {
         .accessibilityIdentifier("kbg-typed-place")
     }
 
+    private var nearbyMatches: [NearbyPlace] {
+        search.places.filter { trimmedQuery.isEmpty || $0.name.localizedStandardContains(trimmedQuery) }
+    }
+
     @ViewBuilder private var nearby: some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
             HStack(alignment: .firstTextBaseline) {
-                Overline(trimmedQuery.isEmpty ? nearTitle : "From Apple Maps")
+                Overline(nearTitle)
                 Spacer()
                 if search.isSearching || location.isWorking { ProgressView().controlSize(.small).tint(PlugTokens.Color.ink600) }
             }
-            if near == nil && !trimmedQuery.isEmpty {
-                caption("These results are not limited to your area.")
-            }
-            if near == nil && trimmedQuery.isEmpty {
+            if near == nil {
                 locationPrompt
             } else {
-                if trimmedQuery.isEmpty { filters }
+                filters
                 if search.failed {
-                    caption("Apple Maps could not load places. Type the place name above instead.")
+                    caption("Nearby places are unavailable. Enter the name above.")
                 } else if search.places.isEmpty && !search.isSearching {
-                    caption(trimmedQuery.isEmpty ? "No places of this kind found nearby. Type the place name above."
-                            : "No match on Apple Maps. Use the name as you typed it.")
+                    caption("No places of this kind found nearby.")
                 }
             }
-            if !search.places.isEmpty {
+            if !nearbyMatches.isEmpty {
                 VStack(spacing: 0) {
                     PlugDivider()
-                    ForEach(Array(search.places.enumerated()), id: \.offset) { index, item in
+                    ForEach(Array(nearbyMatches.enumerated()), id: \.offset) { index, item in
                         placeRow(item).accessibilityIdentifier("kbg-place-\(index)")
                         PlugDivider()
                     }
                 }
-                if trimmedQuery.isEmpty { caption("Places and distances from Apple Maps.") }
+                caption("Places and distances from Apple Maps.")
             }
         }
         .animation(.plugSheet(reduceMotion: reduceMotion), value: search.places.count)
@@ -322,8 +348,7 @@ struct KnowBeforeSheet: View {
         .padding(.horizontal, -PlugTokens.Space.s6)
     }
 
-    /// Nearby places need the approximate location the ask itself uses. The sheet asks for it on
-    /// open, the same permission; the button is the retry, and the search field works without it.
+    /// Only request a device fix after an explicit tap.
     @ViewBuilder private var locationPrompt: some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
             if location.isWorking {
@@ -333,7 +358,7 @@ struct KnowBeforeSheet: View {
                     caption(location.accessOff ? "Location is off. Search by name above, or type the place name."
                             : "Your location is unavailable. Search by name above, or type the place name.")
                 } else {
-                    caption("Search by name above, or list places near your approximate location. PLUG sends nothing until you ask.")
+                    caption("To browse nearby places, share your approximate location with Apple Maps.")
                 }
                 Button("Show places near me") { location.useDeviceLocation() }
                     .buttonStyle(PlugButtonStyle(kind: .secondary, fullWidth: false))
@@ -344,8 +369,9 @@ struct KnowBeforeSheet: View {
     }
 
     private func placeRow(_ item: NearbyPlace) -> some View {
-        Button { place = item.label } label: {
+        Button { selectedItem = item.mapItem; place = item.label } label: {
             HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
+                SymbolTile(name: PlaceKind.resolve(item.name, category: item.category).rawValue)
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
                     Text(item.name).plugText(.title2).fixedSize(horizontal: false, vertical: true)
                     let facts = [item.category, item.metres.map { distance(Int($0)) }, item.street].compactMap { $0 }
@@ -373,25 +399,28 @@ struct KnowBeforeSheet: View {
 }
 
 /// Step 2: what to check, the exact question, and the one green action.
-private struct KnowBeforeQuestion: View {
+struct KnowBeforeQuestion: View {
     let place: String
+    let mapItem: MKMapItem?
+    var customOnly = false
     let onSend: (String) -> Void
     @State private var topic: KnowBefore.Topic?
     @State private var other = ""
     @FocusState private var otherFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var question: String? { topic.flatMap { KnowBefore.question($0, place: place, other: other) } }
+    private var question: String? { (customOnly ? .other : topic).flatMap { KnowBefore.question($0, place: place, other: other) } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
             VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
-                Overline(place)
-                Text("What do you want to know?").plugText(.display)
+                SymbolTile(name: PlaceKind.resolve(mapItem?.name ?? place, category: PlaceSearch.name(mapItem?.pointOfInterestCategory)).rawValue, size: 56)
+                Text(place).font(.system(.largeTitle, design: .serif, weight: .bold))
+                Text("What do you want to know?").plugText(.title3)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
             }
-            VStack(spacing: PlugTokens.Space.s3) {
+            if !customOnly {
                 ForEach(KnowBefore.Topic.allCases) { choice in
                     ChoiceRow(title: choice.title, selected: topic == choice) {
                         withAnimation(.plugSheet(reduceMotion: reduceMotion)) { topic = choice }
@@ -400,12 +429,12 @@ private struct KnowBeforeQuestion: View {
                     .accessibilityIdentifier("kbg-topic-\(choice.rawValue)")
                 }
             }
-            if topic == .other {
+            if customOnly || topic == .other {
                 AskTextBox(text: $other, limit: KnowBefore.maxOther, placeholder: "What do you want to check there?",
                            focus: $otherFocused, label: "Your question", id: "kbg-other-text")
                     .transition(.opacity)
             }
-            QuestionPreview(question: question, empty: "Choose one above to see your question.")
+            QuestionPreview(question: question, empty: customOnly ? "Type a question to preview it." : "Choose one above to see your question.")
                 .accessibilityIdentifier("kbg-preview")
             VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
                 Button { if let question { onSend(question) } } label: { Text("Ask people nearby") }
@@ -484,7 +513,7 @@ struct ExampleAskSheet: View {
 
 private enum KnowBeforeCopy {
     static let howItWorks = "People near the place answer. If nobody can, PLUG says Unknown."
-    static let location = "PLUG sends your approximate location only when you ask."
+    static let location = "When you ask, PLUG receives your question and approximate location."
 }
 
 /// A large choice: the words on the left, an open or filled green circle on the right.
@@ -501,10 +530,13 @@ private struct ChoiceRow: View {
                 Text(title).plugText(.body).multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: min(glyph, PlugTokens.Layout.iconMax), weight: .regular))
-                    .foregroundStyle(selected ? PlugTokens.Color.brandGreen : PlugTokens.Color.ruleControl)
-                    .accessibilityHidden(true)
+                let size = min(glyph, PlugTokens.Layout.iconMax)
+                if selected {
+                    DrawnCheck(size: size, circled: true)
+                } else {
+                    Circle().strokeBorder(PlugTokens.Color.ruleControl, lineWidth: 1.5)
+                        .frame(width: size, height: size).accessibilityHidden(true)
+                }
             }
             .padding(.horizontal, PlugTokens.Space.s4)
             .padding(.vertical, PlugTokens.Space.s4)

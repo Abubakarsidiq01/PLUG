@@ -15,17 +15,26 @@ import java.util.List;
 
 public final class RequestPayloads {
     private RequestPayloads() {}
+
+    public interface RequestText {
+        String text();
+
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        @jakarta.validation.constraints.AssertTrue(message = "Text must contain at most 500 characters.")
+        default boolean isTextLengthValid() {
+            String value = text();
+            return value == null || value.codePointCount(0, value.length()) <= 500;
+        }
+    }
+
     @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = CreateDeserializer.class)
     public record Create(@NotBlank String text,
             @Pattern(regexp = "[a-z][a-z0-9_]{1,39}") String category,
-            @Min(500) @Max(500000) Integer budgetCents,
+            @Min(1) Integer budgetCents,
             @Pattern(regexp = "[A-Z]{3}") String currency,
             Instant neededBy,
             @Min(100) @Max(50000) Integer maxDistanceM, @NotNull @Valid Location location,
-            @Size(min = 1, max = 64) @Pattern(regexp = "[A-Za-z0-9_+/-]+") String timeZone) {
-        @com.fasterxml.jackson.annotation.JsonIgnore
-        @jakarta.validation.constraints.AssertTrue(message = "Text must contain at most 500 characters.")
-        public boolean isTextLengthValid() { return text == null || text.codePointCount(0, text.length()) <= 500; }
+            @Size(min = 1, max = 64) @Pattern(regexp = "[A-Za-z0-9_+/-]+") String timeZone) implements RequestText {
         @Override public String toString() { return "Create[redacted]"; }
     }
     public static class CreateDeserializer extends com.fasterxml.jackson.databind.JsonDeserializer<Create> {
@@ -111,10 +120,7 @@ public final class RequestPayloads {
 
     // Manual v4 §12A: the single ask entry point.
     public record AskBody(@NotBlank String text, @NotNull @Valid Location location,
-            @Size(min = 1, max = 64) @Pattern(regexp = "[A-Za-z0-9_+/-]+") String timeZone) {
-        @com.fasterxml.jackson.annotation.JsonIgnore
-        @jakarta.validation.constraints.AssertTrue(message = "Text must contain at most 500 characters.")
-        public boolean isTextLengthValid() { return text == null || text.codePointCount(0, text.length()) <= 500; }
+            @Size(min = 1, max = 64) @Pattern(regexp = "[A-Za-z0-9_+/-]+") String timeZone) implements RequestText {
         @Override public String toString() { return "AskBody[redacted]"; }
     }
     @JsonInclude(JsonInclude.Include.ALWAYS)
