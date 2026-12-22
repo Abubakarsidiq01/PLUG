@@ -166,7 +166,7 @@ struct KnowBeforeSheet: View {
                     .accessibilityIdentifier("open-live-checks")
                 }
                 searchField
-                if let liveService, !matches.isEmpty {
+                if let liveService, liveService.client.environment.liveChecksEnabled, !matches.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
                         Overline("PLUG places")
                         ForEach(matches) { match in

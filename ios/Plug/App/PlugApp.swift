@@ -86,6 +86,7 @@ struct RootView: View {
     @State private var hasRestored = false
     @State private var provider: ProviderProfile?
     @State private var selectedTab = "Ask"
+    @State private var openInboxMatchId: String?
     @Environment(\.scenePhase) private var scenePhase
     // Fixed like a system tab bar; its labels are capped and use the large-content viewer.
     private var tabGlyph: CGFloat { PlugTokens.Layout.tabIcon - 2 }
@@ -118,7 +119,10 @@ struct RootView: View {
                 WelcomeView(model: model, environment: environment)
                     // Reset while signed out, so every sign-in starts on Ask and nothing changes
                     // the tab after the person has started using the app.
-                    .onAppear { selectedTab = "Ask" }
+                    .onAppear {
+                        selectedTab = "Ask"
+                        if hasRestored { openInboxMatchId = nil }
+                    }
             }
         }
         .tint(PlugColor.brand)
@@ -130,6 +134,10 @@ struct RootView: View {
                 }
             }
             notificationDelegate.onOpenInbox = { selectedTab = "Inbox" }
+            notificationDelegate.onOpenMatch = { matchId in
+                openInboxMatchId = matchId
+                selectedTab = "Inbox"
+            }
         }
         .onChange(of: provider) { _, updated in
             guard environment.requestsEnabled, let updated, updated.accepting else { return }
@@ -140,14 +148,15 @@ struct RootView: View {
             localAlerts.scheduleBackgroundRefresh()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background, environment.requestsEnabled, provider?.accepting == true {
+            if phase == .background, environment.requestsEnabled, provider != nil {
                 localAlerts.scheduleBackgroundRefresh()
             }
         }
         .task {
             guard !hasRestored else { return }
-            hasRestored = true
             await model.restore()
+            hasRestored = true
+            if case .signedOut = model.state { openInboxMatchId = nil }
         }
     }
 
@@ -168,7 +177,7 @@ struct RootView: View {
                     AskView(model: requestModel, provider: provider?.userId == session.account.userId ? provider : nil, service: requests) { provider = $0 }
                         .id(session.account.userId)
                 } else {
-                    foundationPage("Ask", detail: "Request intake is not enabled in this environment.")
+                    foundationPage("Ask", detail: "Requests aren’t available right now.")
                 }
             }
             .plugTab("Ask")
@@ -182,13 +191,16 @@ struct RootView: View {
             if environment.requestsEnabled, let provider {
                 InboxView(service: requests, profile: provider, onChange: { self.provider = $0 },
                           isSelected: selectedTab == "Inbox",
-                          onVisible: { items in localAlerts.markSeen(items, for: session.account.userId) })
+                          onVisible: { items in localAlerts.markSeen(items, for: session.account.userId) },
+                          openMatchId: $openInboxMatchId)
                     .id(session.account.userId)
                     .plugTab("Inbox")
             }
-            ActivityView(model: requestModel, enabled: environment.requestsEnabled) { select("Ask") }
+            ActivityView(model: requestModel, service: requests, enabled: environment.requestsEnabled,
+                         visible: selectedTab == "Activity" && scenePhase == .active) { select("Ask") }
                 .plugTab("Activity")
-            ProfileView(model: model, session: session, environment: environment)
+            ProfileView(model: model, session: session, environment: environment,
+                        hasActiveAsk: requestModel.hasActiveAsk)
                 .plugTab("Profile")
         }
         // One bar over every tab, so the selected key can travel between items.
@@ -202,7 +214,10 @@ struct RootView: View {
         .task(id: session.account.userId) {
             provider = nil
             guard environment.requestsEnabled else { return }
-            provider = try? await requests.providerProfile()
+            let profile = try? await requests.providerProfile()
+            guard !Task.isCancelled else { return }
+            provider = profile
+            if openInboxMatchId != nil, profile != nil { selectedTab = "Inbox" }
         }
     }
 
@@ -294,8 +309,8 @@ private struct RequestScope<Content: View>: View {
     @StateObject private var model: RequestModel
     let content: (RequestModel) -> Content
 
-    init(service: RequestService, @ViewBuilder content: @escaping (RequestModel) -> Content) {
-        _model = StateObject(wrappedValue: RequestModel(service: service))
+    init(service: RequestService, booking: CustomerBooking? = nil, @ViewBuilder content: @escaping (RequestModel) -> Content) {
+        _model = StateObject(wrappedValue: RequestModel(service: service, booking: booking))
         self.content = content
     }
 
@@ -304,7 +319,18 @@ private struct RequestScope<Content: View>: View {
 
 private struct ActivityView: View {
     @ObservedObject var model: RequestModel
+    let service: RequestService
     let enabled: Bool
+    let visible: Bool
+    @State private var scope: BookingScope = .active
+    @State private var bookings: [CustomerBooking]?
+    @State private var nextCursor: String?
+    @State private var pageFailed = false
+    @State private var selected: CustomerBooking?
+    @State private var loading = false
+    @State private var loadFailed = false
+    @State private var signedOut = false
+    @State private var generation = UUID()
     let goToAsk: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -314,8 +340,25 @@ private struct ActivityView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     PageTitle(title: "Your requests")
                     if !enabled {
-                        caption("Requests are unavailable in this environment.")
-                    } else if model.hasAsk {
+                        caption("Requests aren’t available right now.")
+                    } else {
+                        Picker("Booking history", selection: Binding(get: { scope }, set: { next in
+                            guard next != scope else { return }
+                            generation = UUID()
+                            bookings = nil
+                            nextCursor = nil
+                            pageFailed = false
+                            loading = false
+                            loadFailed = false
+                            scope = next
+                        })) {
+                            Text("Active").tag(BookingScope.active)
+                            Text("Past").tag(BookingScope.past)
+                            Text("Canceled").tag(BookingScope.canceled)
+                        }.pickerStyle(.segmented)
+                        bookingList
+                    }
+                    if enabled && scope == .active && !signedOut && model.hasAsk {
                         VStack(alignment: .leading, spacing: 14) {
                             HStack {
                                 SymbolTile(name: model.placeQuestion.map { PlaceKind.resolve($0.placeName ?? $0.text).rawValue }
@@ -333,17 +376,29 @@ private struct ActivityView: View {
                             if let error = model.errorMessage { Text(error).foregroundStyle(PlugTokens.Color.alert600) }
                             Button("View request") { model.openAnswer = true; goToAsk() }
                                 .buttonStyle(FlowActionStyle(primary: true))
+                            if canStartAnother {
+                                Button("Start another request") {
+                                    model.leaveBookingForNewRequest()
+                                    if !model.hasAsk { goToAsk() }
+                                }
+                                .buttonStyle(FlowActionStyle(primary: false))
+                                .disabled(model.isWorking)
+                                caption("Your booking stays in Activity.")
+                            }
                         }.plugCard()
-                    } else {
+                    } else if enabled && scope == .active && bookings?.isEmpty == true && !loadFailed {
                         VStack(alignment: .leading, spacing: 14) {
                             SymbolTile(name: "tray", size: 58)
                             Text("No current request").plugText(.title)
-                            caption("Ask about a place or find a service. Track replies and offers here during this session.")
+                            caption("Ask about a place or find a service. Track replies here and return to your upcoming bookings.")
                             Button("Start a request", action: goToAsk).buttonStyle(FlowActionStyle(primary: true))
                         }.plugCard()
                     }
-                    if enabled && !model.recent.isEmpty {
-                        Text("Earlier this session").plugText(.title2)
+                    if enabled && scope == .active && !signedOut && !model.recent.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Earlier this session").plugText(.title2)
+                            caption("Past and closed items from this session only.")
+                        }
                         ForEach(model.recent) { item in
                             HStack {
                                 SymbolTile(name: item.symbol, size: 42)
@@ -367,9 +422,170 @@ private struct ActivityView: View {
                 .frame(maxWidth: PlugTokens.Layout.measure, alignment: .leading).frame(maxWidth: .infinity)
                 .padding(.horizontal, PlugTokens.Space.s6).padding(.vertical, PlugTokens.Space.s4)
             }
-            .refreshable { if model.hasAsk { await model.refresh() } }
+            .refreshable {
+                if model.hasAsk { await model.refresh() }
+                await loadBookings()
+            }
+            .task(id: visible && enabled && (scope != .active || selected == nil) ? scope : nil) {
+                if visible && enabled && (scope != .active || selected == nil) { await loadBookings() }
+            }
+            .sheet(item: $selected) { booking in
+                if scope != .active {
+                    bookingReceipt(booking)
+                } else {
+                RequestScope(service: service, booking: booking) { detail in
+                    AskView(model: detail, provider: nil, service: service, showingBooking: true) { _ in }
+                        .task(id: visible) {
+                            detail.setActive(visible)
+                            if visible { await detail.refresh() }
+                        }
+                        .onDisappear { detail.setActive(false) }
+                }
+                .id(booking.id)
+                }
+            }
             .background(PlugTokens.Color.paper)
             .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    private var canStartAnother: Bool {
+        guard !loading, !loadFailed, let current = model.request else { return false }
+        return bookings?.contains { $0.id == current.requestId && $0.request.reservation == current.reservation } == true
+    }
+
+    @ViewBuilder private var bookingList: some View {
+        let other = (bookings ?? []).filter { scope != .active || $0.id != model.request?.requestId }
+        if signedOut {
+            Text("Your session ended. Sign in again to see your bookings.")
+                .foregroundStyle(PlugTokens.Color.alert600)
+        } else if loadFailed {
+            Text((bookings ?? []).isEmpty ? "We couldn’t check your bookings." : "These bookings may be out of date.")
+                .foregroundStyle(PlugTokens.Color.alert600)
+            Button("Check bookings again") { Task { await loadBookings() } }
+                .disabled(loading)
+        } else if bookings == nil {
+            ProgressView("Checking bookings…")
+        }
+        if scope != .active {
+            if bookings?.isEmpty == true && !loadFailed {
+                caption(scope == .past ? "No past bookings yet." : "No canceled bookings.")
+            }
+            ForEach(other) { booking in bookingRow(booking) }
+        } else if !other.isEmpty {
+            let confirmed = other.filter { $0.request.status == .confirmed }
+            let pending = other.filter { $0.request.status != .confirmed }
+            if !confirmed.isEmpty && !pending.isEmpty {
+                Text("Upcoming").plugText(.title2)
+                ForEach(confirmed) { booking in bookingRow(booking) }
+                Text("Waiting for confirmation").plugText(.title2)
+                ForEach(pending) { booking in bookingRow(booking) }
+            } else {
+                Text(confirmed.isEmpty ? "Waiting for confirmation" : "Upcoming").plugText(.title2)
+                ForEach(other) { booking in bookingRow(booking) }
+            }
+        }
+        if nextCursor != nil && !loadFailed && !signedOut {
+            if pageFailed {
+                Text("We couldn’t load more bookings. Your earlier results are still here.")
+                    .foregroundStyle(PlugTokens.Color.alert600)
+            }
+            Button(loading ? "Loading…" : (pageFailed ? "Try loading more again" : "Load more bookings")) {
+                Task { await loadBookings(append: true) }
+            }
+            .accessibilityIdentifier("bookings-load-more")
+            .disabled(loading)
+        }
+    }
+
+    private func statusLabel(_ booking: CustomerBooking) -> Label<Text, Image> {
+        switch booking.request.status {
+        case .confirmed: return Label("Confirmed", systemImage: "checkmark.circle")
+        case .completed: return Label("Completed", systemImage: "checkmark.circle")
+        case .expired: return Label("Expired without confirmation", systemImage: "clock")
+        case .canceled: return Label("Canceled", systemImage: "xmark.circle")
+        default: return Label("Waiting for confirmation", systemImage: "clock")
+        }
+    }
+
+    private func bookingReceipt(_ booking: CustomerBooking) -> some View {
+        NavigationStack {
+            List {
+                Section {
+                    statusLabel(booking)
+                    Text(booking.offer.businessName).font(.headline)
+                    Text(booking.offer.serviceName)
+                }
+                Section("Original offer") {
+                    LabeledContent("Price", value: booking.offer.price)
+                    LabeledContent("Scheduled", value: booking.offer.availableAt.formatted(date: .abbreviated, time: .shortened))
+                    if let ref = booking.request.reservation?.bookingRef {
+                        LabeledContent("Booking reference") {
+                            Text(ref).monospaced()
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Booking reference")
+                        .accessibilityValue(ref)
+                        .accessibilityIdentifier("history-reference")
+                    }
+                }
+            }
+            .navigationTitle("Booking details")
+            .toolbar { Button("Done") { selected = nil } }
+        }
+    }
+
+    private func bookingRow(_ booking: CustomerBooking) -> some View {
+        Button { selected = booking } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                statusLabel(booking)
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(PlugTokens.Color.brandGreen)
+                Text(booking.offer.businessName).plugText(.title2)
+                Text(booking.offer.serviceName + " · " + booking.offer.price)
+                Text(booking.offer.availableAt.formatted(date: .abbreviated, time: .shortened))
+                Label("View booking", systemImage: "chevron.right").font(.headline)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .plugCard()
+        }.buttonStyle(.plain).accessibilityIdentifier("activity-booking")
+    }
+
+    private func loadBookings(append: Bool = false) async {
+        guard enabled && visible else { return }
+        if append && (loading || nextCursor == nil) { return }
+        let cursor = append ? nextCursor : nil
+        pageFailed = false
+        let token = UUID()
+        generation = token
+        loading = true
+        defer { if generation == token { loading = false } }
+        do {
+            let result = try await service.bookings(scope: scope, after: cursor)
+            guard generation == token, !Task.isCancelled else { return }
+            if append {
+                // New selections can replace older reservations between page reads.
+                // Keep the more recent item when a request appears again.
+                let current = bookings ?? []
+                let known = Set(current.map(\.id))
+                bookings = current + result.items.filter { !known.contains($0.id) }
+            } else {
+                bookings = result.items
+            }
+            nextCursor = result.nextCursor
+            loadFailed = false
+            signedOut = false
+        } catch {
+            guard generation == token, !Task.isCancelled else { return }
+            if (error as? APIError)?.code == "unauthenticated" {
+                bookings = nil
+                nextCursor = nil
+                selected = nil
+                signedOut = true
+            } else if append && (error as? APIError)?.code != "validation_failed" {
+                pageFailed = true
+                return
+            }
+            loadFailed = true
         }
     }
 }
@@ -378,9 +594,11 @@ private struct ActivityView: View {
 /// offered the upgrade, because a limit nobody can see is a limit that feels like a bug.
 struct ProfileView: View {
     @State private var showingSettings = false
+    @State private var confirmingGuestSwitch = false
     @ObservedObject var model: AuthenticationModel
     let session: Session
     let environment: AppEnvironment
+    var hasActiveAsk: Bool = false
 
     var body: some View {
         NavigationStack {
@@ -417,8 +635,20 @@ struct ProfileView: View {
                                  + "accounts; guest activity is not merged into that account.")
                                 .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
                                 .fixedSize(horizontal: false, vertical: true)
-                            Button("Create account or sign in") { model.startOver() }
-                                .buttonStyle(FlowActionStyle(primary: true))
+                            Button("Create account or sign in") {
+                                if hasActiveAsk {
+                                    confirmingGuestSwitch = true
+                                } else {
+                                    model.startOver()
+                                }
+                            }
+                            .buttonStyle(FlowActionStyle(primary: true))
+                            .alert("Switch accounts?", isPresented: $confirmingGuestSwitch) {
+                                Button("Continue") { model.startOver() }
+                                Button("Stay in guest account", role: .cancel) {}
+                            } message: {
+                                Text("Signing into an existing account switches identities without merging your guest request or booking history.")
+                            }
                         }
                         .foregroundStyle(PlugTokens.Color.ink900)
                         .plugCard(PlugTokens.Color.sunk)

@@ -81,6 +81,7 @@ final class UserDefaultsAlertStateStore: LocalAlertStateStoring {
 
 @MainActor
 final class LocalMatchAlertCoordinator {
+    static let shared = LocalMatchAlertCoordinator()
     nonisolated static let categoryIdentifier = "provider_match"
     static let soundName = "provider_match.caf"
     static let refreshTaskIdentifier = "app.plug.inbox-refresh"
@@ -114,6 +115,10 @@ final class LocalMatchAlertCoordinator {
         UserDefaults.standard.bool(forKey: Self.muteKey(for: userId))
     }
 
+    func authorizationStatus() async -> UNAuthorizationStatus {
+        await poster.authorizationStatus()
+    }
+
     func requestAuthorizationIfNeeded(for userId: String) async {
         guard !muted(userId) else { return }
         registerCategory()
@@ -122,25 +127,47 @@ final class LocalMatchAlertCoordinator {
         _ = try? await poster.requestAuthorization()
     }
 
-    /// Marks matches the provider already sees in the foreground inbox as seen so a later background
-    /// refresh does not buzz for them again.
-    func markSeen(_ items: [InboxItem], for userId: String) {
-        var seen = store.seenMatchIds(for: userId)
-        var seenSet = Set(seen)
-        for item in items where !seenSet.contains(item.matchId) {
-            seen.append(item.matchId)
-            seenSet.insert(item.matchId)
+    static func selectionKey(matchId: String, reservationId: String) -> String {
+        "selected:\(matchId):\(reservationId)"
+    }
+
+    private func appendSeen(_ keys: [String], to seen: inout [String], set seenSet: inout Set<String>) {
+        for key in keys where seenSet.insert(key).inserted {
+            seen.append(key)
         }
         if seen.count > Self.maxSeenStored {
             seen = Array(seen.suffix(Self.maxSeenStored))
+            seenSet = Set(seen)
         }
+    }
+
+    /// Marks matches the provider already sees in the foreground inbox as seen so a later background
+    /// refresh does not buzz for them again. A `.selected` item uses a distinct key so seeing an
+    /// `.open` match never suppresses a later selection alert.
+    func markSeen(_ items: [InboxItem], for userId: String) {
+        var seen = store.seenMatchIds(for: userId)
+        var seenSet = Set(seen)
+        var keys: [String] = []
+        for item in items {
+            keys.append(item.matchId)
+            if item.status == .selected, let reservation = item.reservation {
+                keys.append(Self.selectionKey(matchId: item.matchId, reservationId: reservation.reservationId))
+            }
+        }
+        appendSeen(keys, to: &seen, set: &seenSet)
         store.saveSeenMatchIds(seen, for: userId)
     }
 
     /// Processes an inbox snapshot fetched by background refresh, posting up to the hourly cap of
-    /// local notifications for newly arrived open matches. Returns the count of alerts posted.
+    /// local notifications for newly arrived open matches and pending selections. Returns the count
+    /// of alerts posted.
     @discardableResult
     func processInbox(_ inbox: ProviderInbox, for userId: String) async -> Int {
+        await processInbox(inbox, for: userId, allowOpenMatches: true)
+    }
+
+    @discardableResult
+    func processInbox(_ inbox: ProviderInbox, for userId: String, allowOpenMatches: Bool) async -> Int {
         // MainActor can re-enter during notification authorization or delivery.
         guard processingUsers.insert(userId).inserted else { return 0 }
         defer { processingUsers.remove(userId) }
@@ -153,24 +180,40 @@ final class LocalMatchAlertCoordinator {
         var seen = store.seenMatchIds(for: userId)
         var seenSet = Set(seen)
 
-        var batch = Set<String>()
-        let freshOpen = inbox.items
-            .filter { $0.status == .open && $0.respondBy > currentNow
-                && !seenSet.contains($0.matchId) && batch.insert($0.matchId).inserted }
-            .sorted { $0.notifiedAt > $1.notifiedAt }
+        var selectedBatch = Set<String>()
+        let freshSelected = inbox.items
+            .compactMap { item -> (item: InboxItem, reservation: Reservation, key: String)? in
+                guard item.status == .selected,
+                      let reservation = item.reservation,
+                      reservation.status == .pending,
+                      reservation.confirmBy > currentNow else { return nil }
+                let key = Self.selectionKey(matchId: item.matchId, reservationId: reservation.reservationId)
+                guard !seenSet.contains(key), selectedBatch.insert(key).inserted else { return nil }
+                return (item, reservation, key)
+            }
+            .sorted { $0.reservation.confirmBy < $1.reservation.confirmBy }
 
-        for item in inbox.items where !seenSet.contains(item.matchId) {
-            seen.append(item.matchId)
-            seenSet.insert(item.matchId)
+        var openBatch = Set<String>()
+        let freshOpen = allowOpenMatches ? inbox.items
+            .filter { $0.status == .open && $0.respondBy > currentNow
+                && !seenSet.contains($0.matchId) && openBatch.insert($0.matchId).inserted }
+            .sorted { $0.notifiedAt > $1.notifiedAt } : []
+
+        if muted(userId) {
+            // Suppress matches received while explicitly muted so unmuting does not replay them.
+            var suppressed = freshSelected.map(\.key)
+            suppressed.append(contentsOf: freshOpen.map(\.matchId))
+            if !suppressed.isEmpty {
+                appendSeen(suppressed, to: &seen, set: &seenSet)
+                store.saveSeenMatchIds(seen, for: userId)
+            }
+            store.saveAlertTimestamps(recent, for: userId)
+            return 0
         }
-        if seen.count > Self.maxSeenStored {
-            seen = Array(seen.suffix(Self.maxSeenStored))
-        }
-        store.saveSeenMatchIds(seen, for: userId)
 
         let cap = min(max(inbox.notificationsPerHour, 0), 10)
-        let remaining = max(0, cap - recent.count)
-        guard !muted(userId), remaining > 0, !freshOpen.isEmpty else {
+        var remaining = max(0, cap - recent.count)
+        guard remaining > 0, (!freshSelected.isEmpty || !freshOpen.isEmpty) else {
             store.saveAlertTimestamps(recent, for: userId)
             return 0
         }
@@ -181,18 +224,56 @@ final class LocalMatchAlertCoordinator {
             return 0
         }
 
+        guard !muted(userId) else {
+            store.saveAlertTimestamps(recent, for: userId)
+            return 0
+        }
+
         var updatedTimestamps = recent
+        var delivered: [String] = []
         var posted = 0
-        for item in freshOpen.prefix(remaining) {
-            guard !muted(userId) else { break }
-            let payload = Self.payload(for: item, now: currentNow)
+
+        for entry in freshSelected {
+            guard remaining > 0, !muted(userId) else { break }
+            // Authorization and earlier deliveries can suspend while the inbox marks rows seen.
+            guard entry.reservation.confirmBy > now(),
+                  !store.seenMatchIds(for: userId).contains(entry.key) else { continue }
+            let payload = Self.selectedPayload(for: entry.item, reservation: entry.reservation, now: currentNow)
             do {
-                try await poster.add(identifier: "match-\(item.matchId)", payload: payload)
+                try await poster.add(
+                    identifier: "selected-\(entry.item.matchId)-\(entry.reservation.reservationId)",
+                    payload: payload
+                )
+                delivered.append(entry.key)
                 updatedTimestamps.append(currentNow)
                 posted += 1
+                remaining -= 1
             } catch {
                 continue
             }
+        }
+
+        for item in freshOpen {
+            guard remaining > 0, !muted(userId) else { break }
+            guard item.respondBy > now(),
+                  !store.seenMatchIds(for: userId).contains(item.matchId) else { continue }
+            let payload = Self.payload(for: item, now: currentNow)
+            do {
+                try await poster.add(identifier: "match-\(item.matchId)", payload: payload)
+                delivered.append(item.matchId)
+                updatedTimestamps.append(currentNow)
+                posted += 1
+                remaining -= 1
+            } catch {
+                continue
+            }
+        }
+
+        if !delivered.isEmpty {
+            seen = store.seenMatchIds(for: userId)
+            seenSet = Set(seen)
+            appendSeen(delivered, to: &seen, set: &seenSet)
+            store.saveSeenMatchIds(seen, for: userId)
         }
         store.saveAlertTimestamps(updatedTimestamps, for: userId)
         return posted
@@ -241,11 +322,12 @@ final class LocalMatchAlertCoordinator {
         guard let session = restored else { return true }
         let service = RequestService(client: client, sessions: sessions, userId: session.account.userId)
         do {
-            guard let profile = try await service.providerProfile(), profile.accepting,
+            // Poll even while paused so pending confirmation alerts still reach the provider.
+            guard let profile = try await service.providerProfile(),
                   let inbox = try await service.inbox() else {
                 return true
             }
-            _ = await processInbox(inbox, for: session.account.userId)
+            _ = await processInbox(inbox, for: session.account.userId, allowOpenMatches: profile.accepting)
             return true
         } catch {
             return false
@@ -271,6 +353,21 @@ final class LocalMatchAlertCoordinator {
         )
     }
 
+    /// Formats a lock-screen-safe selection alert with service name and confirm-by deadline.
+    static func selectedPayload(for item: InboxItem, reservation: Reservation,
+                                now: Date = Date(), timeZone: TimeZone = .current) -> LocalNotificationPayload {
+        let service = item.serviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let deadline = deadlineText(reservation.confirmBy, now: now, timeZone: timeZone)
+        let body = "\(service). Confirm \(deadline) to book it. Tap to open Inbox."
+        return LocalNotificationPayload(
+            title: "Customer chose your offer",
+            body: body,
+            categoryIdentifier: categoryIdentifier,
+            soundName: soundName,
+            userInfo: ["match_id": item.matchId]
+        )
+    }
+
     static func windowText(neededBy: Date?, now: Date, timeZone: TimeZone) -> String {
         guard let neededBy else { return "as soon as possible" }
         var calendar = Calendar(identifier: .gregorian)
@@ -281,6 +378,21 @@ final class LocalMatchAlertCoordinator {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = calendar.isDate(neededBy, inSameDayAs: now) ? "h:mm a" : "EEE h:mm a"
         return "by \(formatter.string(from: neededBy))"
+    }
+
+    static func deadlineText(_ date: Date, now: Date, timeZone: TimeZone) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = timeZone
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = calendar.isDate(date, inSameDayAs: now) ? "h:mm a" : "EEE, MMM d, h:mm a"
+        let stamp = formatter.string(from: date)
+        if let zone = timeZone.abbreviation(for: date) {
+            return "by \(stamp) \(zone)"
+        }
+        return "by \(stamp)"
     }
 }
 
@@ -311,7 +423,26 @@ final class LocalNotificationDelegate: NSObject, UNUserNotificationCenterDelegat
         if let onOpenScout { onOpenScout(link) } else { pendingScout = link }
     }
 
+    @MainActor private var pendingMatch: String?
+    @MainActor var onOpenMatch: ((String) -> Void)? {
+        didSet {
+            if let pendingMatch, let onOpenMatch {
+                self.pendingMatch = nil
+                onOpenMatch(pendingMatch)
+            }
+        }
+    }
     var onOpenInbox: (@MainActor () -> Void)?
+
+    @MainActor private func openMatch(_ matchId: String) {
+        if let onOpenMatch {
+            onOpenMatch(matchId)
+        } else if let onOpenInbox {
+            onOpenInbox()
+        } else {
+            pendingMatch = matchId
+        }
+    }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
@@ -321,7 +452,12 @@ final class LocalNotificationDelegate: NSObject, UNUserNotificationCenterDelegat
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse) async {
         if response.notification.request.content.categoryIdentifier == LocalMatchAlertCoordinator.categoryIdentifier {
-            await onOpenInbox?()
+            if let matchId = response.notification.request.content.userInfo["match_id"] as? String,
+               matchId.range(of: "\\Amat_[A-Za-z0-9-]{1,60}\\z", options: .regularExpression) != nil {
+                await openMatch(matchId)
+            } else {
+                await onOpenInbox?()
+            }
         } else if let link = ScoutLink(category: response.notification.request.content.categoryIdentifier,
                                        payload: response.notification.request.content.userInfo) {
             await openScout(link)

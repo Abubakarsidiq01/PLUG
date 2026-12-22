@@ -6,7 +6,7 @@ protocol RequestServing {
     func get(_ id: String) async throws -> ServiceRequest
     func answer(_ id: String, clarificationId: String, value: String, key: String) async throws -> ServiceRequest
     func offers(_ id: String) async throws -> ServiceOfferList
-    func cancel(_ id: String) async throws -> ServiceRequest
+    func cancel(_ id: String, expected: ServiceRequest.Status) async throws -> ServiceRequest
     // Manual v4 §12A, §12B.
     func ask(_ body: AskBody, key: String) async throws -> AskResult
     func getAsk(_ id: String) async throws -> AskResult
@@ -71,8 +71,25 @@ struct RequestService: RequestServing {
         endpoint.maximumResponseBytes = 2_097_152
         return try await owned(endpoint, as: ServiceOfferList.self).validated(for: id)
     }
-    func cancel(_ id: String) async throws -> ServiceRequest {
-        let result = try await owned(Endpoint.post(try path(id) + "/cancel", accessToken: await token()), as: ServiceRequest.self).validated()
+    func bookings(scope: BookingScope = .active, after cursor: String? = nil) async throws -> CustomerBookingList {
+        var endpoint = Endpoint.get("v1/bookings", accessToken: try await token())
+        endpoint.maximumResponseBytes = 2_097_152
+        if scope != .active {
+            endpoint.queryItems = [URLQueryItem(name: "scope", value: scope.rawValue)]
+        }
+        if let cursor { endpoint.queryItems.append(URLQueryItem(name: "cursor", value: cursor)) }
+        let page = try await owned(endpoint, as: CustomerBookingList.self)
+        _ = try page.validated(scope: scope, after: cursor)
+        return page
+    }
+    func cancel(_ id: String, expected: ServiceRequest.Status) async throws -> ServiceRequest {
+        var endpoint = Endpoint.post(try path(id) + "/cancel", accessToken: try await token())
+        switch expected {
+        case .confirmed: endpoint.expectedBookingState = "confirmed"
+        case .userSelected: endpoint.expectedBookingState = "pending"
+        default: endpoint.expectedBookingState = "none"
+        }
+        let result = try await owned(endpoint, as: ServiceRequest.self).validated()
         guard result.requestId == id, result.status == .canceled else { throw APIError.contractViolation(requestID: nil) }
         return result
     }
@@ -281,6 +298,40 @@ extension RequestService {
         endpoint.idempotencyKey = key
         return try await owned(endpoint, as: RatingReceipt.self).validated()
     }
+
+    func outcome(_ id: String) async throws -> BookingOutcome? {
+        let endpoint = try Endpoint.get(path(id) + "/outcome", accessToken: await token())
+        do { return try await owned(endpoint, as: BookingOutcome.self) }
+        catch let error as APIError where error.code == "not_found" { return nil }
+    }
+
+    func submitOutcome(_ id: String, response: BookingOutcome.Choice) async throws -> BookingOutcome {
+        let endpoint = try Endpoint.post(path(id) + "/outcome", body: BookingOutcomeSubmit(response: response), accessToken: await token())
+        return try await owned(endpoint, as: BookingOutcome.self)
+    }
+}
+
+struct BookingOutcome: Decodable, Equatable {
+    enum State: String, Decodable { case scheduled, awaiting, working, disputed, completed }
+    enum Choice: String, Codable, CaseIterable, Identifiable {
+        case completed, working, noShow = "no_show", problem
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .completed: return "Completed"
+            case .working: return "Still working"
+            case .noShow: return "No-show"
+            case .problem: return "Problem"
+            }
+        }
+    }
+    let state: State
+    let response: Choice?
+    let bothRequired: Bool
+}
+
+struct BookingOutcomeSubmit: Encodable {
+    let response: BookingOutcome.Choice
 }
 
 struct ProviderReview: Identifiable, Decodable {

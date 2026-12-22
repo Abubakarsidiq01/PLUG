@@ -224,12 +224,16 @@ class SmsInboundOfferTest extends TwilioWebhookBase {
         Sup s = verifiedSupplier();
         JsonNode a = asker();
         String reqId = createRequestWithSmsMatch(a, s, 4500, neededBy);
+        int revBeforeOffer = jdbc.queryForObject("SELECT revision FROM requests WHERE id=?", Integer.class, reqId);
         emptyTwiml(inbound(s.phone(), "YES 30 " + slotInput));
+        assertThat(jdbc.queryForObject("SELECT revision FROM requests WHERE id=?", Integer.class, reqId))
+                .isEqualTo(revBeforeOffer + 1);
         String offerId = listOffers(a, reqId).get("offers").get(0).path("offer_id").asText();
 
         JsonNode selected = selectOffer(a, reqId, offerId);
         String ref = selected.at("/reservation/booking_ref").asText();
         assertThat(selected.at("/reservation/status").asText()).isEqualTo("pending");
+        int revBeforeConfirm = jdbc.queryForObject("SELECT revision FROM requests WHERE id=?", Integer.class, reqId);
 
         // Wrong booking ref gets one unparseable hint and leaves reservation pending.
         emptyTwiml(inbound(s.phone(), "CONFIRM ZZZZ"));
@@ -241,6 +245,8 @@ class SmsInboundOfferTest extends TwilioWebhookBase {
         emptyTwiml(inbound(s.phone(), "confirm " + ref.toLowerCase()));
         assertThat(parseCount(s, "confirm")).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT status FROM requests WHERE id=?", String.class, reqId)).isEqualTo("confirmed");
+        assertThat(jdbc.queryForObject("SELECT revision FROM requests WHERE id=?", Integer.class, reqId))
+                .isEqualTo(revBeforeConfirm + 1);
         assertThat(jdbc.queryForObject("SELECT status FROM request_reservations WHERE request_id=?", String.class, reqId))
                 .isEqualTo("confirmed");
         assertThat(outbox(s, "booked", "queued")).isEqualTo(1);
@@ -252,13 +258,58 @@ class SmsInboundOfferTest extends TwilioWebhookBase {
         emptyTwiml(inbound(s2.phone(), "YES 30 " + slotInput));
         String offer2 = listOffers(a, req2).get("offers").get(0).path("offer_id").asText();
         String ref2 = selectOffer(a, req2, offer2).at("/reservation/booking_ref").asText();
+        int revBeforeRelease = jdbc.queryForObject("SELECT revision FROM requests WHERE id=?", Integer.class, req2);
 
         emptyTwiml(inbound(s2.phone(), "RELEASE " + ref2));
         assertThat(parseCount(s2, "release")).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT status FROM requests WHERE id=?", String.class, req2)).isEqualTo("expired");
+        assertThat(jdbc.queryForObject("SELECT revision FROM requests WHERE id=?", Integer.class, req2))
+                .isEqualTo(revBeforeRelease + 1);
         assertThat(jdbc.queryForObject("SELECT no_result_reason FROM requests WHERE id=?", String.class, req2)).isEqualTo("not_confirmed");
         assertThat(outbox(s2, "released", "queued")).isEqualTo(1);
         assertThat(outbound.sendDue()).isEqualTo(3); // offer_received + reservation_request + released
+    }
+
+    @Test void smsConfirmRejectsPastStartAndOverlappingConfirmedBookings() throws Exception {
+        Sup s = verifiedSupplier();
+        JsonNode a = asker();
+        String req1 = createRequestWithSmsMatch(a, s, 4500, neededBy);
+        emptyTwiml(inbound(s.phone(), "YES 30 " + slotInput));
+        String offer1 = listOffers(a, req1).get("offers").get(0).path("offer_id").asText();
+        String ref1 = selectOffer(a, req1, offer1).at("/reservation/booking_ref").asText();
+        emptyTwiml(inbound(s.phone(), "CONFIRM " + ref1));
+        assertThat(jdbc.queryForObject("SELECT status FROM requests WHERE id=?", String.class, req1)).isEqualTo("confirmed");
+
+        // Overlapping request for the same supplier (30 minutes after the first confirmed slot).
+        String req2 = createRequestWithSmsMatch(a, s, 4500, neededBy);
+        ZonedDateTime overlapSlot = slotInstant.atZone(CHICAGO).plusMinutes(30);
+        String overlapInput = DateTimeFormatter.ofPattern("h:mma", Locale.US).format(overlapSlot).toLowerCase(Locale.US);
+        emptyTwiml(inbound(s.phone(), "YES 30 " + overlapInput));
+        String offer2 = listOffers(a, req2).get("offers").get(0).path("offer_id").asText();
+        String ref2 = selectOffer(a, req2, offer2).at("/reservation/booking_ref").asText();
+        emptyTwiml(inbound(s.phone(), "CONFIRM " + ref2));
+        assertThat(jdbc.queryForObject("SELECT status FROM requests WHERE id=?", String.class, req2)).isEqualTo("user_selected");
+        assertThat(jdbc.queryForObject("SELECT status FROM request_reservations WHERE request_id=?", String.class, req2))
+                .isEqualTo("pending");
+        assertThat(outbox(s, "booked", "queued")).isEqualTo(1);
+
+        // Past-start offer for a different supplier must not be confirmed.
+        Sup s2 = verifiedSupplier();
+        String req3 = createRequestWithSmsMatch(a, s2, 4500, neededBy);
+        emptyTwiml(inbound(s2.phone(), "YES 30 " + slotInput));
+        String offer3 = listOffers(a, req3).get("offers").get(0).path("offer_id").asText();
+        // Select before the start, then simulate time passing while confirmation is pending.
+        String ref3 = selectOffer(a, req3, offer3).at("/reservation/booking_ref").asText();
+        // SmsWebhookService uses the system clock (SupplierConfiguration), so move available_at before Instant.now().
+        Instant pastSlot = Instant.now().minus(Duration.ofMinutes(1));
+        jdbc.update("UPDATE request_offers SET observed_at=?, available_at=?, expires_at=? WHERE id=?",
+                Timestamp.from(pastSlot.minus(Duration.ofMinutes(5))), Timestamp.from(pastSlot),
+                Timestamp.from(now.plus(Duration.ofMinutes(30))), offer3);
+        emptyTwiml(inbound(s2.phone(), "CONFIRM " + ref3));
+        assertThat(jdbc.queryForObject("SELECT status FROM requests WHERE id=?", String.class, req3)).isEqualTo("user_selected");
+        assertThat(jdbc.queryForObject("SELECT status FROM request_reservations WHERE request_id=?", String.class, req3))
+                .isEqualTo("pending");
+        assertThat(outbox(s2, "booked", "queued")).isZero();
     }
 
     @Test void stopClosesOpenContextAndLateReplyQueuesRequestClosedOnceWithoutPiiInLogs(CapturedOutput output) throws Exception {

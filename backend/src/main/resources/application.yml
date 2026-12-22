@@ -63,6 +63,12 @@ plug:
     enabled: ${PLUG_REQUEST_RECOVERY_ENABLED:false}
   account-safety:
     enabled: ${PLUG_ACCOUNT_SAFETY_ENABLED:false}
+  verified-outcomes:
+    enabled: ${PLUG_VERIFIED_OUTCOMES_ENABLED:true}
+  apns:
+    enabled: ${PLUG_APNS_ENABLED:false}
+    environment: ${PLUG_APNS_ENVIRONMENT:sandbox}
+    token-key: ${PLUG_APNS_TOKEN_KEY:}
   ratings:
     enabled: ${PLUG_RATINGS_ENABLED:false}
   provider-inbox:

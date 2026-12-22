@@ -81,7 +81,7 @@ struct PlaceDirectory: View {
     @State private var reportsFailed = false
     @State private var reportRetry = 0
     private struct ReportsKey: Equatable {
-        let places: [LivePlace]
+        let placeIds: [String]
         let retry: Int
     }
     @State private var reload = 0
@@ -113,8 +113,9 @@ struct PlaceDirectory: View {
                 if loading && places.isEmpty { ProgressView().padding(.vertical) }
                 ForEach(featured, id: \.placeId) { place in
                     Button { select(LiveSelection(place: place, topic: nil)) } label: {
-                        placeRow(name: place.name, detail: answers[place.placeId]?.answer == nil ? "" : place.primaryTopic.label,
-                                 answer: answers[place.placeId]?.answer)
+                        placeRow(name: place.name, detail: place.primaryTopic.label,
+                                 answer: answers[place.placeId]?.answer,
+                                 detailOnlyWhenCurrent: true)
                     }.buttonStyle(.plain)
                         .accessibilityIdentifier("directory-" + place.placeId)
                     PlugDivider()
@@ -128,7 +129,7 @@ struct PlaceDirectory: View {
         }
         // Search still uses the directory when nearby results replace the featured rows.
         .task(id: reload) { await loadDirectory() }
-        .task(id: ReportsKey(places: nearby.isEmpty ? featured : [], retry: reportRetry)) {
+        .task(id: ReportsKey(placeIds: nearby.isEmpty ? featured.map(\.placeId).sorted() : [], retry: reportRetry)) {
             guard nearby.isEmpty, let service, service.client.environment.liveChecksEnabled else { return }
             reportsFailed = false
             let visible = featured
@@ -142,14 +143,16 @@ struct PlaceDirectory: View {
         }
     }
 
-    private func placeRow(name: String, category: String? = nil, detail: String, answer: PlaceAnswer?) -> some View {
+    private func placeRow(name: String, category: String? = nil, detail: String, answer: PlaceAnswer?,
+                          detailOnlyWhenCurrent: Bool = false) -> some View {
         return HStack(spacing: 14) {
             SymbolTile(name: PlaceKind.resolve(name, category: category).rawValue, size: 52)
             PlaceAnswerClock(deadline: answer?.expiresAt) { now in
                 let current = answer?.current(at: now)
+                let shownDetail = detailOnlyWhenCurrent ? (current == nil ? "" : detail) : detail
                 let title = VStack(alignment: .leading, spacing: 5) {
                     Text(name).font(.system(.title3, design: .serif, weight: .bold))
-                    if !detail.isEmpty { Text(detail).font(.subheadline).foregroundStyle(PlugTokens.Color.ink600) }
+                    if !shownDetail.isEmpty { Text(shownDetail).font(.subheadline).foregroundStyle(PlugTokens.Color.ink600) }
                 }
                 let status = Text(current?.value ?? "Check")
                     .font(.headline).foregroundStyle(PlugTokens.Color.brandGreen)
@@ -208,7 +211,7 @@ private struct HourlyChart: View {
     // Anchor the UTC buckets to today's device offset, including half-hour time zones.
     private var start: Date {
         let midnight = Calendar.current.startOfDay(for: now).timeIntervalSince1970
-        return Date(timeIntervalSince1970: ceil(midnight / 3600) * 3600)
+        return Date(timeIntervalSince1970: floor(midnight / 3600) * 3600)
     }
 
     private func time(_ index: Int) -> Date { start.addingTimeInterval(Double(index) * 3600) }

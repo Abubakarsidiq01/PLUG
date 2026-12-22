@@ -456,7 +456,7 @@ struct LiveChecksView: View {
                 }
                 if let date = answer.sources.map(\.answeredAt).max(), selection != nil {
                     let count = answer.sources.count
-                    Text("\(count) \(count == 1 ? "Scout" : "Scouts") · \(date, style: .relative) ago")
+                    Text("\(count) \(count == 1 ? "Scout" : "Scouts") · \(date.formatted(.relative(presentation: .numeric)))")
                         .foregroundStyle(PlugTokens.Color.ink600)
                     DisclosureGroup("Report details") {
                         Text(answer.summary)

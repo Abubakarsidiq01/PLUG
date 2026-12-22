@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 /// The provider's side of a request (manual v4 Figure A2, P3.S16): what was matched, the offer
 /// they send, and the confirmation they owe once chosen. Every state comes from the server; the
@@ -182,17 +183,24 @@ struct InboxView: View {
     @StateObject private var inbox: InboxModel
     @State private var editing = false
     @State private var path: [String] = []
+    @State private var alertsStatus: UNAuthorizationStatus = .notDetermined
+    @Binding private var openMatchId: String?
+    @AppStorage private var alertsMuted: Bool
     let isSelected: Bool
     let onVisible: ([InboxItem]) -> Void
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
 
     init(service: RequestServing, profile: ProviderProfile, onChange: @escaping (ProviderProfile) -> Void,
-         isSelected: Bool, onVisible: @escaping ([InboxItem]) -> Void) {
+         isSelected: Bool, onVisible: @escaping ([InboxItem]) -> Void,
+         openMatchId: Binding<String?> = .constant(nil)) {
         self.isSelected = isSelected
         self.onVisible = onVisible
         self.service = service
         self.profile = profile
         self.onChange = onChange
+        _openMatchId = openMatchId
+        _alertsMuted = AppStorage(wrappedValue: false, LocalMatchAlertCoordinator.muteKey(for: profile.userId))
         _inbox = StateObject(wrappedValue: InboxModel(service: service))
     }
 
@@ -215,6 +223,22 @@ struct InboxView: View {
                         Label(profile.accepting ? "Receiving requests" : "Paused",
                               systemImage: profile.accepting ? "tray.and.arrow.down" : "pause.circle")
                             .plugText(.body).fontWeight(.semibold).foregroundStyle(PlugTokens.Color.ink900)
+                    }
+                    if alertsStatus == .denied {
+                        PlugNotice(
+                            title: "Alerts are off",
+                            message: "New request and booking confirmation alerts are turned off in iPhone Settings. Check Inbox so you don't miss a deadline.",
+                            actionTitle: "Open Settings"
+                        ) {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                        }
+                        .accessibilityIdentifier("inbox-alerts-off")
+                    } else if alertsMuted {
+                        PlugNotice(
+                            title: "Alerts are muted",
+                            message: "Nearby request and booking confirmation alerts are muted for this account in Profile. Check Inbox so you don't miss a deadline."
+                        )
+                        .accessibilityIdentifier("inbox-alerts-off")
                     }
                     if let error = inbox.errorMessage {
                         PlugNotice(message: error, tone: .alert, actionTitle: "Try again", actionDisabled: inbox.isWorking) {
@@ -258,14 +282,36 @@ struct InboxView: View {
                 }
             }
         }
-        .task(id: active) { if active { await inbox.load() } }
+        .task(id: active) {
+            if active {
+                consumeOpenMatch(reload: false)
+                await refreshAlertStatus()
+                await inbox.load()
+            }
+        }
         .task(id: followsChanges) { if followsChanges { await inbox.followChanges() } }
+        .onChange(of: openMatchId) { _, _ in consumeOpenMatch(reload: true) }
         .onChange(of: listVisible) { _, visible in
             if visible { onVisible(inbox.items) }
         }
         .onChange(of: inbox.items) { _, items in
             if listVisible { onVisible(items) }
         }
+    }
+
+    private func refreshAlertStatus() async {
+        let status = await LocalMatchAlertCoordinator.shared.authorizationStatus()
+        guard !Task.isCancelled else { return }
+        if alertsStatus != status { alertsStatus = status }
+    }
+
+    private func consumeOpenMatch(reload: Bool) {
+        guard active, let matchId = openMatchId, !matchId.isEmpty else { return }
+        openMatchId = nil
+        if path.last != matchId {
+            path = [matchId]
+        }
+        if reload { Task { await inbox.load() } }
     }
 
     private var emptyLine: String {
@@ -372,6 +418,15 @@ private func clock(_ date: Date) -> String {
         : date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
 }
 
+/// Day, date, local time, and short time zone so overnight deadlines and bookings are unambiguous.
+private func fullMoment(_ date: Date) -> String {
+    let day = date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+    if let zone = TimeZone.current.abbreviation(for: date) {
+        return "\(day) \(zone)"
+    }
+    return day
+}
+
 /// A small hairline tag; filled green only for the two states that need the provider.
 private struct StatusTag: View {
     let item: InboxItem
@@ -387,7 +442,7 @@ private struct StatusTag: View {
     }
 }
 
-/// The server's deadline, counted down each second; it disappears once the time has passed.
+/// The server's deadline, counted down each second; shows "Deadline passed" once time runs out.
 /// VoiceOver hears the clock time once, not a number changing every second.
 private struct Countdown: View {
     let until: Date
@@ -400,7 +455,12 @@ private struct Countdown: View {
                       systemImage: "timer")
                     .plugText(.bodySmall).fontWeight(.semibold).monospacedDigit()
                     .foregroundStyle(PlugTokens.Color.brandGreen)
-                    .accessibilityLabel("\(verb.capitalized) by \(until.formatted(date: .omitted, time: .shortened))")
+                    .accessibilityLabel("\(verb.capitalized) by \(fullMoment(until))")
+            } else {
+                Label("Deadline passed", systemImage: "clock.badge.exclamationmark")
+                    .plugText(.bodySmall).fontWeight(.semibold)
+                    .foregroundStyle(PlugTokens.Color.alert600)
+                    .accessibilityLabel("Deadline passed. \(verb.capitalized) was due by \(fullMoment(until))")
             }
         }
     }
@@ -463,6 +523,8 @@ struct InboxItemView: View {
                     if RequestService.safetyEnabled, let client = model.service as? RequestService {
                         SafetyLink(service: client, reference: item.matchId)
                     }
+                } else if model.availability == .unknown || model.isWorking {
+                    InboxLoadingRows(message: "Checking your inbox")
                 } else {
                     PlugNotice(title: "Not in your inbox", message: "This request is no longer in your inbox. Go back and refresh.")
                 }
@@ -512,7 +574,9 @@ struct InboxItemView: View {
                 valueRow("Distance", "\(distance(item.distanceM)) from your base")
                 valueRow("Sent to you", clock(item.notifiedAt), last: true)
             }
-            caption("You see what they need, never who they are or where they are.")
+            caption(item.status == .confirmed
+                ? "Confirmed booking. Keep coordination details inside your booking agreement."
+                : "You see what they need, never who they are or where they are.")
         }
     }
 
@@ -525,13 +589,21 @@ struct InboxItemView: View {
         case .declined:
             PlugNotice(title: "You declined", message: "Declining is free. It never counts against you.")
         case .expired:
-            PlugNotice(title: "Missed", message: "The time to reply ran out before you answered.")
+            PlugNotice(
+                title: "Missed",
+                message: "The time to reply ran out before you answered.",
+                detail: "Reply deadline: \(fullMoment(item.respondBy))"
+            )
         case .selected: selected(item)
         case .confirmed:
-            if let reservation = item.reservation { booking(reservation, offer: item.offer, confirmed: true) }
-            if let offer = item.offer { sentOffer(offer, title: "Your offer", line: nil) }
+            if let reservation = item.reservation { booking(reservation, offer: item.offer, confirmed: true, requestId: item.requestId) }
+            if let offer = item.offer { sentOffer(offer, title: "Your offer", line: nil, showExpiry: false) }
         case .notChosen:
-            PlugNotice(title: "Not chosen", message: notChosenLine(item))
+            PlugNotice(
+                title: "Not chosen",
+                message: notChosenLine(item),
+                detail: notChosenDetail(item)
+            )
             if let offer = item.offer { sentOffer(offer, title: "Your offer", line: nil) }
         case .closed:
             PlugNotice(title: "Closed", message: item.reservation?.status == .canceled
@@ -546,6 +618,11 @@ struct InboxItemView: View {
         case .timedOut: return "The time to confirm ran out. Nothing is booked."
         default: return "They chose another offer, or your offer ended."
         }
+    }
+
+    private func notChosenDetail(_ item: InboxItem) -> String? {
+        guard let reservation = item.reservation, reservation.status == .timedOut else { return nil }
+        return "Confirm deadline: \(fullMoment(reservation.confirmBy))"
     }
 
     // MARK: Composer
@@ -650,15 +727,18 @@ struct InboxItemView: View {
 
     // MARK: Offer and booking
 
-    private func sentOffer(_ offer: ServiceOffer, title: String, line: String?) -> some View {
+    private func sentOffer(_ offer: ServiceOffer, title: String, line: String?, showExpiry: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
             Text(title).plugText(.title2)
             Text(money(offer.priceCents, offer.currency)).plugDisplay(PlugTokens.TypeSize.hero, weight: 500).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.35)
             VStack(spacing: 0) {
                 PlugDivider()
-                valueRow("Start", clock(offer.availableAt))
-                valueRow("Offer ends", clock(offer.expiresAt), last: offer.note == nil)
+                valueRow("Start", showExpiry ? clock(offer.availableAt) : fullMoment(offer.availableAt),
+                         last: !showExpiry && offer.note == nil)
+                if showExpiry {
+                    valueRow("Offer ends", clock(offer.expiresAt), last: offer.note == nil)
+                }
             }
             if let note = offer.note {
                 Text(verbatim: note).plugText(.body).fixedSize(horizontal: false, vertical: true)
@@ -670,7 +750,7 @@ struct InboxItemView: View {
         .accessibilityIdentifier("inbox-offer-sent")
     }
 
-    private func booking(_ reservation: Reservation, offer: ServiceOffer?, confirmed: Bool) -> some View {
+    private func booking(_ reservation: Reservation, offer: ServiceOffer?, confirmed: Bool, requestId: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
             if confirmed {
                 Label { Text("You confirmed") } icon: { DrawnCheck(size: 22, circled: true) }
@@ -680,7 +760,7 @@ struct InboxItemView: View {
                 Overline("They chose your offer")
                 Text("Can you make it?").plugText(.display)
             }
-            if let offer {
+            if let offer, !confirmed {
                 valueRow("Agreed price", money(offer.priceCents, offer.currency), last: true)
             }
             VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
@@ -691,11 +771,25 @@ struct InboxItemView: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("booking-ref")
             if confirmed {
+                VStack(spacing: 0) {
+                    PlugDivider()
+                    if let offer {
+                        valueRow("Agreed price", money(offer.priceCents, offer.currency))
+                        valueRow("Start", fullMoment(offer.availableAt))
+                    }
+                    if let confirmedAt = reservation.confirmedAt {
+                        valueRow("Confirmed at", fullMoment(confirmedAt))
+                    }
+                    valueRow("Location", "Not shared in app yet", last: true)
+                }
+                if let live = model.service as? RequestService, let offer, let requestId {
+                    BookingOutcomeCard(requestId: requestId, service: live, availableAt: offer.availableAt)
+                }
                 caption("Both of you can quote this reference.")
             } else {
                 VStack(spacing: 0) {
                     PlugDivider()
-                    valueRow("Confirm by", reservation.confirmBy.formatted(date: .omitted, time: .shortened), last: true)
+                    valueRow("Confirm by", fullMoment(reservation.confirmBy), last: true)
                 }
                 Countdown(until: reservation.confirmBy, verb: "confirm")
                 Text("Nothing is booked until you confirm.").plugText(.body).fontWeight(.medium)

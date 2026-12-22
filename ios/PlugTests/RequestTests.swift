@@ -383,6 +383,7 @@ final class RequestTests: XCTestCase {
         model.text = "Is the DMV busy?"
         await model.submit(location: location)
         XCTAssertTrue(model.hasActiveAsk)
+        model.leaveBookingForNewRequest()
         model.startAgain()
         XCTAssertEqual(model.askId, result.askId)
         model.text = "A different ask"
@@ -451,6 +452,103 @@ final class RequestTests: XCTestCase {
         json["offers"] = offers
         let decoded = try PlugJSON.decoder.decode(ServiceOfferList.self, from: JSONSerialization.data(withJSONObject: json))
         XCTAssertThrowsError(try decoded.validated(for: decoded.requestId))
+    }
+
+    func testOnlyDraftErrorsClearWhenEditing() async throws {
+        let service = StubRequests()
+        let model = RequestModel(service: service)
+        let rejection = APIError(status: 422, body: try fixture("asks.create", "restricted-intent"), requestID: nil)
+        service.onAsk = { _, _ in throw rejection }
+        model.text = "Restricted draft"
+        await model.submit(location: location)
+        XCTAssertEqual(model.errorMessage, "PLUG cannot help with this request. Nobody was contacted.")
+        model.text = ""
+        XCTAssertNil(model.errorMessage)
+        model.text = "New draft"
+        service.onAsk = { _, _ in throw URLError(.networkConnectionLost) }
+        await model.submit(location: location)
+        let uncertain = try XCTUnwrap(model.errorMessage)
+        model.text = "Different wording"
+        XCTAssertEqual(model.errorMessage, uncertain)
+
+        service.onAsk = { _, _ in throw APIError(status: 401, body: Data(), requestID: nil) }
+        await model.submit(location: location)
+        model.text = ""
+        XCTAssertEqual(model.errorMessage, "Your session ended. Sign in again to continue.")
+    }
+
+    func testLateRejectionCannotAttachToNewDraft() async throws {
+        let service = StubRequests()
+        let model = RequestModel(service: service)
+        let rejection = APIError(status: 422, body: try fixture("asks.create", "restricted-intent"), requestID: nil)
+        service.onAsk = { [weak model] _, _ in
+            model?.text = "How long is the line?"
+            throw rejection
+        }
+        model.text = "Rejected draft"
+        await model.submit(location: location)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertFalse(model.isWorking)
+        XCTAssertEqual(model.text, "How long is the line?")
+    }
+
+    func testLateRejectionIgnoredEvenIfTextReverted() async throws {
+        let service = StubRequests()
+        let model = RequestModel(service: service)
+        let rejection = APIError(status: 422, body: try fixture("asks.create", "restricted-intent"), requestID: nil)
+        let wasCached = model.isCached
+        service.onAsk = { [weak model] _, _ in
+            model?.text = "Something else"
+            model?.text = "Rejected draft"
+            throw rejection
+        }
+        model.text = "Rejected draft"
+        await model.submit(location: location)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(model.isCached, wasCached)
+        XCTAssertFalse(model.isWorking)
+        XCTAssertEqual(model.text, "Rejected draft")
+    }
+
+    func testRateLimitExpiresAndKeepsTheSameRetryKey() async throws {
+        let service = StubRequests()
+        let limited = APIError(status: 429, body: try fixture("asks.create", "rate-limited"), requestID: nil)
+        let submitted = try resource("requests.get", "submitted")
+        var keys: [String] = []
+        service.onCreate = { _, key in
+            keys.append(key)
+            if keys.count == 1 { throw limited }
+            return submitted
+        }
+        let start = Date()
+        var now = start
+        let (ticks, clock) = AsyncStream<Void>.makeStream()
+        let model = RequestModel(service: service, now: { now }, sleep: { seconds in
+            XCTAssertEqual(seconds, 30)
+            for await _ in ticks { break }
+        })
+        model.setActive(false)
+        let expired = expectation(description: "Deadline clears automatically")
+        let observer = model.$retryAfter.dropFirst().filter { $0 == nil }.first().sink { _ in expired.fulfill() }
+        model.text = "Barber"
+        await model.submit(location: location)
+        XCTAssertFalse(model.canRetry)
+        XCTAssertEqual(model.retryAfter, start.addingTimeInterval(30))
+        model.text = "Another draft"
+        XCTAssertTrue(model.errorMessage?.contains("Try again at") == true)
+        model.text = "Barber"
+        await model.submit(location: location)
+        XCTAssertEqual(keys.count, 1)
+        now = start.addingTimeInterval(30)
+        clock.yield(())
+        clock.finish()
+        await fulfillment(of: [expired], timeout: 2)
+        observer.cancel()
+        XCTAssertTrue(model.canRetry)
+        XCTAssertNil(model.errorMessage)
+        await model.submit(location: location)
+        XCTAssertEqual(keys.count, 2)
+        XCTAssertEqual(keys.first, keys.last)
     }
 
     func testRetryAfterLostCreateResponseReusesIdenticalBodyAndKey() async throws {
@@ -663,6 +761,17 @@ final class RequestTests: XCTestCase {
         XCTAssertNotNil(model.errorMessage)
     }
 
+    func testInvalidLocationErrorDoesNotClearWhenEditingText() async throws {
+        let service = StubRequests()
+        service.onAsk = { _, _ in XCTFail("Invalid location must not reach transport"); throw CancellationError() }
+        let model = RequestModel(service: service)
+        model.text = "Barber"
+        await model.submit(location: RequestLocation(latitude: .nan, longitude: 0, precision: .coarse))
+        let locationError = try XCTUnwrap(model.errorMessage)
+        model.text = "Haircut"
+        XCTAssertEqual(model.errorMessage, locationError)
+    }
+
     func testRequestServiceSendsAuthenticationAndIdempotencyHeader() async throws {
         let data = try fixture("requests.create", "success")
         TestTransport.handler = { request in
@@ -860,6 +969,403 @@ final class RequestTests: XCTestCase {
         XCTAssertTrue(model.bookingUnavailable)
         XCTAssertEqual(model.request, ranked)
         XCTAssertNil(model.errorMessage)
+
+        let canceled = try resource("requests.get", "canceled")
+        service.onCancel = { _ in canceled }
+        await model.cancel()
+        model.startAgain()
+        XCTAssertFalse(model.bookingUnavailable)
+        XCTAssertTrue(model.text.isEmpty)
+        let pending = try resource("requests.get", "reservation-pending")
+        service.onSelect = { _, _, _ in pending }
+        model.text = "Another haircut"
+        await model.submit(location: location)
+        await model.select(offers.offers[0])
+        XCTAssertEqual(model.request?.status, .userSelected)
+    }
+
+    func testRecoveredBookingPreservesTermsUntilAccountAccessEnds() async throws {
+        let service = StubRequests()
+        let pending = try resource("requests.get", "reservation-pending")
+        let offers = try PlugJSON.decoder.decode(ServiceOfferList.self, from: fixture("requests.offers", "sms-and-app"))
+        let chosen = try XCTUnwrap(offers.offers.first { $0.offerId == pending.reservation?.offerId })
+        let model = RequestModel(service: service, booking: CustomerBooking(request: pending, offer: chosen))
+        XCTAssertTrue(model.isCached)
+        XCTAssertTrue(model.hasActiveAsk)
+        XCTAssertEqual(model.request, pending)
+        XCTAssertEqual(model.offers, [chosen])
+        service.onGet = { _ in throw URLError(.notConnectedToInternet) }
+        await model.refresh()
+        XCTAssertTrue(model.isCached)
+        XCTAssertEqual(model.offers, [chosen])
+        service.onGet = { _ in throw APIError(status: 401, body: Data(), requestID: nil) }
+        await model.refresh()
+        XCTAssertNil(model.request)
+        XCTAssertTrue(model.offers.isEmpty)
+    }
+
+    func testBookingChangeDuringCancellationReloadsWithoutCancelingAgain() async throws {
+        let service = StubRequests()
+        let pending = try resource("requests.get", "reservation-pending")
+        let confirmed = try resource("requests.get", "confirmed")
+        service.onCreate = { _, _ in pending }
+        var attempts = 0
+        var expectedStates: [ServiceRequest.Status] = []
+        service.onCancelExpected = { _, expected in
+            attempts += 1
+            expectedStates.append(expected)
+            let body = #"{"error":{"code":"conflict","message":"Changed","details":[{"field":"request_id","code":"booking_changed"}]}}"#
+            throw APIError(status: 409, body: Data(body.utf8), requestID: nil)
+        }
+        service.onGet = { _ in confirmed }
+        let model = RequestModel(service: service)
+        model.setActive(false)
+        model.text = "Barber"
+        await model.submit(location: location)
+        await model.cancel()
+        XCTAssertEqual(expectedStates, [.userSelected])
+        XCTAssertEqual(model.request?.status, .confirmed)
+        XCTAssertTrue(model.errorMessage?.contains("Nothing was canceled") == true)
+        await model.refresh()
+        XCTAssertEqual(model.request?.status, .confirmed)
+        XCTAssertEqual(attempts, 1)
+        model.leaveBookingForNewRequest()
+        XCTAssertFalse(model.hasAsk)
+        XCTAssertTrue(model.recent.isEmpty)
+        XCTAssertEqual(attempts, 1)
+    }
+
+    func testBookingChangeWhenReloadFailsOffline() async throws {
+        let service = StubRequests()
+        let pending = try resource("requests.get", "reservation-pending")
+        service.onCreate = { _, _ in pending }
+        var attempts = 0
+        var expectedStates: [ServiceRequest.Status] = []
+        service.onCancelExpected = { _, expected in
+            attempts += 1
+            expectedStates.append(expected)
+            let body = #"{"error":{"code":"conflict","message":"Changed","details":[{"field":"request_id","code":"booking_changed"}]}}"#
+            throw APIError(status: 409, body: Data(body.utf8), requestID: nil)
+        }
+        service.onGet = { _ in throw URLError(.notConnectedToInternet) }
+        let model = RequestModel(service: service)
+        model.setActive(false)
+        model.text = "Barber"
+        await model.submit(location: location)
+        await model.cancel()
+        XCTAssertEqual(expectedStates, [.userSelected])
+        XCTAssertEqual(attempts, 1)
+        XCTAssertEqual(model.request?.status, .userSelected)
+        XCTAssertTrue(model.isCached)
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertFalse(model.isCanceling)
+        XCTAssertFalse(model.isWorking)
+    }
+
+    func testCancelPassesExpectedBookingState() async throws {
+        let cases: [(ServiceRequest, ServiceRequest.Status)] = [
+            (try resource("requests.get", "confirmed"), .confirmed),
+            (try resource("requests.get", "reservation-pending"), .userSelected),
+            (try resource("requests.get", "success"), .ranked),
+        ]
+        let offers = try offerList()
+        let canceled = try resource("requests.get", "canceled")
+        for (initial, expectedStatus) in cases {
+            let service = StubRequests()
+            service.onCreate = { _, _ in initial }
+            service.onOffers = { _ in offers }
+            var received: [ServiceRequest.Status] = []
+            service.onCancelExpected = { id, expected in
+                XCTAssertEqual(id, initial.requestId)
+                received.append(expected)
+                return canceled
+            }
+            let model = RequestModel(service: service)
+            model.setActive(false)
+            model.text = "Barber"
+            await model.submit(location: location)
+            XCTAssertEqual(model.request?.status, expectedStatus)
+            await model.cancel()
+            XCTAssertEqual(received, [expectedStatus])
+            XCTAssertEqual(model.request?.status, .canceled)
+        }
+    }
+
+    func testCancelServiceSendsIfBookingStateHeader() async throws {
+        let data = try fixture("requests.get", "canceled")
+        let requestId = "req_01J9Z6Q3V8M2K4P7R5T1W0XY3B"
+        var receivedHeaders: [String?] = []
+        TestTransport.handler = { request in
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.url?.path, "/v1/requests/\(requestId)/cancel")
+            receivedHeaders.append(request.value(forHTTPHeaderField: "If-Booking-State"))
+            return (try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 200,
+                httpVersion: nil, headerFields: ["Content-Type": "application/json"])), data)
+        }
+        let service = try await liveService()
+        for expected in [ServiceRequest.Status.confirmed, .userSelected, .ranked] {
+            let result = try await service.cancel(requestId, expected: expected)
+            XCTAssertEqual(result.status, .canceled)
+        }
+        XCTAssertEqual(receivedHeaders, ["confirmed", "pending", "none"])
+    }
+
+    func testDoubleTapCancelSendsOneRequest() async throws {
+        let service = StubRequests()
+        let pending = try resource("requests.get", "reservation-pending")
+        let canceled = try resource("requests.get", "canceled")
+        service.onCreate = { _, _ in pending }
+        var attempts = 0
+        var continuation: CheckedContinuation<ServiceRequest, Error>?
+        service.onCancelExpected = { _, _ in
+            attempts += 1
+            return try await withCheckedThrowingContinuation { continuation = $0 }
+        }
+        let model = RequestModel(service: service)
+        model.setActive(false)
+        model.text = "Barber"
+        await model.submit(location: location)
+        let first = Task { await model.cancel() }
+        while continuation == nil { await Task.yield() }
+        XCTAssertTrue(model.isCanceling)
+        let second = Task { await model.cancel() }
+        await Task.yield()
+        await Task.yield()
+        XCTAssertEqual(attempts, 1)
+        XCTAssertTrue(model.isCanceling)
+        continuation?.resume(returning: canceled)
+        await first.value
+        await second.value
+        XCTAssertEqual(attempts, 1)
+        XCTAssertFalse(model.isCanceling)
+        XCTAssertFalse(model.isWorking)
+        XCTAssertEqual(model.request?.status, .canceled)
+    }
+
+    func testCancelSucceedsDuringRateLimitCooldown() async throws {
+        let service = StubRequests()
+        let pending = try resource("requests.get", "reservation-pending")
+        let canceled = try resource("requests.get", "canceled")
+        let limited = APIError(status: 429, body: try fixture("asks.create", "rate-limited"), requestID: nil)
+        service.onCreate = { _, _ in pending }
+        service.onGet = { _ in throw limited }
+        var cancelCalls: [(String, ServiceRequest.Status)] = []
+        service.onCancelExpected = { id, expected in
+            cancelCalls.append((id, expected))
+            return canceled
+        }
+        let start = Date()
+        let (ticks, clock) = AsyncStream<Void>.makeStream()
+        defer { clock.finish() }
+        let model = RequestModel(service: service, now: { start }, sleep: { _ in
+            for await _ in ticks { break }
+        })
+        model.setActive(false)
+        model.text = "Barber"
+        await model.submit(location: location)
+        await model.refresh()
+        XCTAssertFalse(model.canRetry)
+        XCTAssertTrue(model.canCancel)
+        XCTAssertEqual(model.retryAfter, start.addingTimeInterval(30))
+        await model.cancel()
+        XCTAssertEqual(cancelCalls.count, 1)
+        XCTAssertEqual(cancelCalls.first?.0, pending.requestId)
+        XCTAssertEqual(cancelCalls.first?.1, .userSelected)
+        XCTAssertEqual(model.request?.status, .canceled)
+        XCTAssertEqual(model.retryAfter, start.addingTimeInterval(30))
+        XCTAssertFalse(model.canRetry)
+        XCTAssertFalse(model.isCanceling)
+        XCTAssertFalse(model.isWorking)
+    }
+
+    func testBookingsSendOnlyRequestedHistoryScope() async throws {
+        var queries: [String?] = []
+        TestTransport.handler = { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.url?.path, "/v1/bookings")
+            queries.append(request.url?.query)
+            return (try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 200,
+                httpVersion: nil, headerFields: ["Content-Type": "application/json"])), Data(#"{"items":[]}"#.utf8))
+        }
+        let service = try await liveService()
+        _ = try await service.bookings()
+        _ = try await service.bookings(scope: .past)
+        _ = try await service.bookings(scope: .canceled)
+        _ = try await service.bookings(scope: .past, after: "rsv_abc-123")
+        _ = try await service.bookings(after: "rsv_ABC")
+        XCTAssertEqual(queries, [nil, "scope=past", "scope=canceled", "scope=past&cursor=rsv_abc-123", "cursor=rsv_ABC"])
+    }
+
+    func testBookingHistoryChecksRequestAndReservationStatusTogether() throws {
+        let choices = try PlugJSON.decoder.decode(ServiceOfferList.self, from: fixture("requests.offers", "sms-and-app"))
+        let offer = try XCTUnwrap(choices.offers.first)
+        var completed = try object("requests.get", "confirmed")
+        completed["status"] = "completed"
+        let completedList = CustomerBookingList(items: [CustomerBooking(request: try decode(completed), offer: offer)])
+        XCTAssertNoThrow(try completedList.validated(scope: .past))
+        XCTAssertThrowsError(try completedList.validated())
+        XCTAssertThrowsError(try completedList.validated(scope: .canceled))
+
+        var expired = try object("requests.get", "not-confirmed")
+        var reservation = try XCTUnwrap(expired["reservation"] as? [String: Any])
+        var canceled = try object("requests.get", "canceled")
+        for outcome in ["released", "timed_out", "canceled"] {
+            reservation["status"] = outcome
+            canceled["reservation"] = reservation
+            let stopped = CustomerBookingList(items: [CustomerBooking(request: try decode(canceled), offer: offer)])
+            XCTAssertNoThrow(try stopped.validated(scope: .canceled))
+            XCTAssertThrowsError(try stopped.validated(scope: .past))
+            XCTAssertThrowsError(try stopped.validated())
+            expired["reservation"] = reservation
+            for reason in ["not_confirmed", "no_offers", "no_coverage"] {
+                expired["no_result_reason"] = reason
+                let past = CustomerBookingList(items: [CustomerBooking(request: try decode(expired), offer: offer)])
+                if outcome == "canceled" || reason == "no_coverage" {
+                    XCTAssertThrowsError(try past.validated(scope: .past))
+                } else {
+                    XCTAssertNoThrow(try past.validated(scope: .past))
+                }
+            }
+        }
+        let stoppedSearch = try resource("requests.get", "canceled")
+        let noBooking = CustomerBookingList(items: [CustomerBooking(request: stoppedSearch, offer: offer)])
+        XCTAssertThrowsError(try noBooking.validated(scope: .canceled))
+    }
+
+    func testCustomerBookingListValidation() throws {
+        let confirmedJSON = try object("requests.get", "confirmed")
+        let pendingJSON = try object("requests.get", "reservation-pending")
+        let offersJSON = try object("requests.offers", "sms-and-app")
+        let rawOffers = try XCTUnwrap(offersJSON["offers"] as? [[String: Any]])
+        let smsOfferJSON = rawOffers[0]
+        let portalOfferJSON = rawOffers[1]
+
+        func makeBooking(request: [String: Any], offer: [String: Any]) throws -> CustomerBooking {
+            let data = try JSONSerialization.data(withJSONObject: ["request": request, "offer": offer])
+            return try PlugJSON.decoder.decode(CustomerBooking.self, from: data)
+        }
+
+        // Valid booking whose offer expired in the past is accepted.
+        var pastOfferJSON = smsOfferJSON
+        pastOfferJSON["observed_at"] = "2020-01-01T09:59:00Z"
+        pastOfferJSON["available_at"] = "2020-01-01T10:00:00Z"
+        pastOfferJSON["expires_at"] = "2020-01-01T10:30:00Z"
+        let pastBooking = try makeBooking(request: confirmedJSON, offer: pastOfferJSON)
+        XCTAssertLessThan(pastBooking.offer.expiresAt, Date())
+        XCTAssertEqual(try CustomerBookingList(items: [pastBooking]).validated(), [pastBooking])
+
+        let cursor = try XCTUnwrap(pastBooking.request.reservation?.reservationId)
+        let pageData = try JSONSerialization.data(withJSONObject: [
+            "items": [["request": confirmedJSON, "offer": pastOfferJSON]], "next_cursor": cursor
+        ])
+        let page = try PlugJSON.decoder.decode(CustomerBookingList.self, from: pageData)
+        XCTAssertEqual(page.nextCursor, cursor)
+        XCTAssertEqual(try page.validated(), [pastBooking])
+        XCTAssertThrowsError(try page.validated(after: cursor))
+        XCTAssertThrowsError(try CustomerBookingList(items: [pastBooking], nextCursor: "rsv_wrong").validated())
+        XCTAssertThrowsError(try CustomerBookingList(items: [], nextCursor: cursor).validated())
+
+        // Rejects seed offers.
+        var seedOfferJSON = smsOfferJSON
+        seedOfferJSON["source"] = "seed"
+        seedOfferJSON["truth_label"] = "estimated"
+        let seedBooking = try makeBooking(request: confirmedJSON, offer: seedOfferJSON)
+        XCTAssertTrue(seedBooking.offer.isValid)
+        XCTAssertThrowsError(try CustomerBookingList(items: [seedBooking]).validated())
+
+        // Rejects > 20 items.
+        let twentyOne = try (1...21).map { index -> CustomerBooking in
+            var req = confirmedJSON
+            req["request_id"] = String(format: "req_01J9Z6Q3V8M2K4P7R5T1W%05d", index)
+            return try makeBooking(request: req, offer: smsOfferJSON)
+        }
+        XCTAssertNoThrow(try CustomerBookingList(items: Array(twentyOne.prefix(20))).validated())
+        XCTAssertThrowsError(try CustomerBookingList(items: twentyOne).validated())
+
+        // Rejects duplicate request IDs.
+        let validBooking = try makeBooking(request: pendingJSON, offer: smsOfferJSON)
+        XCTAssertThrowsError(try CustomerBookingList(items: [validBooking, validBooking]).validated())
+
+        // Rejects non-booking status (.ranked).
+        let rankedJSON = try object("requests.get", "success")
+        let rankedWithoutReservation = try makeBooking(request: rankedJSON, offer: smsOfferJSON)
+        XCTAssertThrowsError(try CustomerBookingList(items: [rankedWithoutReservation]).validated())
+        var rankedWithReleased = rankedJSON
+        rankedWithReleased["reservation"] = [
+            "reservation_id": "rsv_01JA3P1K7QM5Z8C2E6G0J4L8N2",
+            "offer_id": "off_01JA3P0SMS4K7QM2V8X1Z5B9C3",
+            "status": "released",
+            "booking_ref": "K7QM",
+            "confirm_by": "2026-10-01T20:15:00Z",
+            "ended_at": "2026-10-01T20:05:00Z",
+            "created_at": "2026-10-01T20:00:09Z"
+        ]
+        let rankedBooking = try makeBooking(request: rankedWithReleased, offer: smsOfferJSON)
+        XCTAssertNoThrow(try rankedBooking.request.validated())
+        XCTAssertThrowsError(try CustomerBookingList(items: [rankedBooking]).validated())
+
+        // Rejects mismatched offerId.
+        let mismatched = try makeBooking(request: pendingJSON, offer: portalOfferJSON)
+        XCTAssertThrowsError(try CustomerBookingList(items: [mismatched]).validated())
+    }
+
+    func testLeaveBookingForNewRequestGuards() async throws {
+        let service = StubRequests()
+        let ranked = try resource("requests.get", "success")
+        let confirmed = try resource("requests.get", "confirmed")
+        let offers = try offerList()
+        service.onCreate = { _, _ in ranked }
+        service.onOffers = { _ in offers }
+        let model = RequestModel(service: service)
+        model.setActive(false)
+        model.text = "Barber"
+        await model.submit(location: location)
+        XCTAssertEqual(model.request?.status, .ranked)
+        model.leaveBookingForNewRequest()
+        XCTAssertEqual(model.request?.status, .ranked)
+        XCTAssertEqual(model.offers, offers.offers)
+
+        let bookingService = StubRequests()
+        bookingService.onCreate = { _, _ in confirmed }
+        var continuation: CheckedContinuation<ServiceRequest, Error>?
+        bookingService.onGet = { _ in try await withCheckedThrowingContinuation { continuation = $0 } }
+        let bookingModel = RequestModel(service: bookingService)
+        bookingModel.setActive(false)
+        bookingModel.text = "Barber"
+        await bookingModel.submit(location: location)
+        XCTAssertEqual(bookingModel.request?.status, .confirmed)
+        let refresh = Task { await bookingModel.refresh() }
+        while continuation == nil { await Task.yield() }
+        XCTAssertTrue(bookingModel.isWorking)
+        bookingModel.leaveBookingForNewRequest()
+        XCTAssertTrue(bookingModel.hasAsk)
+        XCTAssertEqual(bookingModel.request?.status, .confirmed)
+        continuation?.resume(returning: confirmed)
+        await refresh.value
+        XCTAssertFalse(bookingModel.isWorking)
+        XCTAssertEqual(bookingModel.request?.status, .confirmed)
+    }
+
+    func testStartAgainPreservesActiveCooldown() async throws {
+        let service = StubRequests()
+        let limited = APIError(status: 429, body: try fixture("asks.create", "rate-limited"), requestID: nil)
+        service.onCreate = { _, _ in throw limited }
+        let start = Date()
+        let (ticks, clock) = AsyncStream<Void>.makeStream()
+        defer { clock.finish() }
+        let model = RequestModel(service: service, now: { start }, sleep: { _ in
+            for await _ in ticks { break }
+        })
+        model.setActive(false)
+        model.text = "Barber"
+        await model.submit(location: location)
+        XCTAssertFalse(model.hasActiveAsk)
+        XCTAssertEqual(model.retryAfter, start.addingTimeInterval(30))
+        XCTAssertNotNil(model.errorMessage)
+        model.startAgain()
+        XCTAssertEqual(model.retryAfter, start.addingTimeInterval(30))
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertFalse(model.canRetry)
     }
 
     func testSelectedTermsSurvivePendingAndConfirmedRefreshes() async throws {
@@ -931,6 +1437,91 @@ final class RequestTests: XCTestCase {
         let result = try await service.select("req_01J9Z6Q3V8M2K4P7R5T1W0XY3B", offerId: "off_01JA3P0SMS4K7QM2V8X1Z5B9C3",
                                               key: "select-key-0000001")
         XCTAssertEqual(result.reservation?.status, .pending)
+    }
+
+    func testCoarseEncodingMatchesJavaHalfStepsAndRejectsOutOfRangeValues() throws {
+        let data = Data(#"{"latitude":12.0625,"longitude":-92.0625,"precision":"coarse"}"#.utf8)
+        let fix = try PlugJSON.decoder.decode(RequestLocation.self, from: data)
+        XCTAssertEqual(fix.longitude, -92.0625)
+        let body = try PlugJSON.encoder.encode(AskBody(text: "Barber", location: fix))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let encoded = try XCTUnwrap(json["location"] as? [String: Any])
+        XCTAssertEqual(encoded["latitude"] as? Double, 12.063)
+        XCTAssertEqual(encoded["longitude"] as? Double, -92.062)
+        let invalid = RequestLocation(latitude: 90.00001, longitude: -180, precision: .coarse)
+        XCTAssertThrowsError(try PlugJSON.encoder.encode(invalid))
+    }
+
+    func testRetryUsesEncodedLocationForIdempotencyAfterStopping() async throws {
+        let service = StubRequests()
+        let submitted = try resource("requests.get", "submitted")
+        let canceled = try resource("requests.get", "canceled")
+        var keys: [String] = []
+        service.onCreate = { _, key in
+            keys.append(key)
+            if keys.count == 2 { throw URLError(.networkConnectionLost) }
+            return submitted
+        }
+        service.onCancel = { _ in canceled }
+        let model = RequestModel(service: service)
+        model.setActive(false)
+        model.text = "Barber"
+        await model.submit(location: location)
+        await model.cancel()
+        await model.submit(location: location)
+        await model.submit(location: RequestLocation(latitude: 32.52801, longitude: -92.71401, precision: .coarse))
+        XCTAssertEqual(keys.count, 3)
+        XCTAssertNotEqual(keys.first, keys.last)
+        XCTAssertEqual(Set(keys.suffix(2)).count, 1)
+    }
+
+    func testCoarseLocationRoundsBeforeEncoding() throws {
+        let coarse = RequestLocation(latitude: 32.5284912, longitude: -92.7148234, precision: .coarse)
+        let coarseData = try PlugJSON.encoder.encode(coarse)
+        let coarseJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: coarseData) as? [String: Any])
+        XCTAssertEqual(try XCTUnwrap(coarseJSON["latitude"] as? Double), 32.528, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(coarseJSON["longitude"] as? Double), -92.715, accuracy: 1e-9)
+        XCTAssertEqual(coarseJSON["precision"] as? String, "coarse")
+
+        let fine = RequestLocation(latitude: 32.5284912, longitude: -92.7148234, precision: .fine)
+        let fineData = try PlugJSON.encoder.encode(fine)
+        let fineJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: fineData) as? [String: Any])
+        XCTAssertEqual(try XCTUnwrap(fineJSON["latitude"] as? Double), 32.5284912, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(fineJSON["longitude"] as? Double), -92.7148234, accuracy: 1e-9)
+        XCTAssertEqual(fineJSON["precision"] as? String, "fine")
+    }
+
+    func testSelectOfferNotFoundDoesNotLockBookingUnavailable() async throws {
+        let service = StubRequests()
+        let ranked = try resource("requests.get", "success")
+        let offers = try PlugJSON.decoder.decode(ServiceOfferList.self, from: fixture("requests.offers", "sms-and-app"))
+        let offerNotFound = Data(#"{"error":{"code":"not_found","message":"Offer not found.","request_id":"req_x","details":[{"field":"offer_id","code":"offer_not_found"}]}}"#.utf8)
+        let featureDisabled = Data(#"{"error":{"code":"not_found","message":"Feature disabled.","request_id":"req_x","details":[{"field":"feature","code":"feature_disabled"}]}}"#.utf8)
+        service.onCreate = { _, _ in ranked }
+        service.onOffers = { _ in offers }
+        var refreshes = 0
+        service.onGet = { _ in refreshes += 1; return ranked }
+        service.onSelect = { _, _, _ in
+            throw APIError(status: 404, body: offerNotFound, requestID: nil)
+        }
+        let model = RequestModel(service: service)
+        model.setActive(false)
+        model.text = "Barber"
+        await model.submit(location: location)
+
+        await model.select(offers.offers[1])
+        XCTAssertEqual(refreshes, 1)
+        XCTAssertFalse(model.bookingUnavailable)
+        XCTAssertEqual(model.errorMessage, "That offer is no longer available. These are the current offers.")
+        XCTAssertFalse(model.isCached)
+        XCTAssertFalse(model.isWorking)
+
+        service.onSelect = { _, _, _ in
+            throw APIError(status: 404, body: featureDisabled, requestID: nil)
+        }
+        await model.select(offers.offers[1])
+        XCTAssertTrue(model.bookingUnavailable)
+        XCTAssertFalse(model.isWorking)
     }
 
     // MARK: P3.S16 provider inbox
@@ -1224,13 +1815,17 @@ private final class StubRequests: RequestServing {
     var onAnswer: ((String, String, String, String) async throws -> ServiceRequest)?
     var onOffers: ((String) async throws -> ServiceOfferList)?
     var onCancel: ((String) async throws -> ServiceRequest)?
+    var onCancelExpected: ((String, ServiceRequest.Status) async throws -> ServiceRequest)?
     func create(_ body: CreateServiceRequest, key: String) async throws -> ServiceRequest { try await XCTUnwrap(onCreate)(body, key) }
     func get(_ id: String) async throws -> ServiceRequest { try await XCTUnwrap(onGet)(id) }
     func answer(_ id: String, clarificationId: String, value: String, key: String) async throws -> ServiceRequest {
         try await XCTUnwrap(onAnswer)(id, clarificationId, value, key)
     }
     func offers(_ id: String) async throws -> ServiceOfferList { try await XCTUnwrap(onOffers)(id) }
-    func cancel(_ id: String) async throws -> ServiceRequest { try await XCTUnwrap(onCancel)(id) }
+    func cancel(_ id: String, expected: ServiceRequest.Status) async throws -> ServiceRequest {
+        if let onCancelExpected { return try await onCancelExpected(id, expected) }
+        return try await XCTUnwrap(onCancel)(id)
+    }
 
     var onAsk: ((AskBody, String) async throws -> AskResult)?
     /// Without onAsk, an ask is routed through onCreate, so a request test reads as before.

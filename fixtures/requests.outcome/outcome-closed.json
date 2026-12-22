@@ -1,0 +1,14 @@
+{
+  "error": {
+    "code": "conflict",
+    "message": "Refresh the booking before responding.",
+    "request_id": "req_01H8XK4Q7N",
+    "details": [
+      {
+        "field": "response",
+        "code": "outcome_closed",
+        "message": "Refresh the booking before responding."
+      }
+    ]
+  }
+}

@@ -73,7 +73,7 @@ Run against the simulator captures and the source of `AskView.swift` and
 
 Web: **fails** the gate. The committed site still uses the v3 layout through token aliases,
 including tracked uppercase overlines. Manual §6.6 puts `/web` in Person Two's lane, so
-Person One did not rebuild it; the partial draft is `docs/handoff/web-v4-retheme-draft.patch`.
+Person One did not rebuild it; the partial draft is [archived web draft](https://github.com/Abubakarsidiq01/PLUG/blob/ff7d3c1ba75d597d7971e3d47e34e3461b9c1508/docs/handoff/web-v4-retheme-draft.patch).
 
 ## Fixes made during this run
 

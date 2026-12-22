@@ -38,6 +38,70 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ReadinessResponse' }
+  /v1/bookings:
+    get:
+      operationId: listBookings
+      summary: The caller's bookings with their pinned offer snapshots
+      description: >
+        Returns up to `limit` (default 20, range 1–20) most recent non-seed bookings owned
+        by the caller, ordered by reservation `created_at` descending then reservation id
+        descending. `scope` selects `active` (default: `user_selected` before `confirm_by`
+        and `confirmed` where `outcome_required` is true or `offer.available_at + 3 hours` is still in the future),
+        `past` (`completed` with `confirmed` reservation, or `expired` with
+        `released`/`timed_out`), `canceled` (`canceled` with `canceled`/`released`/`timed_out`),
+        or `all` (union of all three). Only the latest reservation per request is included. Each item pairs the canonical `RequestResource` with
+        the offer snapshot pinned at selection, even after the offer leaves the open-offers
+        list. Example (`seed`) offers and orphaned reservations (`offer_id IS NULL`) are
+        excluded.
+
+
+        Gated by the `requests_v2` flag. Caller must hold the `guest` or `member` scope.
+        Rate limit: 60 reads per minute per account. Responses are never cached
+        (`Cache-Control: no-store`).
+      security:
+        - plugSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - name: scope
+          in: query
+          required: false
+          description: Filter bookings by lifecycle bucket (defaults to `active`).
+          schema:
+            type: string
+            enum: [active, past, canceled, all]
+            default: active
+        - name: cursor
+          in: query
+          description: >
+            Continue after the previous page's next_cursor using the same scope. The server
+            resolves the reservation timestamp for this caller, even if its state has changed.
+            Missing, foreign or malformed reservation IDs return 400 invalid. Omit to restart.
+          schema: { type: string, pattern: '^rsv_[A-Za-z0-9-]{1,60}$' }
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of bookings to return (1–20, defaults to 20).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 20
+      responses:
+        '200':
+          description: Bookings matching the requested scope, newest selection first. Never cached (Cache-Control no-store).
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestIdResponseHeader' }
+            Cache-Control:
+              description: Always `no-store`.
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookingList' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /v1/requests:
     post:
       operationId: createRequest
@@ -258,6 +322,68 @@ paths:
         '415': { $ref: '#/components/responses/ValidationFailed' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
+  /v1/requests/{request_id}/outcome:
+    parameters:
+      - $ref: '#/components/parameters/RequestIdHeader'
+      - $ref: '#/components/parameters/RequestIdPath'
+    get:
+      operationId: getBookingOutcome
+      summary: Read the verified outcome status for an enrolled confirmed booking
+      description: >
+        Returns the caller's own response (never the other party's raw choice) and the
+        aggregate outcome state (`scheduled`, `awaiting`, `working`, `disputed`, `completed`).
+        Only participants of an enrolled (`outcome_required`) non-seed booking may read it.
+      security:
+        - plugSession: []
+      responses:
+        '200':
+          description: Current outcome status (Cache-Control no-store).
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestIdResponseHeader' }
+            Cache-Control:
+              description: Always `no-store`.
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookingOutcome' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      operationId: submitBookingOutcome
+      summary: Record a participant's outcome for an enrolled confirmed booking
+      description: >
+        Portal bookings require both participants to report `completed` before the job
+        transitions to `completed` and updates reputation. SMS bookings require the customer.
+        Reporting `no_show` or `problem` moves the state to `disputed` without penalizing
+        reputation automatically.
+      security:
+        - plugSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BookingOutcomeSubmit' }
+      responses:
+        '200':
+          description: Updated outcome status (Cache-Control no-store).
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestIdResponseHeader' }
+            Cache-Control:
+              description: Always `no-store`.
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookingOutcome' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/RequestStateConflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /v1/requests/{request_id}/cancel:
     parameters:
       - $ref: '#/components/parameters/RequestIdHeader'
@@ -276,8 +402,31 @@ paths:
         retry after a dropped connection is safe without an Idempotency-Key. Cancelling one
         that is `expired`, `completed` or `blocked` is 409 conflict with `details[0]` =
         { field: request_id, code: not_cancelable }. Someone else's request is 404.
+
+
+        If `If-Booking-State` is provided, the server validates it after checking ownership
+        under the request row lock (so another user's or unknown request still returns 404;
+        an invalid value on an owned request returns 400 `validation_failed` with
+        `details[0]` = { field: If-Booking-State, code: invalid } for any value other than
+        `none`, `pending`, or `confirmed`) and compares it against the current state
+        (`user_selected` -> `pending`, `confirmed` -> `confirmed`, other cancelable states
+        -> `none`). A mismatch returns 409 conflict with `details[0]` = { field: request_id,
+        code: booking_changed }. Omitting the header remains backward-compatible, and an
+        already-canceled request still returns 200 idempotently when the header is absent
+        or valid.
       security:
         - plugSession: []
+      parameters:
+        - name: If-Booking-State
+          in: header
+          required: false
+          description: >
+            Optional booking-state precondition checked under the request lock before
+            canceling (`user_selected` -> `pending`, `confirmed` -> `confirmed`, other
+            cancelable statuses -> `none`). Omitting it skips the precondition check.
+          schema:
+            type: string
+            enum: [none, pending, confirmed]
       responses:
         '200':
           description: >
@@ -289,6 +438,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/RequestResource' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1536,7 +1686,7 @@ paths:
         `details[0].code` = `idempotency_key_reused`; a new key on a request that is already
         `user_selected`, `confirmed` or `completed` is 409 with `details[0].code` =
         `already_selected`.
-        An offer whose `expires_at` has passed, or that is not one of this request's live
+        A non-seed appointment at or before server time, an expired offer, or one outside this request’s live
         offers, is 409 `offer_unavailable`; the client reloads the offers. Someone else's
         request is 404.
 
@@ -2605,10 +2755,12 @@ components:
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     RequestStateConflict:
       description: >
-        conflict. The request is not in a state that allows this action, or the
-        Idempotency-Key was reused. details[0].code is one of not_awaiting_clarification,
-        not_cancelable, idempotency_key_reused, request_in_progress. The client reloads
-        GET /v1/requests/{request_id} and follows its next_action.
+        conflict. The request is not in a state that allows this action, the booking state
+        changed relative to `If-Booking-State`, or the Idempotency-Key was reused.
+        details[0].code is one of not_awaiting_clarification, not_cancelable,
+        booking_changed, idempotency_key_reused, request_in_progress. The client reloads
+        GET /v1/requests/{request_id} (and GET /v1/bookings if applicable) to inspect the
+        current state before deciding and follows next_action.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     RecoveryConflict:
       description: The routing window closed, the request changed or the retry key was reused with different input.
@@ -3430,6 +3582,45 @@ components:
       properties:
         clarification_id: { type: string, maxLength: 64, pattern: '^cla_[A-Za-z0-9-]+$' }
         value: { type: string, minLength: 1, maxLength: 64, pattern: '^[a-z0-9_]+$' }
+    CustomerBooking:
+      description: A non-seed customer booking paired with the offer snapshot pinned at selection.
+      type: object
+      additionalProperties: false
+      required: [request, offer]
+      properties:
+        request: { $ref: '#/components/schemas/RequestResource' }
+        offer: { $ref: '#/components/schemas/Offer' }
+    BookingList:
+      description: Bookings matching the requested scope for the authenticated caller, newest selection first.
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        next_cursor:
+          type: string
+          pattern: '^rsv_[A-Za-z0-9-]{1,60}$'
+          description: Last returned reservation ID. Omitted if there is no next page.
+        items:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/CustomerBooking' }
+    BookingOutcome:
+      type: object
+      additionalProperties: false
+      required: [state, both_required]
+      properties:
+        state: { type: string, enum: [scheduled, awaiting, working, disputed, completed] }
+        response:
+          oneOf:
+            - { type: string, enum: [completed, working, no_show, problem] }
+            - { type: 'null' }
+        both_required: { type: boolean }
+    BookingOutcomeSubmit:
+      type: object
+      additionalProperties: false
+      required: [response]
+      properties:
+        response: { type: string, enum: [completed, working, no_show, problem] }
     OfferList:
       type: object
       additionalProperties: false

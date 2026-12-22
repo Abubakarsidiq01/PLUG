@@ -162,7 +162,18 @@ public class CustomSkills {
         List<Match> found = jdbc.query("""
                 SELECT c.tag, min(c.label) AS label
                   FROM provider_custom_skills c JOIN provider_profiles p ON p.user_id = c.user_id
-                 WHERE p.accepting AND c.user_id <> ?
+                 WHERE p.accepting AND p.standing = 'active' AND p.retired_at IS NULL
+                   AND c.user_id <> ?
+                   AND NOT EXISTS (
+                       SELECT 1 FROM account_settings s
+                        WHERE s.user_id = p.user_id AND s.kind = 'privacy'
+                          AND s.choices->>'profile_visible' = 'false'
+                   )
+                   AND NOT EXISTS (
+                       SELECT 1 FROM live_blocks b
+                        WHERE (b.blocker = ? AND b.blocked = p.user_id)
+                           OR (b.blocker = p.user_id AND b.blocked = ?)
+                   )
                    AND cardinality(ARRAY(SELECT unnest(c.keywords) INTERSECT SELECT unnest(?::text[])))
                        >= LEAST(2, cardinality(c.keywords))
                  GROUP BY c.tag
@@ -170,7 +181,7 @@ public class CustomSkills {
                           count(*) DESC, c.tag
                  LIMIT 1
                 """, (rs, row) -> new Match(rs.getString("tag"), rs.getString("label")),
-                requesterId, words.toArray(String[]::new), words.toArray(String[]::new));
+                requesterId, requesterId, requesterId, words.toArray(String[]::new), words.toArray(String[]::new));
         return found.stream().findFirst();
     }
 }

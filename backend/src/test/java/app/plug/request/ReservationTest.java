@@ -49,7 +49,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /// its contract 0.7.1 route, answerReservation (group 12). The clock is mutable and starts each
 /// test at the fixed instant.
 @Tag("database")
-@SpringBootTest(properties = {"plug.requests-v2.enabled=true", "plug.requests-v2.worker-enabled=false",
+@SpringBootTest(properties = {"plug.verified-outcomes.enabled=false", "plug.requests-v2.enabled=true", "plug.requests-v2.worker-enabled=false",
         "plug.provider-inbox.enabled=true", "plug.identity.pepper=phase2-testing-pepper-not-used-in-production"})
 @ActiveProfiles("db")
 @AutoConfigureMockMvc
@@ -85,6 +85,9 @@ class ReservationTest {
     @AfterEach void removeOnlyThisTestsRecords() {
         new TransactionTemplate(transactions).executeWithoutResult(ignored -> {
             for (String user : users) {
+                jdbc.update("DELETE FROM live_blocks WHERE blocker=? OR blocked=?", user, user);
+                jdbc.update("DELETE FROM account_settings WHERE user_id=?", user);
+                jdbc.update("DELETE FROM provider_custom_skills WHERE user_id=?", user);
                 jdbc.update("DELETE FROM request_reservations WHERE request_id IN (SELECT id FROM requests WHERE user_id=?)", user);
                 jdbc.update("DELETE FROM request_idempotency WHERE user_id=?", user);
                 jdbc.update("DELETE FROM requests WHERE user_id=?", user);
@@ -763,5 +766,517 @@ class ReservationTest {
         var result = answer(s, "confirm");
         result.andExpect(status().isTooManyRequests()).andExpect(header().exists("Retry-After"));
         assertThat(json(result).at("/error/code").asText()).isEqualTo("rate_limited");
+    }
+
+    // ---- 13. If-Booking-State guard on cancel --------------------------------------------
+
+    ResultActions cancelWithState(JsonNode who, String requestId, String state) throws Exception {
+        var request = MockMvcRequestBuilders.post("/v1/requests/" + requestId + "/cancel")
+                .with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
+                .contentType(MediaType.APPLICATION_JSON).content("");
+        if (who != null) request.header("Authorization", "Bearer " + who.get("access_token").asText());
+        if (state != null) request.header("If-Booking-State", state);
+        return mvc.perform(request);
+    }
+
+    @Test void cancelWithMatchingIfBookingStateSucceedsForNonePendingAndConfirmed() throws Exception {
+        var beforeSelect = guest();
+        String rankedId = rankedRequest(beforeSelect);
+        assertThat(json(cancelWithState(beforeSelect, rankedId, "none").andExpect(status().isOk()))
+                .path("status").asText()).isEqualTo("canceled");
+
+        var pending = scene();
+        selectOk(pending);
+        assertThat(json(cancelWithState(pending.owner(), pending.requestId(), "pending").andExpect(status().isOk()))
+                .path("status").asText()).isEqualTo("canceled");
+        assertThat(reservationStatus(pending.requestId())).isEqualTo("canceled");
+
+        var confirmed = scene();
+        confirmedScene(confirmed);
+        assertThat(json(cancelWithState(confirmed.owner(), confirmed.requestId(), "confirmed").andExpect(status().isOk()))
+                .path("status").asText()).isEqualTo("canceled");
+        assertThat(reservationStatus(confirmed.requestId())).isEqualTo("canceled");
+    }
+
+    @Test void cancelWithMismatchedIfBookingStateReturnsBookingChangedWithoutMutating() throws Exception {
+        var pending = scene();
+        selectOk(pending);
+        var pendingErr = errorOf(cancelWithState(pending.owner(), pending.requestId(), "none"), 409);
+        assertThat(pendingErr.path("code").asText()).isEqualTo("conflict");
+        assertDetail(pendingErr, "request_id", "booking_changed");
+        assertThat(requestStatus(pending.requestId())).isEqualTo("user_selected");
+        assertThat(reservationStatus(pending.requestId())).isEqualTo("pending");
+
+        var confirmed = scene();
+        confirmedScene(confirmed);
+        for (String stale : List.of("pending", "none")) {
+            var err = errorOf(cancelWithState(confirmed.owner(), confirmed.requestId(), stale), 409);
+            assertThat(err.path("code").asText()).isEqualTo("conflict");
+            assertDetail(err, "request_id", "booking_changed");
+        }
+        assertThat(requestStatus(confirmed.requestId())).isEqualTo("confirmed");
+        assertThat(reservationStatus(confirmed.requestId())).isEqualTo("confirmed");
+
+        var released = scene();
+        selectOk(released);
+        reservations.decide(released.provider(), released.matchId(), "release");
+        var releaseErr = errorOf(cancelWithState(released.owner(), released.requestId(), "pending"), 409);
+        assertThat(releaseErr.path("code").asText()).isEqualTo("conflict");
+        assertDetail(releaseErr, "request_id", "booking_changed");
+        assertThat(requestStatus(released.requestId())).isEqualTo("ranked");
+        assertThat(reservationStatus(released.requestId())).isEqualTo("released");
+
+        var timedOut = scene();
+        CLOCK.now = instant(selectOk(timedOut), "/reservation/confirm_by");
+        var timeoutErr = errorOf(cancelWithState(timedOut.owner(), timedOut.requestId(), "pending"), 409);
+        assertThat(timeoutErr.path("code").asText()).isEqualTo("conflict");
+        assertDetail(timeoutErr, "request_id", "booking_changed");
+        // The 409 rolls back the lazy timeout write; the asker's next read settles it.
+        assertThat(requestStatus(timedOut.requestId())).isEqualTo("user_selected");
+        assertThat(reservationStatus(timedOut.requestId())).isEqualTo("pending");
+        var settledTimeout = resource(timedOut.owner(), timedOut.requestId());
+        assertThat(settledTimeout.path("status").asText()).isEqualTo("ranked");
+        assertThat(settledTimeout.at("/reservation/status").asText()).isEqualTo("timed_out");
+    }
+
+    @Test void cancelWithInvalidIfBookingStateIsValidationFailedForOwnerAndNotFoundForOthers() throws Exception {
+        var s = scene();
+        selectOk(s);
+        var stranger = guest();
+        String unknown = "req_" + UUID.randomUUID();
+        for (String bad : List.of("CONFIRMED", " pending ", "", "invalid")) {
+            var ownedErr = errorOf(cancelWithState(s.owner(), s.requestId(), bad), 400);
+            assertThat(ownedErr.path("code").asText()).isEqualTo("validation_failed");
+            assertDetail(ownedErr, "If-Booking-State", "invalid");
+            errorOf(cancelWithState(stranger, s.requestId(), bad), 404);
+            errorOf(cancelWithState(s.owner(), unknown, bad), 404);
+        }
+        assertThat(requestStatus(s.requestId())).isEqualTo("user_selected");
+        assertThat(reservationStatus(s.requestId())).isEqualTo("pending");
+    }
+
+    @Test void cancelWithoutIfBookingStateRemainsBackwardCompatible() throws Exception {
+        var s = scene();
+        confirmedScene(s);
+        assertThat(json(cancelWithState(s.owner(), s.requestId(), null).andExpect(status().isOk()))
+                .path("status").asText()).isEqualTo("canceled");
+    }
+
+    @Test void cancelOfConfirmedBookingPastThreeHoursSettlesCompletedAndIsNotCancelable() throws Exception {
+        var s = scene();
+        Instant slot = confirmedScene(s);
+        CLOCK.now = slot.plus(Duration.ofHours(3));
+        var err = errorOf(cancelWithState(s.owner(), s.requestId(), "confirmed"), 409);
+        assertThat(err.path("code").asText()).isEqualTo("conflict");
+        assertDetail(err, "request_id", "not_cancelable");
+        // The 409 rolls back the lazy completion write; the asker's next read persists completed.
+        assertThat(requestStatus(s.requestId())).isEqualTo("confirmed");
+        assertThat(resource(s.owner(), s.requestId()).path("status").asText()).isEqualTo("completed");
+    }
+
+    @Test void cancelingAnAlreadyCanceledRequestReturns200IdempotentlyWithIfBookingState() throws Exception {
+        var s = scene();
+        selectOk(s);
+        var first = json(cancelWithState(s.owner(), s.requestId(), "pending").andExpect(status().isOk()));
+        assertThat(first.path("status").asText()).isEqualTo("canceled");
+        for (String state : List.of("none", "pending", "confirmed")) {
+            var repeat = json(cancelWithState(s.owner(), s.requestId(), state).andExpect(status().isOk()));
+            assertThat(repeat.path("status").asText()).isEqualTo("canceled");
+            assertThat(repeat.path("reservation")).isEqualTo(first.path("reservation"));
+        }
+    }
+
+    // ---- 14. GET /v1/bookings ------------------------------------------------------------
+
+    String providerAccount() throws Exception {
+        var providerSession = guest();
+        String provider = userId(providerSession);
+        post(providerSession, "/v1/providers/skills", "{\"skill_tags\":[\"barber\"],\"travel_radius_m\":4828,\"base_location\":" + HERE
+                + ",\"availability\":[{\"days\":\"every_day\",\"from\":\"09:00\",\"to\":\"24:00\"}],"
+                + "\"time_zone\":\"America/Chicago\"}", null).andExpect(status().isOk());
+        return provider;
+    }
+
+    String insertPortalBooking(JsonNode owner, String provider, String rsvId, Instant availableAt, Instant createdAt,
+            Instant confirmBy, String status) {
+        String id = "req_" + UUID.randomUUID();
+        String offerId = "off_" + UUID.randomUUID();
+        String matchId = "mat_" + UUID.randomUUID();
+        Instant expires = availableAt.plus(Duration.ofMinutes(15));
+        String reqStatus = switch (status) {
+            case "pending" -> "user_selected";
+            case "confirmed" -> "confirmed";
+            case "canceled" -> "canceled";
+            case "released", "timed_out" -> "expired";
+            case "completed" -> "completed";
+            default -> throw new IllegalArgumentException(status);
+        };
+        String rsvStatus = status.equals("completed") ? "confirmed" : status;
+        Timestamp confirmedAt = status.equals("confirmed") || status.equals("completed") ? Timestamp.from(createdAt.plusSeconds(10)) : null;
+        Timestamp endedAt = List.of("released", "timed_out", "canceled").contains(status) ? Timestamp.from(createdAt.plusSeconds(20)) : null;
+        jdbc.update("INSERT INTO requests(id,user_id,text,status,created_at,updated_at,expires_at) VALUES(?,?,?,?,?,?,?)",
+                id, userId(owner), "Barber under $35 in 30 minutes", reqStatus,
+                Timestamp.from(createdAt), Timestamp.from(createdAt), Timestamp.from(createdAt.plus(Duration.ofMinutes(30))));
+        jdbc.update("INSERT INTO request_constraints(request_id,category,service_name,skill_tags,licence_required,"
+                + "budget_cents,currency,needed_by,max_distance_m,latitude,longitude,precision)"
+                + " VALUES(?,'barber','Haircut',ARRAY['barber'],false,3500,'USD',?,5000,32.528,-92.714,'coarse')",
+                id, Timestamp.from(availableAt.plus(Duration.ofHours(1))));
+        jdbc.update("INSERT INTO request_matches(request_id,provider_id,distance_m,rank_score,notified_at,replied_at,match_id)"
+                + " VALUES(?,?,400,50,?,?,?)", id, provider, Timestamp.from(createdAt), Timestamp.from(createdAt), matchId);
+        jdbc.update("INSERT INTO request_offers(id,request_id,service_name,price_cents,currency,available_at,expires_at,"
+                + "observed_at,truth_label,source,provider_id,note,distance_m)"
+                + " VALUES(?,?,'Haircut',3000,'USD',?,?,?,'confirmed','portal',?,'Chair open',400)",
+                offerId, id, Timestamp.from(availableAt), Timestamp.from(expires), Timestamp.from(createdAt), provider);
+        jdbc.update("INSERT INTO request_reservations(id,request_id,offer_id,provider_id,status,booking_ref,confirm_by,created_at,confirmed_at,ended_at)"
+                + " VALUES(?,?,?,?,?,?,?,?,?,?)",
+                rsvId, id, offerId, provider, rsvStatus, "AB23", Timestamp.from(confirmBy), Timestamp.from(createdAt), confirmedAt, endedAt);
+        if (reqStatus.equals("expired")) {
+            jdbc.update("UPDATE requests SET no_result_reason='not_confirmed' WHERE id=?", id);
+        }
+        return id;
+    }
+
+    @Test void elapsedPortalSlotIsNeverPlacedOnHoldEvenWhenTheOfferHasNotExpired() throws Exception {
+        var owner = guest();
+        String id = rankedRequest(owner);
+        String offerId = "off_" + UUID.randomUUID();
+        jdbc.update("INSERT INTO request_offers(id,request_id,service_name,price_cents,currency,available_at,expires_at,"
+                + "observed_at,truth_label,source,provider_id,distance_m)"
+                + " VALUES(?,?,'Haircut',3000,'USD',?,?,?,'confirmed','portal',?,400)",
+                offerId, id, Timestamp.from(START), Timestamp.from(START.plusSeconds(900)), Timestamp.from(START), providerAccount());
+        assertDetail(errorOf(select(owner, id, offerId), 409), "offer_id", "offer_unavailable");
+        assertThat(resource(owner, id).path("status").asText()).isEqualTo("ranked");
+    }
+
+    JsonNode bookingsOf(JsonNode who) throws Exception {
+        var res = read(who, "/v1/bookings").andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store")).andReturn().getResponse();
+        JsonNode body = mapper.readTree(res.getContentAsString());
+        ContractSchemas.validate("BookingList", body);
+        return body;
+    }
+
+    @Test void bookingsReturnsActivePortalBookingsWithPinnedTermsAfterOfferExpiryOrWithdrawal() throws Exception {
+        var owner = guest();
+        String provider = providerAccount();
+
+        String pendingId = insertPortalBooking(owner, provider, "rsv_" + UUID.randomUUID(),
+                START.plus(Duration.ofMinutes(20)), START.minusSeconds(60), START.plus(Duration.ofMinutes(10)), "pending");
+        jdbc.update("UPDATE request_offers SET withdrawn_at=? WHERE request_id=?", Timestamp.from(START.minusSeconds(5)), pendingId);
+
+        String confirmedId = insertPortalBooking(owner, provider, "rsv_" + UUID.randomUUID(),
+                START.minus(Duration.ofHours(2)), START.minus(Duration.ofHours(2)).minusSeconds(60),
+                START.minus(Duration.ofHours(2)), "confirmed");
+        // Offer expires_at is already in the past (slot + 15m), but slot + 3h is still in the future.
+        jdbc.update("UPDATE request_offers SET withdrawn_at=? WHERE request_id=?", Timestamp.from(START.minus(Duration.ofMinutes(30))), confirmedId);
+
+        JsonNode items = bookingsOf(owner).path("items");
+        assertThat(items).hasSize(2);
+        assertThat(items.findValuesAsText("request_id")).containsExactly(pendingId, confirmedId);
+        assertThat(items.get(0).at("/request/status").asText()).isEqualTo("user_selected");
+        assertThat(items.get(0).at("/request/poll_after_seconds").asInt()).isEqualTo(5);
+        assertThat(items.get(0).at("/offer/source").asText()).isEqualTo("portal");
+        assertThat(items.get(0).at("/offer/price_cents").asInt()).isEqualTo(3000);
+        assertThat(items.get(1).at("/request/status").asText()).isEqualTo("confirmed");
+        assertThat(items.get(1).at("/request").has("poll_after_seconds")).isFalse();
+        assertThat(items.get(1).at("/offer/source").asText()).isEqualTo("portal");
+    }
+
+    @Test void bookingsExcludesSeedInactiveElapsedAndOrphanedOfferReservations() throws Exception {
+        var owner = guest();
+        String provider = providerAccount();
+
+        // Active seed reservation must be excluded.
+        String seedId = rankedRequest(owner);
+        select(owner, seedId, offers(owner, seedId).get(0).path("offer_id").asText()).andExpect(status().isOk());
+
+        // Excluded states and elapsed windows.
+        insertPortalBooking(owner, provider, "rsv_" + UUID.randomUUID(), START.plus(Duration.ofMinutes(20)), START, START.plus(Duration.ofMinutes(15)), "canceled");
+        insertPortalBooking(owner, provider, "rsv_" + UUID.randomUUID(), START.plus(Duration.ofMinutes(20)), START, START.plus(Duration.ofMinutes(15)), "released");
+        insertPortalBooking(owner, provider, "rsv_" + UUID.randomUUID(), START.plus(Duration.ofMinutes(20)), START, START.plus(Duration.ofMinutes(15)), "timed_out");
+        String expiredRequestId = insertPortalBooking(owner, provider, "rsv_" + UUID.randomUUID(),
+                START.plus(Duration.ofMinutes(20)), START, START.plus(Duration.ofMinutes(15)), "pending");
+        jdbc.update("UPDATE requests SET status='expired',no_result_reason='no_offers' WHERE id=?", expiredRequestId);
+        insertPortalBooking(owner, provider, "rsv_" + UUID.randomUUID(), START.minus(Duration.ofHours(4)), START.minus(Duration.ofHours(5)), START.minus(Duration.ofHours(4)), "completed");
+        insertPortalBooking(owner, provider, "rsv_" + UUID.randomUUID(), START.plus(Duration.ofMinutes(20)), START.minus(Duration.ofMinutes(20)), START, "pending");
+        insertPortalBooking(owner, provider, "rsv_" + UUID.randomUUID(), START.minus(Duration.ofHours(3)), START.minus(Duration.ofHours(4)), START.minus(Duration.ofHours(3)), "confirmed");
+
+        // Null offer_id must be excluded without 500.
+        String nullOfferId = insertPortalBooking(owner, provider, "rsv_" + UUID.randomUUID(),
+                START.plus(Duration.ofMinutes(20)), START, START.plus(Duration.ofMinutes(15)), "pending");
+        jdbc.update("UPDATE request_reservations SET offer_id=NULL WHERE request_id=?", nullOfferId);
+
+        String keptId = insertPortalBooking(owner, provider, "rsv_" + UUID.randomUUID(),
+                START.plus(Duration.ofMinutes(20)), START, START.plus(Duration.ofMinutes(15)), "pending");
+
+        JsonNode items = bookingsOf(owner).path("items");
+        assertThat(items).hasSize(1);
+        assertThat(items.get(0).at("/request/request_id").asText()).isEqualTo(keptId);
+    }
+
+    @Test void bookingsIsolatesCallersAndLimitsToTwentyDescendingByCreatedAtAndId() throws Exception {
+        var alice = guest();
+        var bob = guest();
+        String provider = providerAccount();
+
+        insertPortalBooking(bob, provider, "rsv_" + UUID.randomUUID(),
+                START.plus(Duration.ofMinutes(20)), START.plusSeconds(100), START.plus(Duration.ofMinutes(15)), "pending");
+
+        List<String> expectedIds = new ArrayList<>();
+        // Insert 22 bookings: 21 distinct timestamps plus a tie on the newest timestamp to check id DESC.
+        Instant newest = START.plusSeconds(21);
+        String tieHigh = insertPortalBooking(alice, provider, "rsv_zzzz-" + UUID.randomUUID(),
+                START.plus(Duration.ofMinutes(20)), newest, START.plus(Duration.ofMinutes(15)), "pending");
+        String tieLow = insertPortalBooking(alice, provider, "rsv_aaaa-" + UUID.randomUUID(),
+                START.plus(Duration.ofMinutes(20)), newest, START.plus(Duration.ofMinutes(15)), "pending");
+        expectedIds.add(tieHigh);
+        expectedIds.add(tieLow);
+        for (int n = 19; n >= 0; n--) {
+            expectedIds.add(insertPortalBooking(alice, provider, "rsv_" + UUID.randomUUID(),
+                    START.plus(Duration.ofMinutes(20)), START.plusSeconds(n), START.plus(Duration.ofMinutes(15)), "pending"));
+        }
+
+        JsonNode page = bookingsOf(alice);
+        JsonNode aliceItems = page.path("items");
+        assertThat(aliceItems).hasSize(20);
+        assertThat(aliceItems.findValuesAsText("request_id")).containsExactlyElementsOf(expectedIds.subList(0, 20));
+        assertThat(bookingsOf(bob).path("items")).hasSize(1);
+        String cursor = page.path("next_cursor").asText();
+        assertThat(cursor).isEqualTo(aliceItems.at("/19/request/reservation/reservation_id").asText());
+        var last = bookingsOf(alice, "/v1/bookings?cursor=" + cursor);
+        assertThat(last.path("items").findValuesAsText("request_id")).containsExactlyElementsOf(expectedIds.subList(20, 22));
+        assertThat(last.has("next_cursor")).isFalse();
+        for (String bad : List.of(cursor, "not-a-cursor", "rsv_missing")) {
+            assertDetail(errorOf(read(bob, "/v1/bookings?cursor=" + bad), 400), "cursor", "invalid");
+        }
+
+        var first = bookingsOf(alice, "/v1/bookings?limit=1");
+        String tieCursor = first.path("next_cursor").asText();
+        assertThat(tieCursor).startsWith("rsv_zzzz-");
+        cancel(alice, tieHigh).andExpect(status().isOk());
+        var second = bookingsOf(alice, "/v1/bookings?limit=1&cursor=" + tieCursor);
+        assertThat(second.at("/items/0/request/request_id").asText()).isEqualTo(tieLow);
+        // Exactly 20 rows remain after the second tie, with no empty continuation.
+        var rest = bookingsOf(alice, "/v1/bookings?cursor=" + second.path("next_cursor").asText());
+        assertThat(rest.path("items").findValuesAsText("request_id")).containsExactlyElementsOf(expectedIds.subList(2, 22));
+        assertThat(rest.has("next_cursor")).isFalse();
+    }
+
+    JsonNode bookingsOf(JsonNode who, String path) throws Exception {
+        var res = read(who, path).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store")).andReturn().getResponse();
+        JsonNode body = mapper.readTree(res.getContentAsString());
+        ContractSchemas.validate("BookingList", body);
+        return body;
+    }
+
+    @Test void bookingsSupportsPastCanceledAndAllScopesWithLimitAndEndedAt() throws Exception {
+        var owner = guest();
+        String provider = providerAccount();
+
+        // Excluded seed reservation must never show up in any scope.
+        String seedId = rankedRequest(owner);
+        select(owner, seedId, offers(owner, seedId).get(0).path("offer_id").asText()).andExpect(status().isOk());
+
+        String pendingId = insertPortalBooking(owner, provider, "rsv_" + UUID.randomUUID(),
+                START.plus(Duration.ofMinutes(20)), START.plusSeconds(50), START.plus(Duration.ofMinutes(15)), "pending");
+        String confirmedId = insertPortalBooking(owner, provider, "rsv_" + UUID.randomUUID(),
+                START.plus(Duration.ofMinutes(20)), START.plusSeconds(40), START.plus(Duration.ofMinutes(15)), "confirmed");
+        String completedId = insertPortalBooking(owner, provider, "rsv_" + UUID.randomUUID(),
+                START.minus(Duration.ofHours(4)), START.minus(Duration.ofHours(5)), START.minus(Duration.ofHours(4)), "completed");
+        jdbc.update("UPDATE request_reservations SET created_at=? WHERE request_id=?",
+                Timestamp.from(START.plusSeconds(30)), completedId);
+        // An earlier released reservation (from another provider) on the same completed request must not duplicate it in past/all.
+        String otherProvider = providerAccount();
+        String staleOffer = "off_" + UUID.randomUUID();
+        jdbc.update("INSERT INTO request_offers(id,request_id,service_name,price_cents,currency,available_at,expires_at,"
+                + "observed_at,truth_label,source,provider_id,note,distance_m)"
+                + " VALUES(?,?,'Haircut',3000,'USD',?,?,?,'confirmed','portal',?,'Old slot',400)",
+                staleOffer, completedId, Timestamp.from(START.minus(Duration.ofHours(5))),
+                Timestamp.from(START.minus(Duration.ofHours(4))), Timestamp.from(START.minus(Duration.ofHours(6))), otherProvider);
+        jdbc.update("INSERT INTO request_reservations(id,request_id,offer_id,provider_id,status,booking_ref,confirm_by,created_at,ended_at)"
+                + " VALUES(?,?,?,?, 'released','CD45',?,?,?)",
+                "rsv_" + UUID.randomUUID(), completedId, staleOffer, otherProvider,
+                Timestamp.from(START.minus(Duration.ofHours(5))), Timestamp.from(START.plusSeconds(1)),
+                Timestamp.from(START.plusSeconds(2)));
+        String releasedExpiredId = insertPortalBooking(owner, provider, "rsv_" + UUID.randomUUID(),
+                START.plus(Duration.ofMinutes(20)), START.plusSeconds(20), START.plus(Duration.ofMinutes(15)), "released");
+        String timedOutExpiredId = insertPortalBooking(owner, provider, "rsv_" + UUID.randomUUID(),
+                START.plus(Duration.ofMinutes(20)), START.plusSeconds(10), START.plus(Duration.ofMinutes(15)), "timed_out");
+        String canceledId = insertPortalBooking(owner, provider, "rsv_" + UUID.randomUUID(),
+                START.plus(Duration.ofMinutes(20)), START.plusSeconds(5), START.plus(Duration.ofMinutes(15)), "canceled");
+        String canceledAfterReleaseId = insertPortalBooking(owner, provider, "rsv_" + UUID.randomUUID(),
+                START.plus(Duration.ofMinutes(20)), START.plusSeconds(3), START.plus(Duration.ofMinutes(15)), "released");
+        jdbc.update("UPDATE requests SET status='canceled',no_result_reason=NULL WHERE id=?", canceledAfterReleaseId);
+
+        // A release before a second provider's timeout must not create duplicate request IDs.
+        jdbc.update("UPDATE request_offers SET request_id=? WHERE id=?", timedOutExpiredId, staleOffer);
+        jdbc.update("UPDATE request_reservations SET request_id=? WHERE offer_id=?", timedOutExpiredId, staleOffer);
+        assertThat(bookingsOf(owner, "/v1/bookings?scope=active").path("items").findValuesAsText("request_id"))
+                .containsExactly(pendingId, confirmedId);
+        JsonNode past = bookingsOf(owner, "/v1/bookings?scope=past").path("items");
+        assertThat(past.findValuesAsText("request_id")).containsExactly(completedId, releasedExpiredId, timedOutExpiredId);
+        var firstPast = bookingsOf(owner, "/v1/bookings?scope=past&limit=1");
+        var restPast = bookingsOf(owner, "/v1/bookings?scope=past&cursor=" + firstPast.path("next_cursor").asText());
+        assertThat(restPast.path("items").findValuesAsText("request_id")).containsExactly(releasedExpiredId, timedOutExpiredId);
+        assertThat(past.get(0).at("/request/reservation/status").asText()).isEqualTo("confirmed");
+        assertThat(past.get(1).at("/request/no_result_reason").asText()).isEqualTo("not_confirmed");
+        assertThat(past.get(2).at("/request/reservation/status").asText()).isEqualTo("timed_out");
+        assertThat(past.get(1).at("/request/reservation/ended_at").asText()).isNotBlank();
+        assertThat(past.get(2).at("/request/reservation/ended_at").asText()).isNotBlank();
+
+        JsonNode canceled = bookingsOf(owner, "/v1/bookings?scope=canceled").path("items");
+        assertThat(canceled.findValuesAsText("request_id")).containsExactly(canceledId, canceledAfterReleaseId);
+        assertThat(canceled.get(0).at("/request/reservation/ended_at").asText()).isNotBlank();
+
+        assertThat(bookingsOf(owner, "/v1/bookings?scope=all").path("items").findValuesAsText("request_id"))
+                .containsExactly(pendingId, confirmedId, completedId, releasedExpiredId, timedOutExpiredId, canceledId,
+                        canceledAfterReleaseId);
+        assertThat(bookingsOf(owner, "/v1/bookings?scope=all&limit=2").path("items").findValuesAsText("request_id"))
+                .containsExactly(pendingId, confirmedId);
+    }
+
+    @Test void bookingsRejectsInvalidScopeAndLimitWithValidationFailed() throws Exception {
+        var owner = guest();
+        for (String bad : List.of("bogus", "", "ACTIVE")) {
+            var err = errorOf(read(owner, "/v1/bookings?scope=" + bad), 400);
+            assertThat(err.path("code").asText()).isEqualTo("validation_failed");
+            assertDetail(err, "scope", "invalid");
+        }
+        for (String bad : List.of("0", "-1", "21", "abc", "")) {
+            var err = errorOf(read(owner, "/v1/bookings?limit=" + bad), 400);
+            assertThat(err.path("code").asText()).isEqualTo("validation_failed");
+            assertDetail(err, "limit", "invalid");
+        }
+    }
+
+    // ---- 15. P0 safety checks on select, decide and custom skills ------------------------
+
+    @Test void selectingSuspendedRetiredOrBlockedProviderOfferIsNotSelectable() throws Exception {
+        var suspended = scene();
+        jdbc.update("UPDATE provider_profiles SET standing='suspended' WHERE user_id=?", suspended.provider());
+        assertDetail(errorOf(select(suspended.owner(), suspended.requestId(), suspended.offer().path("offer_id").asText()), 409),
+                "offer_id", "not_selectable");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM request_reservations WHERE request_id=?", Integer.class,
+                suspended.requestId())).isZero();
+
+        var retired = scene();
+        jdbc.update("UPDATE provider_profiles SET accepting=false,base_location=NULL,location_precision=NULL,"
+                + "travel_radius_m=NULL,time_zone=NULL,retired_at=? WHERE user_id=?", Timestamp.from(START), retired.provider());
+        assertDetail(errorOf(select(retired.owner(), retired.requestId(), retired.offer().path("offer_id").asText()), 409),
+                "offer_id", "not_selectable");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM request_reservations WHERE request_id=?", Integer.class,
+                retired.requestId())).isZero();
+
+        var customerBlocked = scene();
+        jdbc.update("INSERT INTO live_blocks(blocker,blocked) VALUES(?,?)", userId(customerBlocked.owner()), customerBlocked.provider());
+        assertDetail(errorOf(select(customerBlocked.owner(), customerBlocked.requestId(),
+                customerBlocked.offer().path("offer_id").asText()), 409), "offer_id", "not_selectable");
+
+        var providerBlocked = scene();
+        jdbc.update("INSERT INTO live_blocks(blocker,blocked) VALUES(?,?)", providerBlocked.provider(), userId(providerBlocked.owner()));
+        assertDetail(errorOf(select(providerBlocked.owner(), providerBlocked.requestId(),
+                providerBlocked.offer().path("offer_id").asText()), 409), "offer_id", "not_selectable");
+    }
+
+    @Test void providerCannotConfirmPastStartOfferOrDoubleBookOverlappingSlots() throws Exception {
+        var past = scene();
+        String pastOffer = past.offer().path("offer_id").asText();
+        Instant pastSlot = START.plus(Duration.ofMinutes(5));
+        jdbc.update("UPDATE request_offers SET available_at=?,expires_at=? WHERE id=?",
+                Timestamp.from(pastSlot), Timestamp.from(START.plus(Duration.ofMinutes(30))), pastOffer);
+        selectOk(past);
+        CLOCK.now = pastSlot;
+        assertApi(() -> reservations.decide(past.provider(), past.matchId(), "confirm"), 409, "match_id", "reservation_closed");
+        assertThat(reservationStatus(past.requestId())).isEqualTo("pending");
+
+        CLOCK.now = START;
+        var first = scene();
+        String firstOffer = first.offer().path("offer_id").asText();
+        jdbc.update("UPDATE request_offers SET available_at=?,expires_at=? WHERE id=?",
+                Timestamp.from(START.plus(Duration.ofMinutes(30))), Timestamp.from(START.plus(Duration.ofMinutes(45))), firstOffer);
+        selectOk(first);
+
+        // Second request for the same provider with an overlapping slot (30m later inside 1h window).
+        var secondOwner = guest();
+        String secondReq = rankedRequest(secondOwner);
+        String secondOffer = offers(secondOwner, secondReq).get(0).path("offer_id").asText();
+        String secondMatch = ensureMatch(secondReq, first.provider());
+        jdbc.update("UPDATE request_offers SET provider_id=?,available_at=?,expires_at=? WHERE id=?",
+                first.provider(), Timestamp.from(START.plus(Duration.ofMinutes(60))),
+                Timestamp.from(START.plus(Duration.ofMinutes(75))), secondOffer);
+        select(secondOwner, secondReq, secondOffer).andExpect(status().isOk());
+
+        // Concurrent confirms on overlapping slots: exactly one wins, the other gets 409 reservation_closed.
+        var pool = Executors.newFixedThreadPool(2);
+        var go = new CountDownLatch(1);
+        var f1 = pool.submit(() -> {
+            go.await();
+            try {
+                reservations.decide(first.provider(), first.matchId(), "confirm");
+                return "ok";
+            } catch (ApiException e) {
+                return e.status() + ":" + e.details().get(0).code();
+            }
+        });
+        var f2 = pool.submit(() -> {
+            go.await();
+            try {
+                reservations.decide(first.provider(), secondMatch, "confirm");
+                return "ok";
+            } catch (ApiException e) {
+                return e.status() + ":" + e.details().get(0).code();
+            }
+        });
+        go.countDown();
+        List<String> outcomes = List.of(f1.get(), f2.get());
+        pool.shutdown();
+        assertThat(outcomes).containsExactlyInAnyOrder("ok", "409:reservation_closed");
+
+        // Non-overlapping slot exactly 1 hour after the winner (at +90m or +120m) is allowed.
+        String winnerOffer = reservationStatus(first.requestId()).equals("confirmed") ? firstOffer : secondOffer;
+        Instant winnerSlot = ts("SELECT available_at FROM request_offers WHERE id=?", winnerOffer);
+        var thirdOwner = guest();
+        String thirdReq = rankedRequest(thirdOwner);
+        String thirdOffer = offers(thirdOwner, thirdReq).get(0).path("offer_id").asText();
+        String thirdMatch = ensureMatch(thirdReq, first.provider());
+        jdbc.update("UPDATE request_offers SET provider_id=?,available_at=?,expires_at=? WHERE id=?",
+                first.provider(), Timestamp.from(winnerSlot.plus(Duration.ofHours(1))),
+                Timestamp.from(winnerSlot.plus(Duration.ofMinutes(75))), thirdOffer);
+        select(thirdOwner, thirdReq, thirdOffer).andExpect(status().isOk());
+        assertThat(reservations.decide(first.provider(), thirdMatch, "confirm").reservationStatus()).isEqualTo("confirmed");
+    }
+
+    String ensureMatch(String requestId, String provider) {
+        var existing = jdbc.queryForList("SELECT match_id FROM request_matches WHERE request_id=? AND provider_id=?",
+                String.class, requestId, provider);
+        if (!existing.isEmpty()) return existing.getFirst();
+        String matchId = "mat_" + UUID.randomUUID();
+        jdbc.update("INSERT INTO request_matches(request_id,provider_id,distance_m,rank_score,notified_at,match_id) VALUES(?,?,?,?,?,?)",
+                requestId, provider, 100, 50, Timestamp.from(START), matchId);
+        return matchId;
+    }
+
+    @Test void customSkillsBestForExcludesSuspendedRetiredAndHiddenProviders() throws Exception {
+        String provider = providerAccount();
+        String requester = userId(guest());
+        CustomSkills skills = new CustomSkills(jdbc);
+        String uniqueSkill = "Zylophone tuning";
+        var prepared = skills.prepare(List.of(uniqueSkill), SkillVocabulary.load());
+        skills.replace(provider, prepared);
+        assertThat(skills.bestFor("Need zylophone tuning tomorrow", requester)).isPresent();
+
+        jdbc.update("UPDATE provider_profiles SET standing='suspended' WHERE user_id=?", provider);
+        assertThat(skills.bestFor("Need zylophone tuning tomorrow", requester)).isEmpty();
+
+        jdbc.update("UPDATE provider_profiles SET standing='active' WHERE user_id=?", provider);
+        jdbc.update("INSERT INTO account_settings(user_id,kind,revision,choices) VALUES(?, 'privacy', 1, '{\"profile_visible\":false}'::jsonb)",
+                provider);
+        assertThat(skills.bestFor("Need zylophone tuning tomorrow", requester)).isEmpty();
+
+        jdbc.update("DELETE FROM account_settings WHERE user_id=?", provider);
+        jdbc.update("UPDATE provider_profiles SET accepting=false,base_location=NULL,location_precision=NULL,"
+                + "travel_radius_m=NULL,time_zone=NULL,retired_at=? WHERE user_id=?", Timestamp.from(START), provider);
+        assertThat(skills.bestFor("Need zylophone tuning tomorrow", requester)).isEmpty();
     }
 }

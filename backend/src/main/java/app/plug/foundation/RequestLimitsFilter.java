@@ -49,7 +49,7 @@ public class RequestLimitsFilter extends OncePerRequestFilter {
                 || path.startsWith("/v1/ratings/") || path.equals("/v1/admin/reports") || path.startsWith("/v1/admin/reports/")
                 || path.equals("/v1/admin/recovery") || path.matches("/v1/admin/requests/[^/]+/recovery(/challenge)?")
                 || path.startsWith("/v1/admin/cases/") || path.equals("/v1/me/reputation/v2")
-                || path.equals("/v1/live-checks") || path.startsWith("/v1/live-checks/") || path.startsWith("/v1/requests/") || path.equals("/v1/asks")
+                || path.equals("/v1/live-checks") || path.startsWith("/v1/live-checks/") || path.startsWith("/v1/requests/") || path.equals("/v1/bookings") || path.equals("/v1/asks")
                 || path.startsWith("/v1/asks/") || path.startsWith("/v1/providers/") || path.equals("/v1/me/devices"));
         // P3.S2: the public supplier opt-in shares the per-address creation budget and the body cap.
         boolean optIn = supplierMessaging && path.equals("/v1/suppliers/opt-in");

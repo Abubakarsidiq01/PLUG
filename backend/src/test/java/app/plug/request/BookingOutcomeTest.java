@@ -1,0 +1,245 @@
+package app.plug.request;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/// Verified booking outcomes (V36): enrolled bookings never auto-complete after 3 hours,
+/// require both parties on portal offers, expose only the caller's own response, and keep
+/// disputed or unanswered bookings from inflating completed reputation counts.
+@Tag("database")
+@SpringBootTest(properties = {
+        "plug.verified-outcomes.enabled=true",
+        "plug.requests-v2.enabled=true",
+        "plug.requests-v2.worker-enabled=false",
+        "plug.provider-inbox.enabled=true",
+        "plug.identity.pepper=phase2-testing-pepper-not-used-in-production"})
+@ActiveProfiles("db")
+@AutoConfigureMockMvc
+@Import(BookingOutcomeTest.TimeConfiguration.class)
+class BookingOutcomeTest {
+    private static final Instant START = Instant.parse("2026-10-01T20:00:00Z");
+    private static final MutableClock CLOCK = new MutableClock();
+
+    static final class MutableClock extends Clock {
+        volatile Instant now = START;
+        @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+        @Override public Clock withZone(ZoneId zone) { return this; }
+        @Override public Instant instant() { return now; }
+    }
+
+    @TestConfiguration static class TimeConfiguration {
+        @Bean @Primary RequestClock mutableOutcomeClock() { return new RequestClock(CLOCK); }
+    }
+
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper mapper;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired RequestService service;
+    @Autowired PlatformTransactionManager transactions;
+    private final List<String> users = new ArrayList<>();
+
+    @BeforeEach void reset() { CLOCK.now = START; }
+
+    @AfterEach void cleanup() {
+        new TransactionTemplate(transactions).executeWithoutResult(ignored -> {
+            for (String user : users) {
+                jdbc.update("DELETE FROM request_reservations WHERE provider_id=?", user);
+                jdbc.update("DELETE FROM request_offers WHERE provider_id=?", user);
+                jdbc.update("DELETE FROM request_matches WHERE provider_id=?", user);
+                jdbc.update("DELETE FROM provider_scores WHERE user_id=?", user);
+                jdbc.update("DELETE FROM score_history WHERE provider_id=?", user);
+                jdbc.update("DELETE FROM request_idempotency WHERE user_id=?", user);
+                jdbc.update("DELETE FROM requests WHERE user_id=?", user);
+                jdbc.update("DELETE FROM provider_availability WHERE user_id=?", user);
+                jdbc.update("DELETE FROM provider_skills WHERE user_id=?", user);
+                jdbc.update("DELETE FROM provider_profiles WHERE user_id=?", user);
+                jdbc.update("DELETE FROM sessions WHERE user_id=?", user);
+                jdbc.update("DELETE FROM consents WHERE user_id=?", user);
+                jdbc.update("DELETE FROM users WHERE id=?", user);
+            }
+        });
+        users.clear();
+    }
+
+    private record Caller(String id, String token) {}
+
+    private Caller guest() throws Exception {
+        var res = mvc.perform(post("/v1/auth/guest").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"consent_version\":\"2026-09-01\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        JsonNode json = mapper.readTree(res.getResponse().getContentAsString());
+        String id = json.path("account").path("user_id").asText();
+        users.add(id);
+        return new Caller(id, json.path("access_token").asText());
+    }
+
+    private record Booked(String requestId, String offerId, String matchId) {}
+
+    private Booked confirmedPortalBooking(Caller customer, Caller provider) {
+        jdbc.update("INSERT INTO provider_profiles(user_id,travel_radius_m,base_location,location_precision,time_zone,accepting,created_at,updated_at)"
+                + " VALUES(?,8000,ST_SetSRID(ST_MakePoint(-92.714,32.528),4326)::geography,'coarse','UTC',true,?,?)",
+                provider.id(), Timestamp.from(START), Timestamp.from(START));
+        String reqId = "req_" + UUID.randomUUID();
+        String offerId = "off_" + UUID.randomUUID();
+        String matchId = "mat_" + UUID.randomUUID();
+        Instant slot = START.plus(Duration.ofHours(1));
+        jdbc.update("INSERT INTO requests(id,user_id,text,status,created_at,updated_at,expires_at)"
+                + " VALUES(?,?,'Haircut','ranked',?,?,?)", reqId, customer.id(),
+                Timestamp.from(START), Timestamp.from(START), Timestamp.from(START.plus(Duration.ofHours(6))));
+        jdbc.update("INSERT INTO request_constraints(request_id,category,service_name,skill_tags,licence_required,"
+                + "budget_cents,currency,needed_by,max_distance_m,latitude,longitude,precision)"
+                + " VALUES(?,'barber','Haircut',ARRAY['haircut'],false,3500,'USD',?,5000,32.528,-92.714,'coarse')",
+                reqId, Timestamp.from(START.plus(Duration.ofHours(4))));
+        jdbc.update("INSERT INTO request_matches(match_id,request_id,channel,provider_id,distance_m,rank_score,wave,notified_at,replied_at)"
+                + " VALUES(?,?,'app',?,500,0.9,1,?,?)", matchId, reqId, provider.id(),
+                Timestamp.from(START), Timestamp.from(START));
+        jdbc.update("INSERT INTO request_offers(id,request_id,provider_id,service_name,price_cents,currency,"
+                + "available_at,expires_at,observed_at,truth_label,source,distance_m)"
+                + " VALUES(?,?,?,'Haircut',3000,'USD',?,?,?,'confirmed','portal',500)", offerId, reqId, provider.id(),
+                Timestamp.from(slot), Timestamp.from(slot.plus(Duration.ofMinutes(15))), Timestamp.from(START));
+        service.select(principal(customer), reqId, "sel-" + UUID.randomUUID(), new RequestPayloads.Selection(offerId));
+        service.decide(provider.id(), matchId, "confirm");
+        return new Booked(reqId, offerId, matchId);
+    }
+
+    private app.plug.security.PlugPrincipal principal(Caller c) {
+        return new app.plug.security.PlugPrincipal(c.id(), "ses_" + UUID.randomUUID(),
+                java.util.Set.of(app.plug.security.PlugPrincipal.SCOPE_GUEST), false);
+    }
+
+    private JsonNode readOutcome(Caller caller, String reqId) throws Exception {
+        var res = mvc.perform(get("/v1/requests/" + reqId + "/outcome")
+                        .header("Authorization", "Bearer " + caller.token()))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andReturn();
+        return mapper.readTree(res.getResponse().getContentAsString());
+    }
+
+    private JsonNode submitOutcome(Caller caller, String reqId, String response) throws Exception {
+        var res = mvc.perform(post("/v1/requests/" + reqId + "/outcome")
+                        .header("Authorization", "Bearer " + caller.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"response\":\"" + response + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andReturn();
+        return mapper.readTree(res.getResponse().getContentAsString());
+    }
+
+    @Test
+    void enrolledBookingDoesNotAutoCompleteAndRequiresBothPartiesOnPortal() throws Exception {
+        Caller customer = guest();
+        Caller provider = guest();
+        Caller stranger = guest();
+        Booked booked = confirmedPortalBooking(customer, provider);
+
+        // Before the scheduled start, outcome is scheduled and cannot be submitted.
+        assertThat(readOutcome(customer, booked.requestId()).path("state").asText()).isEqualTo("scheduled");
+        mvc.perform(post("/v1/requests/" + booked.requestId() + "/outcome")
+                        .header("Authorization", "Bearer " + customer.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"response\":\"completed\"}"))
+                .andExpect(status().isConflict());
+
+        // Advance well past 3 hours after slot; worker and GET /v1/bookings keep it active.
+        CLOCK.now = START.plus(Duration.ofHours(5));
+        service.workOnce();
+        String statusAfterWorker = jdbc.queryForObject("SELECT status FROM requests WHERE id=?", String.class, booked.requestId());
+        assertThat(statusAfterWorker).isEqualTo("confirmed");
+        Integer completedJobs = jdbc.queryForObject("SELECT coalesce(max(completed_jobs),0) FROM provider_scores WHERE user_id=?",
+                Integer.class, provider.id());
+        assertThat(completedJobs).isZero();
+
+        var active = mapper.readTree(mvc.perform(get("/v1/bookings").header("Authorization", "Bearer " + customer.token()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(active.path("items")).hasSize(1);
+
+        // Stranger is denied with 404.
+        mvc.perform(get("/v1/requests/" + booked.requestId() + "/outcome")
+                        .header("Authorization", "Bearer " + stranger.token()))
+                .andExpect(status().isNotFound());
+
+        // Provider reports still working -> customer sees working state without raw response leak.
+        JsonNode providerWorking = submitOutcome(provider, booked.requestId(), "working");
+        assertThat(providerWorking.path("state").asText()).isEqualTo("working");
+        assertThat(providerWorking.path("response").asText()).isEqualTo("working");
+        JsonNode customerSeesWorking = readOutcome(customer, booked.requestId());
+        assertThat(customerSeesWorking.path("state").asText()).isEqualTo("working");
+        assertThat(customerSeesWorking.path("response").isMissingNode() || customerSeesWorking.path("response").isNull()).isTrue();
+        assertThat(customerSeesWorking.path("both_required").asBoolean()).isTrue();
+
+        // Only customer confirming completed keeps request confirmed until provider also agrees.
+        JsonNode customerDone = submitOutcome(customer, booked.requestId(), "completed");
+        assertThat(customerDone.path("state").asText()).isEqualTo("working");
+        assertThat(jdbc.queryForObject("SELECT status FROM requests WHERE id=?", String.class, booked.requestId()))
+                .isEqualTo("confirmed");
+
+        // Provider confirms completed -> transitions to completed and updates score once.
+        JsonNode bothDone = submitOutcome(provider, booked.requestId(), "completed");
+        assertThat(bothDone.path("state").asText()).isEqualTo("completed");
+        assertThat(jdbc.queryForObject("SELECT status FROM requests WHERE id=?", String.class, booked.requestId()))
+                .isEqualTo("completed");
+        assertThat(jdbc.queryForObject("SELECT completed_jobs FROM provider_scores WHERE user_id=?",
+                Integer.class, provider.id())).isEqualTo(1);
+    }
+
+    @Test
+    void concernMovesOutcomeToDisputedWithoutCompletingOrPenalizingScore() throws Exception {
+        Caller customer = guest();
+        Caller provider = guest();
+        Booked booked = confirmedPortalBooking(customer, provider);
+        CLOCK.now = START.plus(Duration.ofHours(2));
+
+        JsonNode report = submitOutcome(customer, booked.requestId(), "no_show");
+        assertThat(report.path("state").asText()).isEqualTo("disputed");
+        assertThat(readOutcome(provider, booked.requestId()).path("state").asText()).isEqualTo("disputed");
+        assertThat(readOutcome(provider, booked.requestId()).path("response").isMissingNode()
+                || readOutcome(provider, booked.requestId()).path("response").isNull()).isTrue();
+        // Once finalized as no_show, participant cannot rewrite their answer.
+        mvc.perform(post("/v1/requests/" + booked.requestId() + "/outcome")
+                        .header("Authorization", "Bearer " + customer.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"response\":\"completed\"}"))
+                .andExpect(status().isConflict());
+        // Even if the other party marks completed, request remains confirmed/disputed with 0 completed jobs.
+        JsonNode other = submitOutcome(provider, booked.requestId(), "completed");
+        assertThat(other.path("state").asText()).isEqualTo("disputed");
+        assertThat(jdbc.queryForObject("SELECT status FROM requests WHERE id=?", String.class, booked.requestId()))
+                .isEqualTo("confirmed");
+        assertThat(jdbc.queryForObject("SELECT coalesce(max(completed_jobs),0) FROM provider_scores WHERE user_id=?",
+                Integer.class, provider.id())).isZero();
+    }
+}

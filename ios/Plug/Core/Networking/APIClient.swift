@@ -69,6 +69,7 @@ struct APIClient {
             built.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         }
         if let key = endpoint.idempotencyKey { built.setValue(key, forHTTPHeaderField: "Idempotency-Key") }
+        if let state = endpoint.expectedBookingState { built.setValue(state, forHTTPHeaderField: "If-Booking-State") }
         return built
     }
 

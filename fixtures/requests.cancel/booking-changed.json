@@ -1,0 +1,14 @@
+{
+  "error": {
+    "code": "conflict",
+    "message": "The booking changed. Review it before canceling.",
+    "request_id": "req_01H8XK4Q7N",
+    "details": [
+      {
+        "field": "request_id",
+        "code": "booking_changed",
+        "message": "The booking changed. Review it before canceling."
+      }
+    ]
+  }
+}

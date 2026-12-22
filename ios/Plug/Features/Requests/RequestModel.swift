@@ -4,7 +4,19 @@ import Foundation
 /// coordinates or offers are persisted to UserDefaults, logs, or shared URL caches.
 @MainActor
 final class RequestModel: ObservableObject {
-    @Published var text = ""
+    @Published var text = "" {
+        didSet {
+            guard text != oldValue else { return }
+            draftRevision += 1
+            guard draftError else { return }
+            errorMessage = nil
+            draftError = false
+        }
+    }
+    // Editing must not dismiss consent, session, cooldown or uncertain-delivery notices.
+    private var draftError = false
+    private var draftRevision = 0
+    private var submittedDraftRevision: Int?
     var openAnswer = false
     struct Summary: Identifiable {
         let id = UUID()
@@ -58,16 +70,20 @@ final class RequestModel: ObservableObject {
     var hasActiveAsk: Bool { request?.status.canCancel == true || placeQuestion?.status == .asking }
     @Published private(set) var offers: [ServiceOffer] = []
     @Published private(set) var isWorking = false
+    @Published private(set) var isCanceling = false
     @Published private(set) var errorMessage: String?
     @Published private(set) var isCached = false
     @Published private(set) var refreshedAt: Date?
     @Published private(set) var retryAfter: Date?
     /// The server answered select with 404: its provider_inbox flag is off, so choosing is hidden.
     @Published private(set) var bookingUnavailable = false
+    private enum Operation { case read, mutation, cancel }
+    private var operation: Operation?
     private let service: RequestServing
     private let now: () -> Date
     private let sleep: (Int) async throws -> Void
     private var revision = UUID()
+    private var cooldown: Task<Void, Never>?
     private var polling: Task<Void, Never>?
     /// A retry resends the same body under the same key, so a slow network cannot create two asks.
     private var createAttempt: (body: AskBody, key: String)?
@@ -80,13 +96,18 @@ final class RequestModel: ObservableObject {
     static let rankedPollSeconds = 15
     static let rankedRefreshWindow: TimeInterval = 10 * 60
 
-    init(service: RequestServing, now: @escaping () -> Date = Date.init,
+    init(service: RequestServing, booking: CustomerBooking? = nil, now: @escaping () -> Date = Date.init,
          sleep: @escaping (Int) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
         self.service = service
         self.now = now
         self.sleep = sleep
+        if let booking {
+            request = booking.request
+            offers = [booking.offer]
+            isCached = true
+        }
     }
-    deinit { polling?.cancel() }
+    deinit { polling?.cancel(); cooldown?.cancel() }
 
     var textError: String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -98,18 +119,22 @@ final class RequestModel: ObservableObject {
         return nil
     }
     var canRetry: Bool { retryAfter.map { now() >= $0 } ?? true }
+    var canCancel: Bool { !isCanceling && operation != .mutation && request?.status.canCancel == true }
 
     func submit(location: RequestLocation) async {
         guard !isWorking, canRetry, !hasActiveAsk else { return }
         guard textError == nil, location.isValid else {
+            draftError = (textError != nil)
             errorMessage = textError ?? "Choose a valid search location."
             return
         }
-        if let request, !request.status.canCancel { createAttempt = nil }
-        let body = AskBody(text: text.trimmingCharacters(in: .whitespacesAndNewlines), location: location)
+        // Retry identity follows the encoded body, even if a new fix moves within one coarse cell.
+        let body = AskBody(text: text.trimmingCharacters(in: .whitespacesAndNewlines), location: location.coarsened)
         if createAttempt?.body != body { createAttempt = (body, UUID().uuidString) }
         guard let attempt = createAttempt else { return }
-        let token = begin()
+        let sentDraft = draftRevision
+        submittedDraftRevision = sentDraft
+        let token = begin(operation: .mutation)
         do {
             let result = try await service.ask(attempt.body, key: attempt.key)
             guard revision == token else { return }
@@ -156,7 +181,7 @@ final class RequestModel: ObservableObject {
 
     func refresh() async {
         if request == nil, let askId, !isWorking, canRetry {
-            let token = begin()
+            let token = begin(operation: .read)
             do {
                 let result = try await service.getAsk(askId)
                 guard revision == token else { return }
@@ -166,7 +191,7 @@ final class RequestModel: ObservableObject {
             return
         }
         guard !isWorking, canRetry, let request else { return }
-        let token = begin()
+        let token = begin(operation: .read)
         do {
             let result = try await service.get(request.requestId)
             guard revision == token else { return }
@@ -190,13 +215,40 @@ final class RequestModel: ObservableObject {
             try await accept(result, token: token)
         } catch let api as APIError where api.code == "not_found" {
             guard revision == token else { return }
-            bookingUnavailable = true
+            if api.fieldCode == "offer_not_found" || api.fieldCode == "expired" {
+                selectAttempt = nil
+                isWorking = false
+                operation = nil
+                await refresh()
+                guard errorMessage == nil else { return }
+                errorMessage = api.fieldCode == "expired"
+                    ? "That offer expired. These are the current offers."
+                    : "That offer is no longer available. These are the current offers."
+                isCached = false
+                return
+            }
+            if api.fieldCode == "feature_disabled" || api.fieldCode == "not_found"
+                || (api.fieldCode == nil && api.requestID == nil && api.message == "Something went wrong. Please try again.") {
+                bookingUnavailable = true
+            } else {
+                do {
+                    let current = try await service.get(request.requestId)
+                    guard revision == token else { return }
+                    if current.status == .ranked {
+                        bookingUnavailable = true
+                    } else {
+                        selectAttempt = nil
+                        try await accept(current, token: token)
+                    }
+                } catch { fail(error, token: token) }
+            }
         } catch let api as APIError where api.code == "conflict" {
             // Someone else's choice, an expired offer or a changed request: show the server's state.
             guard revision == token else { return }
             // Still being handled: keep the key so a retry replays the first choice, never a second one.
             if api.fieldCode != "request_in_progress" { selectAttempt = nil }
             isWorking = false
+            operation = nil
             await refresh()
             guard errorMessage == nil else { return }
             switch api.fieldCode {
@@ -213,12 +265,22 @@ final class RequestModel: ObservableObject {
     /// Cancellation supersedes a GET already in flight. A late GET cannot replace the
     /// authoritative cancellation response, even if the transport ignores cancellation.
     func cancel() async {
-        guard canRetry, let request, request.status.canCancel else { return }
-        let token = begin()
+        guard canCancel, let request, request.status.canCancel else { return }
+        let token = begin(operation: .cancel, keepCooldown: true)
         do {
-            let result = try await service.cancel(request.requestId)
+            let result = try await service.cancel(request.requestId, expected: request.status)
             guard revision == token else { return }
             try await accept(result, token: token)
+        } catch let api as APIError where api.code == "conflict" && api.fieldCode == "booking_changed" {
+            guard revision == token else { return }
+            // Re-read, never replay the cancellation against a different booking state.
+            do {
+                let current = try await service.get(request.requestId)
+                guard revision == token else { return }
+                try await accept(current, token: token)
+                guard revision == token else { return }
+                errorMessage = "Your booking changed. Nothing was canceled. Review its current status before deciding."
+            } catch { fail(error, token: token) }
         } catch { fail(error, token: token) }
         finish(token)
     }
@@ -226,6 +288,19 @@ final class RequestModel: ObservableObject {
     func startAgain() {
         guard !isWorking, !hasActiveAsk else { return }
         recordClosed()
+        resetComposer()
+    }
+
+    /// Only detach a booking once Activity has verified it can reopen the server record.
+    func leaveBookingForNewRequest() {
+        guard !isWorking, request?.status == .confirmed || request?.status == .userSelected else { return }
+        resetComposer()
+    }
+
+    private func resetComposer() {
+        openAnswer = false
+        text = ""
+        bookingUnavailable = false
         polling?.cancel()
         revision = UUID()
         request = nil
@@ -233,10 +308,11 @@ final class RequestModel: ObservableObject {
         placeQuestion = nil
         askQuestion = nil
         offers = []
-        errorMessage = nil
+        if retryAfter == nil { errorMessage = nil }
         isCached = false
         refreshedAt = nil
         createAttempt = nil
+        submittedDraftRevision = nil
         answerAttempt = nil
         selectAttempt = nil
     }
@@ -244,21 +320,42 @@ final class RequestModel: ObservableObject {
     func setActive(_ active: Bool) {
         self.active = active
         polling?.cancel()
-        if active { schedulePolling() }
+        if active {
+            if let deadline = retryAfter, now() >= deadline {
+                cooldown?.cancel()
+                cooldown = nil
+                retryAfter = nil
+                if errorMessage?.hasPrefix("Too many requests.") == true { errorMessage = nil }
+            }
+            schedulePolling()
+        }
         else if hasAsk { isCached = true }
     }
 
-    private func begin() -> UUID {
+    private func begin(operation: Operation = .mutation, keepCooldown: Bool = false) -> UUID {
         polling?.cancel()
         revision = UUID()
         isWorking = true
-        errorMessage = nil
-        retryAfter = nil
+        self.operation = operation
+        isCanceling = (operation == .cancel)
+        if !keepCooldown || (retryAfter.map { now() >= $0 } ?? false) {
+            cooldown?.cancel()
+            cooldown = nil
+            retryAfter = nil
+        }
+        draftError = false
+        if retryAfter == nil { errorMessage = nil }
         return revision
     }
     private func accept(_ result: AskResult, token: UUID, replacing: Bool = false) async throws {
         _ = try result.validated()
-        if replacing { recordClosed() }
+        if replacing {
+            recordClosed()
+            createAttempt = nil
+            bookingUnavailable = false
+            selectAttempt = nil
+            answerAttempt = nil
+        }
         askId = result.askId
         placeQuestion = result.placeQuestion
         askQuestion = result.clarification
@@ -289,6 +386,8 @@ final class RequestModel: ObservableObject {
     private func finish(_ token: UUID) {
         guard revision == token else { return }
         isWorking = false
+        isCanceling = false
+        operation = nil
         if errorMessage == nil { schedulePolling() }
     }
     private func schedulePolling() {
@@ -319,17 +418,45 @@ final class RequestModel: ObservableObject {
     }
     private func fail(_ error: Error, token: UUID, creating: Bool = false) {
         guard revision == token else { return }
+        if creating, let api = error as? APIError,
+           api.fieldCode != "consent_required",
+           api.code == "restricted_intent" || api.code == "validation_failed",
+           submittedDraftRevision != draftRevision {
+            return
+        }
         isCached = hasAsk
         if let api = error as? APIError {
             if api.code == "rate_limited" {
                 let delay = max(1, min(api.retryAfterSeconds ?? 60, 3600))
-                retryAfter = now().addingTimeInterval(TimeInterval(delay))
-                errorMessage = "Too many requests. Try again after \(delay) seconds."
-            } else if api.code == "restricted_intent" {
-                errorMessage = "PLUG cannot help with this request. Nobody was contacted."
+                let deadline = now().addingTimeInterval(TimeInterval(delay))
+                retryAfter = deadline
+                errorMessage = "Too many requests. Try again at \(deadline.formatted(date: .omitted, time: .standard))."
+                cooldown?.cancel()
+                let sleep = self.sleep
+                cooldown = Task { [weak self] in
+                    do { try await sleep(delay) } catch { return }
+                    guard !Task.isCancelled, let self, self.retryAfter == deadline else { return }
+                    self.retryAfter = nil
+                    if self.errorMessage?.hasPrefix("Too many requests.") == true {
+                        self.errorMessage = nil
+                    }
+                    self.schedulePolling()
+                }
             } else if api.fieldCode == "consent_required" {
                 errorMessage = "Accept the current terms in your account before making a request. Nothing was created."
+            } else if api.code == "restricted_intent" || api.code == "validation_failed" {
+                if creating { draftError = true }
+                if api.code == "restricted_intent" {
+                    errorMessage = "PLUG cannot help with this request. Nobody was contacted."
+                } else {
+                    errorMessage = api.fieldCode == "out_of_range"
+                        ? "Use a positive budget in dollars and cents and a distance up to about 30 miles. Nothing was created."
+                        : "Check your request and location. Nothing was created."
+                }
             } else if api.code == "unauthenticated" {
+                cooldown?.cancel()
+                cooldown = nil
+                retryAfter = nil
                 recent = []
                 // A revoked or switched account must never keep displaying the previous account's snapshot.
                 request = nil
@@ -340,6 +467,9 @@ final class RequestModel: ObservableObject {
                 isCached = false
                 errorMessage = "Your session ended. Sign in again to continue."
             } else if api.code == "not_found" {
+                cooldown?.cancel()
+                cooldown = nil
+                retryAfter = nil
                 request = nil
                 askId = nil
                 placeQuestion = nil
@@ -347,10 +477,6 @@ final class RequestModel: ObservableObject {
                 offers = []
                 isCached = false
                 errorMessage = "This request is no longer available to your account."
-            } else if api.code == "validation_failed" {
-                errorMessage = api.fieldCode == "out_of_range"
-                    ? "Use a positive budget in dollars and cents and a distance up to about 30 miles. Nothing was created."
-                    : "Check your request and location. Nothing was created."
             } else if api.code == "conflict" {
                 errorMessage = "This request changed on the server. Refresh to see its current state."
             } else {

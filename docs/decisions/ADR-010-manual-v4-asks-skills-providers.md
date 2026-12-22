@@ -44,5 +44,5 @@
 - P0 and P1 are frozen (`completed_phases`). The design-token rename keeps their code
   compiling through `design/token-aliases.json` instead of editing it.
 - The website is Person Two's lane (§6.6). A partial v4 retheme draft is handed over as
-  `docs/handoff/web-v4-retheme-draft.patch`, not committed to `/web`.
+  [archived web draft](https://github.com/Abubakarsidiq01/PLUG/blob/ff7d3c1ba75d597d7971e3d47e34e3461b9c1508/docs/handoff/web-v4-retheme-draft.patch), not committed to `/web`.
 - Place questions return real counts and Unknown until people nearby can answer (Phase 4).

@@ -26,9 +26,11 @@ class FixtureContractTest {
     // recognised by their envelope and always checked against Error.
     private static final Map<String, String> SUCCESS_SCHEMA = Map.ofEntries(
             Map.entry("requests.create", "RequestResource"),
+            Map.entry("bookings.list", "BookingList"),
             Map.entry("requests.get", "RequestResource"),
             Map.entry("requests.clarify", "RequestResource"),
             Map.entry("requests.cancel", "RequestResource"),
+            Map.entry("requests.outcome", "BookingOutcome"),
             Map.entry("requests.offers", "OfferList"),
             Map.entry("asks.create", "AskResult"),
             Map.entry("asks.get", "AskResult"),

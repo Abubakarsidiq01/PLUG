@@ -1,0 +1,14 @@
+{
+  "error": {
+    "code": "validation_failed",
+    "message": "Choose a limit between 1 and 20.",
+    "request_id": "req_01H8XK4Q7N",
+    "details": [
+      {
+        "field": "limit",
+        "code": "invalid",
+        "message": "Choose a limit between 1 and 20."
+      }
+    ]
+  }
+}
