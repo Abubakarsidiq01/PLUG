@@ -100,7 +100,7 @@ public class ReservationController {
         return service.inbox(caller);
     }
     @PostMapping("/v1/me/devices")
-    void registerDevice(@AuthenticationPrincipal PlugPrincipal caller, @RequestBody(required = false) RedactedBody device) {
+    ProviderPush.Device registerDevice(@AuthenticationPrincipal PlugPrincipal caller, @RequestBody(required = false) RedactedBody device) {
         JsonNode body = device == null ? null : device.json;
         // DeviceRegistration: exactly apns_token (lowercase hex, 64 to 200) and environment.
         JsonNode token = body == null || !body.isObject() || body.size() != 2 ? null : body.get("apns_token");
@@ -111,7 +111,7 @@ public class ReservationController {
         if (environment == null || !environment.isTextual() || !List.of("sandbox", "production").contains(environment.asText())) {
             throw ApiException.validation("environment", "invalid", "Choose sandbox or production.");
         }
-        service.registerDevice(caller);
+        return service.registerDevice(caller, token.asText(), environment.asText());
     }
     @PostMapping("/v1/providers/me/inbox/{matchId}/decline")
     RequestPayloads.InboxItem decline(@AuthenticationPrincipal PlugPrincipal caller, @PathVariable String matchId,

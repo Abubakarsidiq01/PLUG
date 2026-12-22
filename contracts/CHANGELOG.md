@@ -10,6 +10,13 @@ Migration note: <none | what must happen, in what order>
 Rollback: <what turning the flag off does>
 ```
 
+### Unreleased draft — 2026-12-22 — additive — proposed
+
+Local working-tree alignment (unmerged; `info.version` stays `0.13.3` until bumped in review). Adds `GET /v1/bookings` (`listBookings`, `CustomerBooking`, `BookingList`, `Cache-Control: no-store`, gated by `requests_v2`, optional `scope=active|past|canceled|all`, `limit=1..20` and account-owned reservation `cursor` with `next_cursor` only when more rows exist) returning non-seed bookings with their pinned offer snapshot and `ended_at`. Adds `GET/POST /v1/requests/{request_id}/outcome` (`BookingOutcome`, `BookingOutcomeSubmit`, V36 verified completion requiring both participants on portal bookings before updating reputation) and opt-in `V37__provider_push.sql` APNs device/selection-push tables (`plug.apns.enabled`, off by default). Adds optional `If-Booking-State` (`none`, `pending`, `confirmed`) precondition header, `400` (`validation_failed` / `invalid`), and `409` `booking_changed` conflict handling on `POST /v1/requests/{request_id}/cancel` (missing header stays backward-compatible; already-canceled requests return `200` idempotently; ownership check runs before header syntax validation). Also documents in code that `select()` checks active provider standing/blocks and `confirm` (in-app and SMS) rejects past-start and overlapping 1-hour slots atomically.
+Fixtures updated: `fixtures/requests.cancel/booking-changed.json`, `fixtures/requests.cancel/invalid-booking-state.json`, `fixtures/bookings.list/`, `tests/contracts/fixture-manifest.json` and both Java and Node fixture registries.
+Migration note: none. Deploy the backend before enabling iOS callers that send `If-Booking-State` or read `GET /v1/bookings`.
+Rollback: omitting `If-Booking-State` preserves prior cancel behavior; disabling `requests_v2` removes `GET /v1/bookings`.
+
 ### 0.13.3 — 2026-12-21 — proposed
 
 Provider review history now returns up to 50 reviews per request. Use limit and the last visible rating ID as cursor to continue. The array shape is unchanged. Older pilot clients need an update to see later pages. The owner queue still shows the oldest 50 pending cases.

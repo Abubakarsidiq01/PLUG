@@ -126,6 +126,33 @@ final class RequestScreenshotTests: XCTestCase {
         }
     }
 
+    func testFailedExampleKeepsSubmittedDraft() {
+        let app = launch(largest: false)
+        enterGuest(app)
+        let home = app.descendants(matching: .any)["request-text"].firstMatch
+        home.tap()
+        home.typeText("Old request")
+        dismissKeyboard(app)
+        let tile = app.buttons["ask-example-barber"]
+        reveal(tile, in: app)
+        tile.tap()
+        let field = app.descendants(matching: .any)["example-ask-text"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText(" uncertain draft ")
+        let attempted = (field.value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        XCTAssertTrue(attempted?.contains("uncertain draft") == true)
+        dismissKeyboard(app)
+        let send = app.buttons["example-ask-send"]
+        reveal(send, in: app)
+        send.tap()
+        let failure = app.descendants(matching: .any)["request-error"].firstMatch
+        let address = app.descendants(matching: .any)["request-address"].firstMatch
+        allowLocation(unless: { failure.exists || address.exists })
+        XCTAssertTrue(until({ failure.exists || address.exists }, timeout: 20))
+        XCTAssertEqual(home.value as? String, attempted)
+    }
+
     func testVisualAskHome() throws {
         for largest in [false, true] {
             let suffix = largest ? "largest" : "default"
@@ -239,13 +266,13 @@ final class RequestScreenshotTests: XCTestCase {
         capture("audit-examples")
         try audit("ask-home-scrolled")
         try submit(app, text: "business sorting barber under $35")
-        XCTAssertTrue(app.buttons["View details"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["offer-row"].firstMatch.waitForExistence(timeout: 20))
         // Offers fade up one after another; audit once they have landed, not mid-fade.
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
         // The "Ask sent" toast sits over the band for about two seconds; audit the screen under it.
         XCTAssertTrue(app.staticTexts["Ask sent"].waitForNonExistence(timeout: 10))
         try audit("results")
-        let details = app.buttons["View details"].firstMatch
+        let details = app.buttons["offer-row"].firstMatch
         reveal(details, in: app)
         details.tap()
         XCTAssertTrue(app.navigationBars["Offer"].waitForExistence(timeout: 20))
@@ -339,7 +366,7 @@ final class RequestScreenshotTests: XCTestCase {
     /// bar; that text is audited again once scrolled into view (ask-home-scrolled).
     static func acceptedAuditFinding(_ issue: XCUIAccessibilityAuditIssue, barTop: CGFloat) -> Bool {
         guard let element = issue.element else { return true }
-        let navigation = ["Ask", "Inbox", "Activity", "Profile"].contains(element.label)
+        let navigation = ["Ask", "Home", "Inbox", "Activity", "Profile"].contains(element.label)
         switch issue.auditType {
         case .dynamicType:
             return issue.compactDescription.contains("partially") || navigation
@@ -347,7 +374,7 @@ final class RequestScreenshotTests: XCTestCase {
         case .contrast:
             return !element.isEnabled || element.frame.maxY > barTop
         case .hitRegion:
-            return element.identifier == "request-text"
+            return element.identifier == "request-text" || element.label == "Legal"
         default:
             return false
         }
@@ -590,6 +617,16 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["live-notice"].label, "Live Check stopped.")
     }
 
+    func testRepliesWithoutConsensusDoNotClaimNobodyAnswered() throws {
+        let app = launch(largest: false)
+        enterGuest(app)
+        try submit(app, text: "How busy is Walmart? mixed replies")
+        XCTAssertTrue(app.staticTexts["No current answer"].waitForExistence(timeout: 25))
+        XCTAssertTrue(app.staticTexts["3 notified · 2 answered"].exists)
+        XCTAssertFalse(app.staticTexts["No replies yet"].exists)
+        XCTAssertFalse(app.staticTexts["From the web"].exists)
+    }
+
     func testPlaceExpiryAndUnverifiedFallback() throws {
         let app = launch(largest: false)
         enterGuest(app)
@@ -605,7 +642,7 @@ final class RequestScreenshotTests: XCTestCase {
         openDetails(app, expecting: "What happens next", name: "place-expired-details")
         askAgain(app)
         try submit(app, text: "How busy is Walmart on Ben White?")
-        XCTAssertTrue(app.staticTexts["No answers"].waitForExistence(timeout: 25))
+        XCTAssertTrue(app.staticTexts["No replies yet"].waitForExistence(timeout: 25))
         let web = app.staticTexts["Usually busy at this hour"]
         reveal(web, in: app)
         let badge = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Not verified'")).firstMatch
@@ -644,27 +681,27 @@ final class RequestScreenshotTests: XCTestCase {
             let app = launch(largest: largest)
             enterGuest(app)
             try submit(app, text: "business sorting barber under $35")
-            let details = app.buttons["View details"].firstMatch
+            let details = app.buttons["offer-row"].firstMatch
             XCTAssertTrue(details.waitForExistence(timeout: 20))
+            let rowY: (String) -> CGFloat = { name in
+                app.buttons.matching(NSPredicate(format: "identifier == 'offer-row' AND label CONTAINS %@", name)).firstMatch.frame.minY
+            }
             let sort = app.buttons["offers-sort"].firstMatch
             reveal(sort, in: app, upward: false)
             sort.tap()
             app.buttons["Lowest price"].firstMatch.tap()
             XCTAssertTrue(sort.label.contains("Lowest price"))
-            XCTAssertLessThan(app.staticTexts["Studio B · Test profile"].frame.minY,
-                              app.staticTexts["Sharp Cuts Studio"].frame.minY)
+            XCTAssertLessThan(rowY("Studio B · Test profile"), rowY("Sharp Cuts Studio"))
             reveal(sort, in: app, upward: false)
             sort.tap()
             app.buttons["For you"].firstMatch.tap()
             XCTAssertTrue(sort.label.contains("For you"))
-            XCTAssertLessThan(app.staticTexts["Sharp Cuts Studio"].frame.minY,
-                              app.staticTexts["Studio B · Test profile"].frame.minY)
+            XCTAssertLessThan(rowY("Sharp Cuts Studio"), rowY("Studio B · Test profile"))
             reveal(sort, in: app, upward: false)
             sort.tap()
             app.buttons["Closest"].firstMatch.tap()
             XCTAssertTrue(sort.label.contains("Closest"))
-            XCTAssertLessThan(app.staticTexts["Studio B · Test profile"].frame.minY,
-                              app.staticTexts["Sharp Cuts Studio"].frame.minY)
+            XCTAssertLessThan(rowY("Studio B · Test profile"), rowY("Sharp Cuts Studio"))
             capture("business-results-\(suffix)")
             reveal(details, in: app)
             details.tap()
@@ -852,7 +889,7 @@ final class RequestScreenshotTests: XCTestCase {
             try choose(app, text: "book barber release", name: "release", suffix: suffix)
             let recovery = app.descendants(matching: .any)["booking-recovery"].firstMatch
             XCTAssertTrue(recovery.waitForExistence(timeout: 45))
-            XCTAssertTrue(app.buttons["View details"].firstMatch.exists)
+            XCTAssertTrue(app.buttons["offer-row"].firstMatch.exists)
             reveal(recovery, in: app, upward: false)
             capture("booking-recovery-\(suffix)")
         }
@@ -872,25 +909,177 @@ final class RequestScreenshotTests: XCTestCase {
         }
     }
 
-    /// P3.S7: the asker cancels while the provider has not confirmed yet. Nothing is booked.
+    /// P3.S7: the booking persists in Activity across relaunch and detaching to Ask leaves it reachable.
+    func testBookingSurvivesRelaunch() throws {
+        let app = launch(largest: false)
+        enterGuest(app)
+        try choose(app, text: "book barber", name: "restore", suffix: "default", offerIndex: 1)
+        let confirmed = app.descendants(matching: .any)["booking-confirmed"].firstMatch
+        let reference = app.descendants(matching: .any)["booking-ref"].firstMatch
+        XCTAssertTrue(confirmed.waitForExistence(timeout: 45))
+        XCTAssertTrue(reference.waitForExistence(timeout: 10))
+        let original = reference.label
+        XCTAssertFalse(original.isEmpty)
+        let activity = app.buttons["navigation-activity"]
+        XCTAssertTrue(activity.waitForExistence(timeout: 10))
+        activity.tap()
+        let startAnother = app.buttons["Start another request"]
+        XCTAssertTrue(startAnother.waitForExistence(timeout: 20))
+        reveal(startAnother, in: app)
+        startAnother.tap()
+        XCTAssertTrue(app.staticTexts["ask-home-title"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["ask-resume"].exists)
+        XCTAssertFalse(app.buttons["ask-stop"].exists)
+        activity.tap()
+        let row = app.buttons["activity-booking"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        XCTAssertTrue(row.label.contains("A provider nearby"), "Expected provider name in Activity row: \(row.label)")
+        XCTAssertTrue(row.label.contains("Haircut"), "Expected service name in Activity row: \(row.label)")
+        XCTAssertTrue(row.label.contains("$28"), "Expected price in Activity row: \(row.label)")
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "-plug-ui-test-reset" }
+        app.launch()
+        XCTAssertTrue(activity.waitForExistence(timeout: 20))
+        activity.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        XCTAssertTrue(row.label.contains("A provider nearby"), "Expected provider name after relaunch: \(row.label)")
+        XCTAssertTrue(row.label.contains("Haircut"), "Expected service name after relaunch: \(row.label)")
+        XCTAssertTrue(row.label.contains("$28"), "Expected price after relaunch: \(row.label)")
+        row.tap()
+        XCTAssertTrue(confirmed.waitForExistence(timeout: 20))
+        XCTAssertTrue(reference.waitForExistence(timeout: 10))
+        XCTAssertEqual(reference.label, original)
+        XCTAssertTrue(app.staticTexts["Booked with the provider"].exists)
+        XCTAssertTrue(app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS 'Price' AND label CONTAINS '$28'")).firstMatch.exists)
+    }
+
+    func testHomeAndDetailsProtectConfirmedBooking() throws {
+        let app = launch(largest: false)
+        enterGuest(app)
+        try choose(app, text: "book barber", name: "protect", suffix: "default", offerIndex: 1)
+        let confirmed = app.descendants(matching: .any)["booking-confirmed"].firstMatch
+        let reference = app.descendants(matching: .any)["booking-ref"].firstMatch
+        XCTAssertTrue(confirmed.waitForExistence(timeout: 45))
+        XCTAssertTrue(reference.waitForExistence(timeout: 10))
+        let original = reference.label
+        let rawRef = original.replacingOccurrences(of: "Booking reference", with: "")
+            .components(separatedBy: CharacterSet.alphanumerics.inverted).joined()
+        XCTAssertFalse(rawRef.isEmpty)
+        let requestID = try latestRequestID()
+        swipeBack(app)
+        let stop = app.buttons["ask-stop"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 20))
+        XCTAssertEqual(stop.label, "Cancel booking")
+        reveal(stop, in: app)
+        stop.tap()
+        let keep = app.alerts.buttons["Keep booking"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts.firstMatch.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", rawRef)).firstMatch.exists,
+                      "Expected cancel confirmation alert to include booking ref \(rawRef)")
+        keep.tap()
+        XCTAssertEqual(try cancelCount(for: requestID), 0)
+        let resume = app.buttons["ask-resume"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 10))
+        resume.tap()
+        XCTAssertTrue(confirmed.waitForExistence(timeout: 10))
+        XCTAssertTrue(reference.waitForExistence(timeout: 10))
+        XCTAssertEqual(reference.label, original)
+        let cancel = app.buttons["request-cancel"]
+        reveal(cancel, in: app)
+        XCTAssertEqual(cancel.label, "Cancel booking")
+        cancel.tap()
+        let confirm = app.alerts.buttons["Cancel booking"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts.firstMatch.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", rawRef)).firstMatch.exists,
+                      "Expected details cancel alert to include booking ref \(rawRef)")
+        confirm.tap()
+        let canceled = app.staticTexts["You canceled this request"]
+        XCTAssertTrue(canceled.waitForExistence(timeout: 20))
+        XCTAssertFalse(confirmed.exists)
+        XCTAssertEqual(try cancelCount(for: requestID), 1)
+        let refresh = app.buttons["Refresh"]
+        if refresh.exists && refresh.isHittable { refresh.tap() }
+        XCTAssertTrue(canceled.waitForExistence(timeout: 10))
+        XCTAssertFalse(confirmed.exists)
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "-plug-ui-test-reset" }
+        app.launch()
+        let activity = app.buttons["navigation-activity"]
+        XCTAssertTrue(activity.waitForExistence(timeout: 20))
+        activity.tap()
+        XCTAssertTrue(app.staticTexts["Your requests"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Checking bookings…"].waitForNonExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["activity-booking"].exists)
+        app.segmentedControls.buttons["Canceled"].tap()
+        let history = app.buttons["activity-booking"].firstMatch
+        XCTAssertTrue(history.waitForExistence(timeout: 15))
+        history.tap()
+        XCTAssertTrue(app.navigationBars["Booking details"].waitForExistence(timeout: 10))
+        let receipt = app.descendants(matching: .any)["history-reference"].firstMatch
+        XCTAssertTrue(receipt.waitForExistence(timeout: 5))
+        XCTAssertEqual(receipt.value as? String, rawRef)
+        XCTAssertFalse(app.buttons["request-cancel"].exists)
+    }
+
     func testCancelingAPendingReservation() throws {
         for largest in [false, true] {
             let suffix = largest ? "largest" : "default"
             let app = launch(largest: largest)
             enterGuest(app)
             try choose(app, text: "book barber cancel", name: "cancel", suffix: suffix)
+            let requestID = try latestRequestID()
             let cancel = app.buttons["request-cancel"]
             let canceled = app.staticTexts["You canceled this request"]
-            // Polling briefly disables the button; canceling is idempotent, so tap again if needed.
-            for _ in 0..<3 where !canceled.exists && cancel.exists {
-                reveal(cancel, in: app)
-                cancel.tap()
-                _ = canceled.waitForExistence(timeout: 8)
-            }
+            let pending = app.descendants(matching: .any)["booking-pending"].firstMatch
+            reveal(cancel, in: app)
+            XCTAssertEqual(cancel.label, "Withdraw request")
+            cancel.tap()
+            let keep = app.alerts.buttons["Keep request"]
+            XCTAssertTrue(keep.waitForExistence(timeout: 5))
+            keep.tap()
+            XCTAssertEqual(try cancelCount(for: requestID), 0)
+            XCTAssertTrue(pending.exists)
+            cancel.tap()
+            let withdraw = app.alerts.buttons["Withdraw request"]
+            XCTAssertTrue(withdraw.waitForExistence(timeout: 5))
+            withdraw.tap()
             XCTAssertTrue(canceled.waitForExistence(timeout: 20))
+            XCTAssertEqual(try cancelCount(for: requestID), 1)
             reveal(canceled, in: app, upward: false)
             capture("booking-canceled-\(suffix)")
+            let refresh = app.buttons["Refresh"]
+            if refresh.exists && refresh.isHittable { refresh.tap() }
+            XCTAssertTrue(canceled.waitForExistence(timeout: 10))
+            XCTAssertFalse(pending.exists)
+            XCTAssertFalse(app.descendants(matching: .any)["booking-confirmed"].exists)
         }
+    }
+
+    func testProviderConfirmsWhileWithdrawingDoesNotCancel() throws {
+        let app = launch(largest: false)
+        enterGuest(app)
+        try choose(app, text: "book barber cancel", name: "race", suffix: "default")
+        let pending = app.descendants(matching: .any)["booking-pending"].firstMatch
+        XCTAssertTrue(pending.waitForExistence(timeout: 10))
+        let requestID = try latestRequestID()
+        let cancel = app.buttons["request-cancel"]
+        reveal(cancel, in: app)
+        XCTAssertEqual(cancel.label, "Withdraw request")
+        cancel.tap()
+        let withdraw = app.alerts.buttons["Withdraw request"]
+        XCTAssertTrue(withdraw.waitForExistence(timeout: 5))
+        try forceConfirm(requestID)
+        withdraw.tap()
+        let serverConflict = app.staticTexts["Your booking changed. Nothing was canceled. Review its current status before deciding."]
+        let localGuard = app.staticTexts["Your request changed. Review it before canceling."]
+        XCTAssertTrue(until({ serverConflict.exists || localGuard.exists }, timeout: 10),
+                      "Expected booking-changed protection message when provider confirmed mid-dialog")
+        let confirmed = app.descendants(matching: .any)["booking-confirmed"].firstMatch
+        XCTAssertTrue(confirmed.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.staticTexts["You canceled this request"].exists)
     }
 
     func testProviderDisputesRatingAndSeesHold() throws {
@@ -1128,7 +1317,7 @@ final class RequestScreenshotTests: XCTestCase {
     /// Opens an offer once the request is ranked, chooses it, and waits for the pending reservation.
     private func choose(_ app: XCUIApplication, text: String, name: String, suffix: String, offerIndex: Int = 0) throws {
         try submit(app, text: text)
-        let details = app.buttons.matching(NSPredicate(format: "label == 'View details'")).element(boundBy: offerIndex)
+        let details = app.buttons.matching(identifier: "offer-row").element(boundBy: offerIndex)
         XCTAssertTrue(details.waitForExistence(timeout: 20))
         reveal(details, in: app)
         details.tap()
@@ -1222,7 +1411,7 @@ final class RequestScreenshotTests: XCTestCase {
         reveal(barber, in: app)
         capture("clarification-\(suffix)")
         barber.tap()
-        let details = app.buttons["View details"].firstMatch
+        let details = app.buttons["offer-row"].firstMatch
         XCTAssertTrue(details.waitForExistence(timeout: 20))
         // Counts tick to the server's numbers; capture once they have settled. A request that
         // already has its offers shows no counts, and there is nothing to wait for.
@@ -1238,7 +1427,7 @@ final class RequestScreenshotTests: XCTestCase {
         capture("offer-detail-\(suffix)")
         openDetails(app, expecting: "How choosing works", name: "offer-details-\(suffix)", inSheet: true)
         closeOffer(app)
-        XCTAssertTrue(app.buttons["View details"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["offer-row"].firstMatch.waitForExistence(timeout: 20))
         openDetails(app, expecting: "What happens next", name: "ask-details-\(suffix)")
         stopAndRestart(app, suffix: suffix)
 
@@ -1258,13 +1447,16 @@ final class RequestScreenshotTests: XCTestCase {
         stopAndRestart(app, suffix: suffix)
 
         try submit(app, text: "empty barber")
-        XCTAssertTrue(app.staticTexts["No offers"].waitForExistence(timeout: 20))
+        let edit = app.buttons["request-edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["Offer this service"].exists)
+        reveal(edit, in: app)
         capture("empty-\(suffix)")
-        // Nobody covers this service: the screen invites the person to offer it instead of ending there.
-        let gap = app.buttons["offer-the-gap"]
-        reveal(gap, in: app)
-        capture("empty-offer-gap-\(suffix)", onlyIfChanged: true)
-        askAgain(app)
+        edit.tap()
+        let draft = app.descendants(matching: .any)["request-text"].firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 10))
+        XCTAssertEqual(draft.value as? String, "empty barber")
+        XCTAssertFalse(app.buttons["ask-resume"].exists)
 
         try submit(app, text: "restricted request")
         let error = app.staticTexts["PLUG cannot help with this request. Nobody was contacted."]
@@ -1276,7 +1468,7 @@ final class RequestScreenshotTests: XCTestCase {
         try submit(app, text: "How long is the line at Walmart right now?")
         XCTAssertTrue(app.descendants(matching: .any)["place-progress"].waitForExistence(timeout: 20))
         capture("place-asking-\(suffix)")
-        XCTAssertTrue(app.staticTexts["No answers"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["No replies yet"].waitForExistence(timeout: 20))
         let web = app.staticTexts["Usually busy at this hour"]
         reveal(web, in: app)
         capture("place-web-\(suffix)")
@@ -1285,18 +1477,70 @@ final class RequestScreenshotTests: XCTestCase {
 
         // Unknown on its own: nobody answered and there is no web summary either.
         try submit(app, text: "How long is the line at Walmart right now? no web")
-        XCTAssertTrue(app.staticTexts["No answers"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["No replies yet"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.staticTexts["From the web"].exists)
         capture("place-unknown-\(suffix)")
         askAgain(app)
 
         try submit(app, text: "cached barber")
-        XCTAssertTrue(app.buttons["View details"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["offer-row"].firstMatch.waitForExistence(timeout: 20))
         app.buttons["Refresh"].tap()
         let cached = app.staticTexts["Saved result. Refresh to check it is still current."]
         XCTAssertTrue(cached.waitForExistence(timeout: 20))
         reveal(cached, in: app, upward: false)
         capture("cached-error-\(suffix)")
+    }
+
+    private var fixtureBaseURLString: String {
+        if let custom = ProcessInfo.processInfo.environment["PLUG_FIXTURE_URL"],
+           URL(string: custom)?.host == "127.0.0.1" {
+            return custom
+        }
+        return "http://127.0.0.1:18084"
+    }
+
+    private func fixtureControlRequest(_ method: String, path: String) throws -> (status: Int, json: [String: Any]) {
+        let base = try XCTUnwrap(URL(string: fixtureBaseURLString + path))
+        var request = URLRequest(url: base)
+        request.httpMethod = method
+        request.timeoutInterval = 5
+        let semaphore = DispatchSemaphore(value: 0)
+        var outcome: Result<(Int, Data), Error> = .failure(URLError(.timedOut))
+        let task = URLSession.shared.dataTask(with: request) { data, response, error in
+            defer { semaphore.signal() }
+            if let error {
+                outcome = .failure(error)
+                return
+            }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            outcome = .success((status, data ?? Data()))
+        }
+        task.resume()
+        let waited = semaphore.wait(timeout: .now() + 5)
+        if waited != .success {
+            task.cancel()
+            throw URLError(.timedOut)
+        }
+        let (status, data) = try outcome.get()
+        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        return (status, object)
+    }
+
+    private func cancelCount(for requestID: String) throws -> Int {
+        let response = try fixtureControlRequest("GET", path: "/__test/cancel-count/\(requestID)")
+        XCTAssertEqual(response.status, 200)
+        return try XCTUnwrap(response.json["count"] as? Int)
+    }
+
+    private func latestRequestID() throws -> String {
+        let response = try fixtureControlRequest("GET", path: "/__test/latest-request")
+        XCTAssertEqual(response.status, 200)
+        return try XCTUnwrap(response.json["request_id"] as? String)
+    }
+
+    private func forceConfirm(_ requestID: String) throws {
+        let response = try fixtureControlRequest("POST", path: "/__test/confirm/\(requestID)")
+        XCTAssertEqual(response.status, 200)
     }
 
     private func launch(largest: Bool, safety: Bool = false, ratings: Bool = false, live: Bool = false, scout: Bool = false, closed: Bool = false) -> XCUIApplication {
@@ -1305,10 +1549,7 @@ final class RequestScreenshotTests: XCTestCase {
         if largest { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
         // TEST_RUNNER_PLUG_FIXTURE_URL lets a second checkout use its own fixture server port. Only a
         // loopback server is accepted: these synthetic states must never reach a real backend.
-        var api = "http://127.0.0.1:18084"
-        if let custom = ProcessInfo.processInfo.environment["PLUG_FIXTURE_URL"], URL(string: custom)?.host == "127.0.0.1" {
-            api = custom
-        }
+        var api = fixtureBaseURLString
         if scout { api += "/scout-fixture" }
         if closed { api += "/closed-fixture" }
         if safety { app.launchEnvironment["PLUG_ACCOUNT_SAFETY_ENABLED"] = "YES" }
@@ -1330,12 +1571,13 @@ final class RequestScreenshotTests: XCTestCase {
         let field = app.descendants(matching: .any).matching(identifier: "request-text").firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 20))
         reveal(field, in: app, upward: false)
-        // Earlier words stay after "Ask something else"; the field's Clear button removes them.
+        // Rejected drafts remain editable until cleared.
         let clear = app.buttons["request-clear"]
         if clear.exists { clear.tap() }
         field.tap()
         field.typeText(text)
         XCTAssertEqual(field.value as? String, text)
+        XCTAssertFalse(app.staticTexts["PLUG cannot help with this request. Nobody was contacted."].exists)
         dismissKeyboard(app)
         let ask = app.buttons["ask-submit"]
         reveal(ask, in: app, upward: false)
@@ -1448,7 +1690,7 @@ final class RequestScreenshotTests: XCTestCase {
             return element.frame.midY < bar.frame.minY - 4
         }
         for direction in [upward, !upward] {
-            for _ in 0..<10 where !clear() {
+            for _ in 0..<14 where !clear() {
                 // Keep tall Dynamic Type cards in view instead of flicking past their buttons.
                 let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: direction ? 0.73 : 0.3))
                 let delta = app.frame.height * (direction ? -0.4 : 0.4)

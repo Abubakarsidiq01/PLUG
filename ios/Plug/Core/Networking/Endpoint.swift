@@ -10,6 +10,7 @@ struct Endpoint {
     let accessToken: String?
     var queryItems: [URLQueryItem] = []
     var idempotencyKey: String? = nil
+    var expectedBookingState: String? = nil
     var maximumResponseBytes: Int = 16_384
 
     static func get(_ path: String, accessToken: String? = nil) -> Endpoint {

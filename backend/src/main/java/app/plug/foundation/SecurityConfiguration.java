@@ -75,9 +75,9 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.GET, "/v1/me/reputation/v2", "/v1/providers/me/ratings")
                     .hasAnyAuthority("SCOPE_guest", "SCOPE_member")
                 .requestMatchers(HttpMethod.POST, "/v1/ratings/*/disputes").hasAnyAuthority("SCOPE_guest", "SCOPE_member")
-                .requestMatchers(HttpMethod.POST, "/v1/requests/*/rating").hasAnyAuthority("SCOPE_guest", "SCOPE_member")
-                .requestMatchers(HttpMethod.GET, "/v1/requests/*/rating").hasAnyAuthority("SCOPE_guest", "SCOPE_member")
-                .requestMatchers(HttpMethod.GET, "/v1/requests/*", "/v1/requests/*/offers", "/v1/providers/me/inbox")
+                .requestMatchers(HttpMethod.POST, "/v1/requests/*/rating", "/v1/requests/*/outcome").hasAnyAuthority("SCOPE_guest", "SCOPE_member")
+                .requestMatchers(HttpMethod.GET, "/v1/requests/*/rating", "/v1/requests/*/outcome").hasAnyAuthority("SCOPE_guest", "SCOPE_member")
+                .requestMatchers(HttpMethod.GET, "/v1/bookings", "/v1/requests/*", "/v1/requests/*/offers", "/v1/providers/me/inbox")
                     .hasAnyAuthority("SCOPE_guest", "SCOPE_member")
                 // Manual v4 Phase 2: the single ask entry point and provider capability.
                 .requestMatchers(HttpMethod.POST, "/v1/asks", "/v1/asks/*/clarifications",

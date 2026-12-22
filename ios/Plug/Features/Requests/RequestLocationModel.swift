@@ -50,6 +50,7 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
                 return
             }
             location = RequestLocation(latitude: coordinate.latitude, longitude: coordinate.longitude, precision: .coarse)
+            accessOff = false
             fixedAt = nil
             label = [match.name, match.locality, match.administrativeArea].compactMap { $0 }.joined(separator: ", ")
         } catch {

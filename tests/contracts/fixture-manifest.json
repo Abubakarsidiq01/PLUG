@@ -575,6 +575,34 @@
       ]
     },
     {
+      "file": "fixtures/requests.cancel/booking-changed.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/cancel",
+      "status": 409,
+      "error_code": "conflict",
+      "details": [
+        {
+          "field": "request_id",
+          "code": "booking_changed",
+          "message": "The booking changed. Review it before canceling."
+        }
+      ]
+    },
+    {
+      "file": "fixtures/requests.cancel/invalid-booking-state.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/cancel",
+      "status": 400,
+      "error_code": "validation_failed",
+      "details": [
+        {
+          "field": "If-Booking-State",
+          "code": "invalid",
+          "message": "Use none, pending or confirmed."
+        }
+      ]
+    },
+    {
       "file": "fixtures/requests.offers/empty.json",
       "method": "get",
       "path": "/v1/requests/{request_id}/offers",
@@ -3122,6 +3150,163 @@
       "path": "/v1/admin/requests/{request_id}/recovery",
       "status": 500,
       "error_code": "internal_error"
+    },
+    {
+      "file": "fixtures/bookings.list/success.json",
+      "method": "get",
+      "path": "/v1/bookings",
+      "status": 200
+    },
+    {
+      "file": "fixtures/bookings.list/empty.json",
+      "method": "get",
+      "path": "/v1/bookings",
+      "status": 200
+    },
+    {
+      "file": "fixtures/bookings.list/invalid-limit.json",
+      "method": "get",
+      "path": "/v1/bookings",
+      "status": 400,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/bookings.list/auth-error.json",
+      "method": "get",
+      "path": "/v1/bookings",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/bookings.list/forbidden.json",
+      "method": "get",
+      "path": "/v1/bookings",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/bookings.list/rate-limited.json",
+      "method": "get",
+      "path": "/v1/bookings",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/bookings.list/transient-error.json",
+      "method": "get",
+      "path": "/v1/bookings",
+      "status": 500,
+      "error_code": "internal_error"
+    },
+    {
+      "file": "fixtures/requests.outcome/success.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/outcome",
+      "status": 200
+    },
+    {
+      "file": "fixtures/requests.outcome/submitted.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/outcome",
+      "status": 200
+    },
+    {
+      "file": "fixtures/requests.outcome/validation-error.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/outcome",
+      "status": 400,
+      "error_code": "validation_failed",
+      "details": [
+        {
+          "field": "response",
+          "code": "invalid",
+          "message": "Choose a service outcome."
+        }
+      ]
+    },
+    {
+      "file": "fixtures/requests.outcome/outcome-closed.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/outcome",
+      "status": 409,
+      "error_code": "conflict",
+      "details": [
+        {
+          "field": "response",
+          "code": "outcome_closed",
+          "message": "Refresh the booking before responding."
+        }
+      ]
+    },
+    {
+      "file": "fixtures/requests.outcome/auth-error.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/outcome",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/requests.outcome/forbidden.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/outcome",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/requests.outcome/not-found.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/outcome",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/requests.outcome/rate-limited.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/outcome",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/requests.outcome/transient-error.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/outcome",
+      "status": 500,
+      "error_code": "internal_error"
+    },
+    {
+      "file": "fixtures/requests.outcome/post-auth-error.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/outcome",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/requests.outcome/post-forbidden.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/outcome",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/requests.outcome/post-not-found.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/outcome",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/requests.outcome/post-rate-limited.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/outcome",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/requests.outcome/post-transient-error.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/outcome",
+      "status": 500,
+      "error_code": "internal_error"
     }
   ],
   "not_applicable": {
@@ -3138,8 +3323,7 @@
       "validation: malformed identifiers return 404, not 400"
     ],
     "requests.cancel": [
-      "empty: cancellation returns the canonical canceled resource",
-      "validation: this bodyless route documents no 400 response"
+      "empty: cancellation returns the canonical canceled resource"
     ],
     "asks.create": [
       "empty: an ask always returns a classified result, a place question or the one question"

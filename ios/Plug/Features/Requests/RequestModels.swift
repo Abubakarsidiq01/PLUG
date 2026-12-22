@@ -6,6 +6,26 @@ struct RequestLocation: Codable, Equatable {
     let precision: Precision
     enum Precision: String, Codable { case coarse, fine }
     var isValid: Bool { latitude.isFinite && longitude.isFinite && (-90...90).contains(latitude) && (-180...180).contains(longitude) }
+    /// Java Math.round resolves half steps toward positive infinity, including west and south.
+    var coarsened: RequestLocation {
+        guard precision == .coarse, isValid else { return self }
+        func coarse(_ coordinate: Double) -> Double {
+            let scaled = coordinate * 1_000
+            let lower = scaled.rounded(.down)
+            return (scaled - lower >= 0.5 ? lower + 1 : lower) / 1_000
+        }
+        return RequestLocation(latitude: coarse(latitude), longitude: coarse(longitude), precision: .coarse)
+    }
+    func encode(to encoder: Encoder) throws {
+        guard isValid else {
+            throw EncodingError.invalidValue(precision, .init(codingPath: encoder.codingPath, debugDescription: "Invalid request location"))
+        }
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        let value = coarsened
+        try container.encode(value.latitude, forKey: .latitude)
+        try container.encode(value.longitude, forKey: .longitude)
+        try container.encode(value.precision, forKey: .precision)
+    }
 }
 
 struct CreateServiceRequest: Encodable, Equatable {
@@ -131,9 +151,12 @@ struct ServiceRequest: Decodable, Equatable {
         case .confirmed, .completed: return reservation?.status == .confirmed
         case .ranked: return reservation.map { ended.contains($0.status) } ?? true
         case .expired:
-            guard noResultReason == .notConfirmed else { return reservation == nil }
-            return reservation.map { ended.contains($0.status) } ?? false
-        case .canceled: return reservation.map { $0.status == .canceled } ?? true
+            guard let reservation else { return noResultReason != .notConfirmed }
+            // Other offers may expire after a release, leaving a no_offers result.
+            return (noResultReason == .notConfirmed || noResultReason == .noOffers)
+                && ended.contains(reservation.status)
+        // The customer may stop a request after the provider released it or timed out.
+        case .canceled: return reservation.map { $0.status == .canceled || ended.contains($0.status) } ?? true
         case .draft, .submitted, .routed, .awaitingResponses, .blocked: return reservation == nil
         }
     }
@@ -173,12 +196,57 @@ struct Reservation: Decodable, Equatable {
     let createdAt: Date
 
     var isValid: Bool {
-        reservationId.range(of: "^rsv_[A-Za-z0-9-]{1,60}$", options: .regularExpression) != nil
-            && offerId.range(of: "^off_[A-Za-z0-9-]{1,60}$", options: .regularExpression) != nil
-            && bookingRef.range(of: "^[2-9A-HJ-NP-Z]{4}$", options: .regularExpression) != nil
+        reservationId.range(of: "\\Arsv_[A-Za-z0-9-]{1,60}\\z", options: .regularExpression) != nil
+            && offerId.range(of: "\\Aoff_[A-Za-z0-9-]{1,60}\\z", options: .regularExpression) != nil
+            && bookingRef.range(of: "\\A[2-9A-HJ-NP-Z]{4}\\z", options: .regularExpression) != nil
             && confirmBy > createdAt
             && (confirmedAt != nil) == (status == .confirmed)
             && (endedAt != nil) == [.released, .timedOut, .canceled].contains(status)
+    }
+}
+
+/// An accepted offer remains relevant after the original offer window closes.
+struct CustomerBooking: Decodable, Identifiable, Equatable {
+    let request: ServiceRequest
+    let offer: ServiceOffer
+    var id: String { request.requestId }
+}
+
+enum BookingScope: String, CaseIterable {
+    case active, past, canceled
+
+    fileprivate func includes(_ status: ServiceRequest.Status) -> Bool {
+        switch self {
+        case .active: return status == .userSelected || status == .confirmed
+        case .past: return status == .completed || status == .expired
+        case .canceled: return status == .canceled
+        }
+    }
+}
+
+struct CustomerBookingList: Decodable {
+    let items: [CustomerBooking]
+    var nextCursor: String? = nil
+
+    func validated(scope: BookingScope = .active, after cursor: String? = nil) throws -> [CustomerBooking] {
+        if let nextCursor, nextCursor != items.last?.request.reservation?.reservationId {
+            throw APIError.contractViolation(requestID: nil)
+        }
+        if let cursor, items.contains(where: { $0.request.reservation?.reservationId == cursor }) {
+            throw APIError.contractViolation(requestID: nil)
+        }
+        guard items.count <= 20, Set(items.map(\.id)).count == items.count else {
+            throw APIError.contractViolation(requestID: nil)
+        }
+        for item in items {
+            let request = try item.request.validated()
+            guard scope.includes(request.status),
+                  request.reservation?.offerId == item.offer.offerId,
+                  item.offer.isValid, item.offer.source != .seed else {
+                throw APIError.contractViolation(requestID: nil)
+            }
+        }
+        return items
     }
 }
 

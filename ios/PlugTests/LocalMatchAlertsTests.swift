@@ -46,6 +46,8 @@ final class LocalMatchAlertsTests: XCTestCase {
     private final class RecordingPoster: LocalNotificationPosting, @unchecked Sendable {
         private let lock = NSLock()
         var status: UNAuthorizationStatus = .authorized
+        var addError: Error?
+        var duringAdd: (@MainActor @Sendable () -> Void)?
         var registeredCategories: [String] = []
         var posted: [(identifier: String, payload: LocalNotificationPayload)] = []
 
@@ -58,7 +60,13 @@ final class LocalMatchAlertsTests: XCTestCase {
             }
         }
         func add(identifier: String, payload: LocalNotificationPayload) async throws {
-            lock.withLock { posted.append((identifier, payload)) }
+            let error = lock.withLock { () -> Error? in
+                if let addError { return addError }
+                posted.append((identifier, payload))
+                return nil
+            }
+            if let error { throw error }
+            await duringAdd?()
         }
     }
 
@@ -72,8 +80,21 @@ final class LocalMatchAlertsTests: XCTestCase {
         func saveAlertTimestamps(_ dates: [Date], for userId: String) { sent[userId] = dates }
     }
 
+    private final class StubNotification: NSObject, @unchecked Sendable {
+        private let storedRequest: UNNotificationRequest
+        init(request: UNNotificationRequest) { self.storedRequest = request }
+        @objc var request: UNNotificationRequest { storedRequest }
+    }
+
+    private final class StubNotificationResponse: NSObject, @unchecked Sendable {
+        private let storedNotification: StubNotification
+        init(notification: StubNotification) { self.storedNotification = notification }
+        @objc var notification: AnyObject { storedNotification }
+    }
+
     private func item(id: String, status: InboxItem.Status = .open, service: String = "Barber",
-                      distanceM: Int = 800, neededBy: Date? = nil, notifiedAt: Date) -> InboxItem {
+                      distanceM: Int = 800, neededBy: Date? = nil, notifiedAt: Date,
+                      respondBy: Date? = nil, reservation: Reservation? = nil) -> InboxItem {
         InboxItem(
             matchId: id,
             requestId: "req_\(id)",
@@ -84,9 +105,26 @@ final class LocalMatchAlertsTests: XCTestCase {
             currency: "USD",
             neededBy: neededBy,
             distanceM: distanceM,
-            respondBy: notifiedAt.addingTimeInterval(300),
-            notifiedAt: notifiedAt
+            respondBy: respondBy ?? notifiedAt.addingTimeInterval(300),
+            notifiedAt: notifiedAt,
+            reservation: reservation
         )
+    }
+
+    func testForegroundSeenDuringDeliveryIsPreserved() async {
+        let now = Date()
+        let store = InMemoryAlertStore()
+        let poster = RecordingPoster()
+        let coordinator = LocalMatchAlertCoordinator(poster: poster, store: store, now: { now })
+        let user = UUID().uuidString
+        let first = item(id: "mat_first", notifiedAt: now)
+        let second = item(id: "mat_second", notifiedAt: now.addingTimeInterval(-1))
+        poster.duringAdd = { [weak coordinator] in coordinator?.markSeen([second], for: user) }
+        let inbox = ProviderInbox(items: [first, second], notificationsPerHour: 4)
+        let count = await coordinator.processInbox(inbox, for: user)
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(Set(store.seenMatchIds(for: user)), [first.matchId, second.matchId])
+        XCTAssertEqual(poster.posted.first?.identifier, "match-mat_first")
     }
 
     func testNewOpenMatchPostsLocalNotificationWithProviderMatchSoundAndCategory() async {
@@ -235,5 +273,210 @@ final class LocalMatchAlertsTests: XCTestCase {
         XCTAssertTrue(succeeded)
         XCTAssertEqual(poster.posted.count, 1)
         XCTAssertEqual(poster.posted[0].payload.userInfo["match_id"], "mat_bg1")
+    }
+
+    func testSelectedPendingReservationAlertsEvenAfterOpenMatchWasSeen() async {
+        let now = Date(timeIntervalSince1970: 1_791_568_800)
+        let poster = RecordingPoster()
+        let store = InMemoryAlertStore()
+        let coordinator = LocalMatchAlertCoordinator(poster: poster, store: store, now: { now })
+
+        let open = item(id: "mat_sel1", status: .open, service: "Haircut", distanceM: 1600,
+                        notifiedAt: now.addingTimeInterval(-30))
+        coordinator.markSeen([open], for: "usr_p")
+
+        let reservation = Reservation(
+            reservationId: "rsv_1",
+            offerId: "off_1",
+            status: .pending,
+            bookingRef: "K7QM",
+            confirmBy: now.addingTimeInterval(600),
+            createdAt: now.addingTimeInterval(-5)
+        )
+        let selected = item(id: "mat_sel1", status: .selected, service: "Haircut", distanceM: 1600,
+                            notifiedAt: now.addingTimeInterval(-30), reservation: reservation)
+        let inbox = ProviderInbox(items: [selected], notificationsPerHour: 4)
+
+        let count = await coordinator.processInbox(inbox, for: "usr_p")
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(poster.posted.count, 1)
+        XCTAssertEqual(poster.posted[0].payload.title, "Customer chose your offer")
+        XCTAssertEqual(poster.posted[0].payload.userInfo["match_id"], "mat_sel1")
+
+        let repeatCount = await coordinator.processInbox(inbox, for: "usr_p")
+        XCTAssertEqual(repeatCount, 0)
+        XCTAssertEqual(poster.posted.count, 1)
+    }
+
+    func testCapDeniedAndFailedAddDoNotMarkMatchesSeen() async {
+        var now = Date(timeIntervalSince1970: 1_791_568_800)
+        let poster = RecordingPoster()
+        let store = InMemoryAlertStore()
+        let coordinator = LocalMatchAlertCoordinator(poster: poster, store: store, now: { now })
+
+        // Denied permission must not mark the match seen.
+        poster.status = .denied
+        let deniedItem = item(id: "mat_denied", notifiedAt: now)
+        let deniedCount = await coordinator.processInbox(ProviderInbox(items: [deniedItem], notificationsPerHour: 4), for: "usr_p")
+        XCTAssertEqual(deniedCount, 0)
+        XCTAssertFalse(store.seenMatchIds(for: "usr_p").contains("mat_denied"))
+
+        poster.status = .authorized
+        let authorizedCount = await coordinator.processInbox(ProviderInbox(items: [deniedItem], notificationsPerHour: 4), for: "usr_p")
+        XCTAssertEqual(authorizedCount, 1)
+        XCTAssertEqual(poster.posted.last?.identifier, "match-mat_denied")
+
+        // A throwing add must not mark the match seen.
+        poster.addError = NSError(domain: "PlugTests", code: 1)
+        let failItem = item(id: "mat_fail", notifiedAt: now)
+        let failCount = await coordinator.processInbox(ProviderInbox(items: [failItem], notificationsPerHour: 4), for: "usr_p")
+        XCTAssertEqual(failCount, 0)
+        XCTAssertFalse(store.seenMatchIds(for: "usr_p").contains("mat_fail"))
+
+        poster.addError = nil
+        let retryCount = await coordinator.processInbox(ProviderInbox(items: [failItem], notificationsPerHour: 4), for: "usr_p")
+        XCTAssertEqual(retryCount, 1)
+        XCTAssertEqual(poster.posted.last?.identifier, "match-mat_fail")
+
+        // Hourly cap overflow must not be marked seen and alerts once the cap resets.
+        let capUser = "usr_cap"
+        let first = item(id: "mat_cap1", notifiedAt: now.addingTimeInterval(2),
+                         respondBy: now.addingTimeInterval(2 * 3600))
+        let overflow = item(id: "mat_cap2", notifiedAt: now.addingTimeInterval(1),
+                            respondBy: now.addingTimeInterval(2 * 3600))
+        let cappedCount = await coordinator.processInbox(
+            ProviderInbox(items: [first, overflow], notificationsPerHour: 1),
+            for: capUser
+        )
+        XCTAssertEqual(cappedCount, 1)
+        XCTAssertTrue(store.seenMatchIds(for: capUser).contains("mat_cap1"))
+        XCTAssertFalse(store.seenMatchIds(for: capUser).contains("mat_cap2"))
+
+        // While remaining == 0, a new item is still not marked seen.
+        let zeroRemainingItem = item(id: "mat_cap3", notifiedAt: now,
+                                     respondBy: now.addingTimeInterval(2 * 3600))
+        let blockedCount = await coordinator.processInbox(
+            ProviderInbox(items: [overflow, zeroRemainingItem], notificationsPerHour: 1),
+            for: capUser
+        )
+        XCTAssertEqual(blockedCount, 0)
+        XCTAssertFalse(store.seenMatchIds(for: capUser).contains("mat_cap2"))
+        XCTAssertFalse(store.seenMatchIds(for: capUser).contains("mat_cap3"))
+
+        // After an hour, the cap resets and the overflow item alerts.
+        now = now.addingTimeInterval(61 * 60)
+        let afterResetCount = await coordinator.processInbox(
+            ProviderInbox(items: [overflow], notificationsPerHour: 1),
+            for: capUser
+        )
+        XCTAssertEqual(afterResetCount, 1)
+        XCTAssertEqual(poster.posted.last?.identifier, "match-mat_cap2")
+    }
+
+    func testPausedProviderStillAlertsSelectedReservation() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [TestTransport.self]
+        let client = APIClient(environment: .local, session: URLSession(configuration: configuration))
+        let credentials = InMemoryCredentialStore()
+        let sessions = SessionStore(client: client, credentials: credentials)
+        let session = Session(
+            accessToken: "tok_test",
+            accessTokenExpiresAt: Date().addingTimeInterval(3600),
+            refreshToken: "ref_test",
+            refreshTokenExpiresAt: Date().addingTimeInterval(86400),
+            account: Account(userId: "usr_provider", type: .guest, scopes: ["all"]),
+            consent: Consent(currentVersion: PlugConsent.version, acceptedVersion: PlugConsent.version, acceptedAt: Date())
+        )
+        try await sessions.adopt(session)
+
+        let poster = RecordingPoster()
+        let store = InMemoryAlertStore()
+        let fixtureTime = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-09T18:01:00Z"))
+        let coordinator = LocalMatchAlertCoordinator(poster: poster, store: store, now: { fixtureTime })
+
+        let profileJson = Data("""
+        {"user_id":"usr_provider","skills":[{"tag":"barber","display":"Barber","parent":"personal_care","requires_licence":false}],
+         "travel_radius_m":5000,"availability":[{"days":"every_day","from":"09:00","to":"21:00"}],
+         "time_zone":"America/Chicago","accepting":false,"licence_on_file":false,
+         "score":{"state":"new","completed_jobs":0},"created_at":"2026-10-01T12:00:00Z"}
+        """.utf8)
+        let inboxJson = Data("""
+        {"items":[
+          {"match_id":"mat_open-paused","request_id":"req_open-paused","status":"open","service_name":"Barber",
+           "skill_tags":["barber"],"budget_cents":4000,"currency":"USD","needed_by":null,"distance_m":1600,
+           "respond_by":"2026-10-09T18:10:00Z","notified_at":"2026-10-09T18:00:00Z"},
+          {"match_id":"mat_sel-paused","request_id":"req_sel-paused","status":"selected","service_name":"Haircut",
+           "skill_tags":["barber"],"budget_cents":4000,"currency":"USD","needed_by":null,"distance_m":1600,
+           "respond_by":"2026-10-09T18:10:00Z","notified_at":"2026-10-09T18:00:00Z",
+           "offer":{"offer_id":"off_paused1","distance_m":1600,"service_name":"Haircut","price_cents":2800,
+                    "currency":"USD","available_at":"2026-10-09T18:20:00Z","expires_at":"2026-10-09T18:35:00Z",
+                    "observed_at":"2026-10-09T18:00:08Z","truth_label":"confirmed","source":"portal",
+                    "provider_score":{"state":"new","completed_jobs":1}},
+           "reservation":{"reservation_id":"rsv_paused1","offer_id":"off_paused1","status":"pending",
+                          "booking_ref":"K7QM","confirm_by":"2026-10-09T18:15:00Z",
+                          "created_at":"2026-10-09T18:00:30Z"}}
+        ],"notifications_per_hour":4}
+        """.utf8)
+
+        TestTransport.handler = { request in
+            let url = try XCTUnwrap(request.url)
+            let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                                         headerFields: ["Content-Type": "application/json"]))
+            if url.path == "/v1/providers/me" { return (response, profileJson) }
+            if url.path == "/v1/providers/me/inbox" { return (response, inboxJson) }
+            XCTFail("Unexpected request path: \(url.path)")
+            return (response, Data())
+        }
+
+        let succeeded = await coordinator.refreshOnce(client: client, sessions: sessions)
+        XCTAssertTrue(succeeded)
+        XCTAssertEqual(poster.posted.count, 1)
+        XCTAssertEqual(poster.posted[0].payload.title, "Customer chose your offer")
+        XCTAssertEqual(poster.posted[0].payload.userInfo["match_id"], "mat_sel-paused")
+    }
+
+    func testNotificationDelegateRoutesValidMatchIdToOnOpenMatch() async {
+        func deliver(userInfo: [AnyHashable: Any], to delegate: LocalNotificationDelegate) async {
+            let content = UNMutableNotificationContent()
+            content.categoryIdentifier = LocalMatchAlertCoordinator.categoryIdentifier
+            content.userInfo = userInfo
+            let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+            let notification = StubNotification(request: request)
+            let response = StubNotificationResponse(notification: notification)
+            await delegate.userNotificationCenter(
+                UNUserNotificationCenter.current(),
+                didReceive: unsafeBitCast(response, to: UNNotificationResponse.self)
+            )
+            _ = (notification, response)
+        }
+
+        let delegate = LocalNotificationDelegate()
+        var openedMatches: [String] = []
+        var inboxOpens = 0
+        delegate.onOpenMatch = { openedMatches.append($0) }
+        delegate.onOpenInbox = { inboxOpens += 1 }
+
+        let validId = "mat_01JA3P2B6D0F4H8K2M6P0R4T8V"
+        let cold = LocalNotificationDelegate()
+        await deliver(userInfo: ["match_id": validId], to: cold)
+        var deferred: [String] = []
+        cold.onOpenMatch = { deferred.append($0) }
+        cold.onOpenMatch = { deferred.append($0) }
+        XCTAssertEqual(deferred, [validId])
+
+        await deliver(userInfo: ["match_id": validId], to: delegate)
+        XCTAssertEqual(openedMatches, [validId])
+        XCTAssertEqual(inboxOpens, 0)
+
+        for invalidUserInfo in [[:], ["match_id": "mat_../bad"], ["match_id": "req_123"],
+                                ["match_id": "mat_"], ["match_id": 42]] as [[AnyHashable: Any]] {
+            await deliver(userInfo: invalidUserInfo, to: delegate)
+        }
+        XCTAssertEqual(openedMatches, [validId])
+        XCTAssertEqual(inboxOpens, 5)
+
+        delegate.onOpenMatch = nil
+        await deliver(userInfo: ["match_id": validId], to: delegate)
+        XCTAssertEqual(inboxOpens, 6)
     }
 }

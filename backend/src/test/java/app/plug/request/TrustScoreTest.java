@@ -45,7 +45,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /// least 3), responsiveness is answered / (answered + silent) (at least 5), reliability is null,
 /// standing is 100 or 0; the value is their weighted mean (25, 15, 10, 10) over the non-null ones.
 @Tag("database")
-@SpringBootTest(properties = {"plug.requests-v2.enabled=true", "plug.requests-v2.worker-enabled=false",
+@SpringBootTest(properties = {"plug.verified-outcomes.enabled=false", "plug.requests-v2.enabled=true", "plug.requests-v2.worker-enabled=false",
         "plug.request-recovery.enabled=true", "plug.account-safety.enabled=true", "plug.provider-inbox.enabled=true", "plug.ratings.enabled=true", "plug.identity.pepper=phase2-testing-pepper-not-used-in-production"})
 @ActiveProfiles("db")
 @AutoConfigureMockMvc

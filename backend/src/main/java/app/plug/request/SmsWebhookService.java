@@ -177,17 +177,25 @@ public class SmsWebhookService {
         var parsed = parser.parse(body, SmsReplyParser.Context.reservation(ref, now.toInstant()));
         switch (parsed.result()) {
             case "confirm" -> {
+                Instant available = res.get("available_at") == null ? null : ((Timestamp) res.get("available_at")).toInstant();
+                // The supplier row is already locked FOR UPDATE in inbound(), serializing cross-request confirms.
+                if (available != null && !available.isAfter(now.toInstant())) {
+                    return handleNoOpenContext(id, fromLast2, now);
+                }
+                if (available != null && RequestService.hasOverlappingConfirmedBooking(jdbc, id, reservationId, available)) {
+                    return handleNoOpenContext(id, fromLast2, now);
+                }
                 jdbc.update("UPDATE request_reservations SET status='confirmed', confirmed_at=? WHERE id=?", now, reservationId);
                 if ("user_selected".equals(requestStatus)) {
                     RequestStateMachine.require(requestStatus, "confirmed", true);
-                    jdbc.update("UPDATE requests SET status='confirmed', no_result_reason=NULL, updated_at=? WHERE id=?", now, requestId);
+                    jdbc.update("UPDATE requests SET revision=revision+1, status='confirmed', no_result_reason=NULL, updated_at=? WHERE id=?",
+                            now, requestId);
                 }
                 int price = res.get("price_cents") == null ? 0 : ((Number) res.get("price_cents")).intValue();
-                Instant available = res.get("available_at") == null ? now.toInstant() : ((Timestamp) res.get("available_at")).toInstant();
                 queue(id, "booked", requestId, now, Map.of(
                         "ref", ref,
                         "service", truncateWord((String) res.get("service_name"), 40),
-                        "time", slotTimeText(available, now.toInstant(), zone),
+                        "time", slotTimeText(available == null ? now.toInstant() : available, now.toInstant(), zone),
                         "price", priceText(price)));
                 record(id, "confirm", now, fromLast2, requestId, offerId);
                 return "confirm";
@@ -201,10 +209,11 @@ public class SmsWebhookService {
                         Integer.class, requestId, now);
                 if (offersReady > 0) {
                     RequestStateMachine.require(requestStatus, "ranked", false);
-                    jdbc.update("UPDATE requests SET status='ranked', no_result_reason=NULL, updated_at=? WHERE id=?", now, requestId);
+                    jdbc.update("UPDATE requests SET revision=revision+1, status='ranked', no_result_reason=NULL, updated_at=? WHERE id=?",
+                            now, requestId);
                 } else {
                     RequestStateMachine.require(requestStatus, "expired", false);
-                    jdbc.update("UPDATE requests SET status='expired', no_result_reason='not_confirmed', updated_at=? WHERE id=?",
+                    jdbc.update("UPDATE requests SET revision=revision+1, status='expired', no_result_reason='not_confirmed', updated_at=? WHERE id=?",
                             now, requestId);
                 }
                 jdbc.update("UPDATE request_matches SET context_closed_at=? WHERE request_id=? AND supplier_id=? AND context_closed_at IS NULL",
@@ -290,7 +299,8 @@ public class SmsWebhookService {
                             Integer.class, requestId);
                     if (seedsWaiting == 0) {
                         RequestStateMachine.require("awaiting_responses", "ranked", false);
-                        jdbc.update("UPDATE requests SET status='ranked', no_result_reason=NULL, updated_at=? WHERE id=?", now, requestId);
+                        jdbc.update("UPDATE requests SET revision=revision+1, status='ranked', no_result_reason=NULL, updated_at=? WHERE id=?",
+                                now, requestId);
                     }
                 }
                 queue(id, "offer_received", requestId, now, Map.of(

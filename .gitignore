@@ -43,3 +43,12 @@ evidence/**/*.mov
 
 # Generated document exports; editable reviewed sources live under docs/legal.
 /output/
+
+# Superseded local design experiments and private review exports
+/docs/design/redesign-2026-11-15/
+/evidence/redesign/
+/evidence/P2/simulator/2026-10-04/continue-verify/
+/evidence/P2/simulator/2026-10-02/business-ui/
+/docs/handoff/web-v4-retheme-draft.patch
+/PLUG-review.zip
+/PLUG_Performance_Handoff.md

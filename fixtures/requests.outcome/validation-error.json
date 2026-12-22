@@ -1,0 +1,14 @@
+{
+  "error": {
+    "code": "validation_failed",
+    "message": "Choose a service outcome.",
+    "request_id": "req_01H8XK4Q7N",
+    "details": [
+      {
+        "field": "response",
+        "code": "invalid",
+        "message": "Choose a service outcome."
+      }
+    ]
+  }
+}

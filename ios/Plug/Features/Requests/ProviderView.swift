@@ -61,9 +61,12 @@ struct ProviderOnboardingView: View {
                         if needsLicence { licenceStep }
                         baseStep.marketCard()
                         if current != nil {
-                            Toggle("Receive matching requests", isOn: $accepting)
-                                .plugText(.title3).tint(PlugTokens.Color.brandGreen)
-                                .frame(minHeight: PlugTokens.minTouchTarget)
+                            VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
+                                Toggle("Receive matching requests", isOn: $accepting)
+                                    .plugText(.title3).tint(PlugTokens.Color.brandGreen)
+                                    .frame(minHeight: PlugTokens.minTouchTarget)
+                                caption("Pausing stops new matches without canceling appointments you have already accepted.")
+                            }
                         }
                     }
                     if let errorMessage {
@@ -148,14 +151,14 @@ struct ProviderOnboardingView: View {
     @ViewBuilder private var saveControls: some View {
         if slots.isEmpty {
             caption("Choose a time under Working hours to save your services.")
-        } else if needsLicence && !licenceValid {
+        } else if needsLicence && !licenceReady {
             caption("Enter a valid licence number to save your services.")
         } else if location.location == nil {
             caption("Choose a work location to save your services.")
         }
         Button(isWorking ? "Saving…" : saveTitle) { Task { await save() } }
             .buttonStyle(FlowActionStyle(primary: true))
-            .disabled(isWorking || photoLoading || location.location == nil || slots.isEmpty || (needsLicence && !licenceValid))
+            .disabled(isWorking || photoLoading || location.location == nil || slots.isEmpty || (needsLicence && !licenceReady))
             .accessibilityIdentifier("provider-save")
         caption(inboxAvailable.map { $0 ? "Private test. You can reply to matching requests from your Inbox."
                 : "Private test. Your settings are saved for matching. Inbox delivery and booking are not available yet." }
@@ -314,9 +317,10 @@ struct ProviderOnboardingView: View {
             if !ownSkillCandidates.isEmpty {
                 PlugFlowLayout {
                     ForEach(ownSkillCandidates, id: \.self) { label in
-                        ProviderChoice(title: label, selected: ownSkills.contains(label)) { toggleOwn(label) }
+                        let selected = hasOwnSkill(label)
+                        ProviderChoice(title: label, selected: selected) { toggleOwn(label) }
                             .transition(.plugRemoval(reduceMotion: reduceMotion))
-                            .accessibilityHint(ownSkills.contains(label) ? "Removes this skill" : "Keeps this as your own skill")
+                            .accessibilityHint(selected ? "Removes this skill" : "Keeps this as your own skill")
                     }
                 }
             }
@@ -324,16 +328,28 @@ struct ProviderOnboardingView: View {
         }
     }
 
+    private func hasOwnSkill(_ label: String) -> Bool {
+        ownSkills.contains { $0.caseInsensitiveCompare(label) == .orderedSame }
+    }
+
     /// Unmatched words from the description first, then anything already kept or typed.
     private var ownSkillCandidates: [String] {
-        var labels = unmatched
-        for label in ownSkills where !labels.contains(label) { labels.append(label) }
+        var labels: [String] = []
+        for label in unmatched where !labels.contains(where: { $0.caseInsensitiveCompare(label) == .orderedSame }) {
+            labels.append(label)
+        }
+        for label in ownSkills where !labels.contains(where: { $0.caseInsensitiveCompare(label) == .orderedSame }) {
+            labels.append(label)
+        }
         return labels
     }
 
     private func toggleOwn(_ label: String) {
-        if let index = ownSkills.firstIndex(of: label) { ownSkills.remove(at: index) }
-        else if ownSkills.count < 5 { ownSkills.append(label) }
+        if let index = ownSkills.firstIndex(where: { $0.caseInsensitiveCompare(label) == .orderedSame }) {
+            ownSkills.remove(at: index)
+        } else if ownSkills.count < 5 {
+            ownSkills.append(label)
+        }
     }
 
     private var radiusStep: some View {
@@ -381,10 +397,15 @@ struct ProviderOnboardingView: View {
             Text("Licence").plugText(.title3).foregroundStyle(PlugTokens.Color.ink900)
             Text("\(licensedNames.isEmpty ? "This work" : licensedNames) needs a licence. Licensed requests are matched only to providers who give one.")
                 .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+            if licenceAlreadyOnFile {
+                Text("A licence number is already on file; re-enter it only if you need to update it.")
+                    .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.brandGreen)
+            }
             PlugTextField(title: "Licence number", text: $licence,
-                          error: !licence.isEmpty && !licenceValid
+                          error: !trimmedLicence.isEmpty && !licenceValid
                               ? "Use 3 to 64 letters, numbers, spaces, dots, slashes or dashes." : nil)
                 .textInputAutocapitalization(.characters).autocorrectionDisabled()
+            caption("Submitting a licence number records it for review and does not automatically mark it verified.")
         }
         .marketCard()
     }
@@ -421,8 +442,13 @@ struct ProviderOnboardingView: View {
     private var licensedNames: String {
         proposed.filter { chosen.contains($0.tag) && $0.requiresLicence }.map(\.display).joined(separator: " and ")
     }
+    private var trimmedLicence: String { licence.trimmingCharacters(in: .whitespaces) }
+    private var licenceAlreadyOnFile: Bool { current?.licenceOnFile == true && !licenceRequested }
     private var licenceValid: Bool {
-        licence.trimmingCharacters(in: .whitespaces).range(of: "^[A-Za-z0-9 ./-]{3,64}$", options: .regularExpression) != nil
+        trimmedLicence.range(of: "^[A-Za-z0-9 ./-]{3,64}$", options: .regularExpression) != nil
+    }
+    private var licenceReady: Bool {
+        trimmedLicence.isEmpty ? licenceAlreadyOnFile : licenceValid
     }
     private var saveTitle: String {
         if current == nil { return "Start receiving requests" }
@@ -474,7 +500,7 @@ struct ProviderOnboardingView: View {
                                   baseLocation: base,
                                   availability: availabilityChanged ? windows : (current?.availability ?? windows))
         setup.timeZone = current?.timeZone ?? TimeZone.current.identifier
-        if needsLicence { setup.licenceRef = licence.trimmingCharacters(in: .whitespaces) }
+        if needsLicence, !trimmedLicence.isEmpty { setup.licenceRef = trimmedLicence }
         setup.accepting = accepting
         setup.customSkills = ownSkills
         setup.business = BusinessProfile(name: optional(businessName), about: optional(about), photoBase64: photo,

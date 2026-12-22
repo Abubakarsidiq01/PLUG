@@ -1,0 +1,14 @@
+{
+  "error": {
+    "code": "validation_failed",
+    "message": "Use none, pending or confirmed.",
+    "request_id": "req_01H8XK4Q7N",
+    "details": [
+      {
+        "field": "If-Booking-State",
+        "code": "invalid",
+        "message": "Use none, pending or confirmed."
+      }
+    ]
+  }
+}

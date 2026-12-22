@@ -272,4 +272,25 @@ class PhaseThreeRouteSecurityTest {
             logging.setLogLevel(logger, previous);
         }
     }
+
+    // ---- 6. customer bookings recovery route ---------------------------------------------
+
+    @Test void bookingsRequiresSessionEnforcesPerUserRateLimitAndLogsSafePathWithoutSecrets(CapturedOutput output)
+            throws Exception {
+        get(null, "/v1/bookings").andExpect(status().isUnauthorized());
+        var customer = guest();
+        for (int n = 0; n < 60; n++) {
+            get(customer, "/v1/bookings").andExpect(status().isOk());
+        }
+        assertRateLimited(get(customer, "/v1/bookings"));
+        // The limit is per user: another user is not held back.
+        get(guest(), "/v1/bookings").andExpect(status().isOk());
+
+        String logged = output.getAll();
+        assertThat(logged).contains("path=/v1/bookings").doesNotContain("path=unmapped");
+        assertThat(logged).doesNotContain(userId(customer));
+        assertThat(logged).doesNotContain(customer.get("access_token").asText());
+        assertThat(logged).doesNotContain(customer.get("refresh_token").asText());
+        assertThat(logged).doesNotContain("Bearer ");
+    }
 }

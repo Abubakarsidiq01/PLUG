@@ -116,6 +116,8 @@ public final class RequestPayloads {
     public record OfferCreate(int priceCents, String currency, Instant availableAt, String note) {
         @Override public String toString() { return "OfferCreate[redacted]"; }
     }
+    public record Booking(Resource request, Offer offer) {}
+    public record BookingList(List<Booking> items, @JsonInclude(JsonInclude.Include.NON_NULL) String nextCursor) {}
     public record Offers(String requestId, List<Offer> offers) {}
 
     // Manual v4 §12A: the single ask entry point.

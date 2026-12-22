@@ -13,7 +13,11 @@ import org.springframework.stereotype.Service;
 public class ReservationService {
     public record ProviderDecisionResult(String reservationStatus, String requestStatus) {}
     private final RequestService requests;
-    public ReservationService(RequestService requests) { this.requests = requests; }
+    private final java.util.Optional<ProviderPush> push;
+    public ReservationService(RequestService requests, java.util.Optional<ProviderPush> push) {
+        this.requests = requests;
+        this.push = push;
+    }
     public RequestPayloads.Resource select(PlugPrincipal caller, String requestId, String key, RequestPayloads.Selection selection) {
         return requests.select(caller, requestId, key, selection);
     }
@@ -26,9 +30,10 @@ public class ReservationService {
     }
     /// Contract 0.7.0 registerDevice, after the body is validated. Push needs an Apple Developer
     /// Program team (P3-apns); until one is configured nothing is stored and the inbox works by pull.
-    public void registerDevice(PlugPrincipal caller) {
+    public ProviderPush.Device registerDevice(PlugPrincipal caller, String token, String environment) {
         requests.requireCaller(caller);
         requests.limit(requests.limiter, "devices:" + caller.userId(), 10);
+        if (push.isPresent()) return push.get().register(caller, token, environment);
         throw ApiException.dependencyUnavailable("Notifications are not available yet. Your inbox still updates when you open it.", 3600);
     }
     public RequestPayloads.Offer sendOffer(PlugPrincipal caller, String requestId, String key, RequestPayloads.OfferCreate offer) {
