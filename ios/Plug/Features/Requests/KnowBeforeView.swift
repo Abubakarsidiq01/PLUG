@@ -150,7 +150,7 @@ struct KnowBeforeSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
-                    Text("Where are you going?").plugText(.display)
+                    Text("Check a place").plugText(.display)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     Text(KnowBeforeCopy.howItWorks).plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
@@ -193,7 +193,7 @@ struct KnowBeforeSheet: View {
                 if trimmedQuery.isEmpty || !nearbyMatches.isEmpty { nearby }
             }
             .knowBeforePage()
-            .knowBeforeChrome("Know before you go") { dismiss() }
+            .knowBeforeChrome("Now") { dismiss() }
             .navigationDestination(item: $place) { chosen in
                 KnowBeforeQuestion(place: chosen, mapItem: selectedItem) { question in
                     onSend(question)

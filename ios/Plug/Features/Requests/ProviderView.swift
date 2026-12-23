@@ -12,6 +12,7 @@ struct ProviderOnboardingView: View {
     /// True once the inbox route answered, false once it said the inbox is off (404), nil while
     /// unknown. Unknown says nothing about delivery rather than guess.
     var inboxAvailable: Bool? = nil
+    var isGuest: Bool = false
     let onSaved: (ProviderProfile) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -40,6 +41,7 @@ struct ProviderOnboardingView: View {
     @State private var isWorking = false
     @State private var errorMessage: String?
     @State private var toast: String?
+    @State private var showManualAddress = false
     @FocusState private var describing: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -48,6 +50,11 @@ struct ProviderOnboardingView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
                     providerSummary
+                    if isGuest {
+                        PlugNotice(title: "Sign in required to receive requests",
+                                   message: "Guest accounts can browse and ask, but offering a service requires a verified account. Open Profile to sign in.")
+                            .accessibilityIdentifier("provider-guest-notice")
+                    }
                     if let inboxAvailable {
                         caption(inboxAvailable ? "Requests that match these settings arrive in your Inbox."
                                 : "Your settings are saved for matching. Inbox delivery and booking are not available yet.")
@@ -107,6 +114,9 @@ struct ProviderOnboardingView: View {
         .sensoryFeedback(.success, trigger: proposed.count) { old, new in new > old }
         .onAppear(perform: prefill)
         .task(id: selectedPhoto) { await loadPhoto() }
+        .onChange(of: location.errorMessage) { _, error in
+            if error != nil { showManualAddress = true }
+        }
     }
 
     private var providerSummary: some View {
@@ -261,7 +271,7 @@ struct ProviderOnboardingView: View {
             ZStack(alignment: .topLeading) {
                 // Wraps at large sizes and meets the contrast floor, unlike the system placeholder.
                 if description.isEmpty {
-                    Text("Haircuts, home cleaning, phone repair…").plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
+                    Text("e.g. Haircuts or Crochet locs").plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
                         .fixedSize(horizontal: false, vertical: true)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
@@ -291,9 +301,16 @@ struct ProviderOnboardingView: View {
             .disabled(isWorking || !(3...40).contains(description.trimmingCharacters(in: .whitespacesAndNewlines).count) || ownSkills.count >= 5)
             .accessibilityIdentifier("provider-add-skill")
             caption("Add one skill at a time (3–40 characters), or describe your work for suggestions.")
+            let canPropose = !isWorking && description.trimmingCharacters(in: .whitespacesAndNewlines).count >= 3
             Button(isWorking && proposed.isEmpty ? "Reading…" : "Find my skills") { Task { await propose() } }
-                .buttonStyle(RequestTextActionStyle())
-                .disabled(isWorking || description.trimmingCharacters(in: .whitespacesAndNewlines).count < 3)
+                .buttonStyle(.plain)
+                .plugText(.caption)
+                .fontWeight(.medium)
+                .underline(true, color: canPropose ? PlugTokens.Color.brandGreen.opacity(0.45) : PlugTokens.Color.ink600.opacity(0.3))
+                .foregroundStyle(canPropose ? PlugTokens.Color.brandGreen : PlugTokens.Color.ink600)
+                .frame(minHeight: PlugTokens.minTouchTarget, alignment: .leading)
+                .contentShape(Rectangle())
+                .disabled(!canPropose)
         }
     }
 
@@ -397,7 +414,9 @@ struct ProviderOnboardingView: View {
             if let current, !availabilityChanged {
                 caption("Current hours: \(current.availability.map(\.summary).joined(separator: "; ")). Kept unless you choose new hours.")
             }
-            caption("Times are in \(current?.timeZone ?? TimeZone.current.identifier).")
+            let zoneId = current?.timeZone ?? TimeZone.current.identifier
+            let zoneName = TimeZone(identifier: zoneId)?.localizedName(for: .shortGeneric, locale: .current) ?? zoneId
+            caption("Times are in \(zoneName).")
             if slots.isEmpty { Text("Choose at least one time.").plugText(.bodySmall).foregroundStyle(PlugTokens.Color.alert600) }
         }
     }
@@ -407,9 +426,17 @@ struct ProviderOnboardingView: View {
             Text("Licence").plugText(.title3).foregroundStyle(PlugTokens.Color.ink900)
             Text("\(licensedNames.isEmpty ? "This work" : licensedNames) needs a licence. Licensed requests are matched only to providers who give one.")
                 .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+            if current?.licenceOnFile == true {
+                let verified = current?.licenceVerified == true
+                Label(verified ? "Licence verified" : "Verification pending",
+                      systemImage: verified ? "checkmark.seal.fill" : "clock")
+                    .plugText(.bodySmall)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(verified ? PlugTokens.Color.brandGreen : PlugTokens.Color.ink600)
+            }
             if licenceAlreadyOnFile {
                 Text("A licence number is already on file; re-enter it only if you need to update it.")
-                    .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.brandGreen)
+                    .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
             }
             PlugTextField(title: "Licence number", text: $licence,
                           error: !trimmedLicence.isEmpty && !licenceValid
@@ -436,10 +463,19 @@ struct ProviderOnboardingView: View {
             }
             if let error = location.errorMessage {
                 Text(error).plugText(.bodySmall).foregroundStyle(PlugTokens.Color.alert600)
-                PlugTextField(title: "Street address and city", text: $location.address)
-                    .textContentType(.fullStreetAddress)
-                Button("Use this address") { Task { await location.resolveAddress() } }
-                    .buttonStyle(FlowActionStyle()).disabled(location.isWorking || location.address.isEmpty)
+            }
+            DisclosureGroup("Or enter an address", isExpanded: $showManualAddress) {
+                VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+                    AddressAutocompleteField(title: "Street address and city",
+                                             location: location,
+                                             fieldIdentifier: "provider-address-field")
+                    Button(location.isWorking ? "Checking address…" : "Use this address") {
+                        Task { await location.resolveAddress() }
+                    }
+                    .buttonStyle(FlowActionStyle())
+                    .disabled(location.isWorking || location.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .padding(.top, PlugTokens.Space.s2)
             }
         }
     }
@@ -534,6 +570,7 @@ struct ProviderOnboardingView: View {
             case "validation_failed" where api.fieldCode == "licence_required": return "Add your licence number for licensed work."
             case "validation_failed": return api.message
             case "rate_limited": return "Too many tries. Wait a minute and try again. Nothing was saved."
+            case "forbidden": return "Guest accounts can’t offer services or receive requests. Sign in with a verified account in Profile to continue."
             case "unauthenticated": return "Your session ended. Sign in again to continue."
             default: break
             }

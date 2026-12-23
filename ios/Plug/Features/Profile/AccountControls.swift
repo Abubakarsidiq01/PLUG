@@ -92,14 +92,28 @@ private struct SettingsEditor<Value: Equatable, Fields: View>: View {
 struct SafetyLink: View {
     let service: RequestService
     let reference: String
+    var subtle = false
     @State private var showing = false
 
     var body: some View {
-        Button("Report or block") { showing = true }
-            .buttonStyle(PlugButtonStyle(kind: .outline))
-            .sheet(isPresented: $showing) {
-                InteractionSafety(service: service, reference: reference)
+        Group {
+            if subtle {
+                Button("Report or block") { showing = true }
+                    .buttonStyle(.plain)
+                    .plugText(.caption)
+                    .fontWeight(.medium)
+                    .underline(true, color: PlugTokens.Color.ink600.opacity(0.45))
+                    .foregroundStyle(PlugTokens.Color.ink600)
+                    .frame(minHeight: PlugTokens.minTouchTarget, alignment: .leading)
+                    .contentShape(Rectangle())
+            } else {
+                Button("Report or block") { showing = true }
+                    .buttonStyle(PlugButtonStyle(kind: .outline))
             }
+        }
+        .sheet(isPresented: $showing) {
+            InteractionSafety(service: service, reference: reference)
+        }
     }
 }
 

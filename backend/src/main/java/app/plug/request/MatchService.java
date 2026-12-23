@@ -112,11 +112,16 @@ public class MatchService {
         if (c.skillTags().isEmpty()) return 0;
         int already = contacted(request.requestId());
         if (already >= ABSOLUTE_CAP) return 0;
-        String requester = jdbc.queryForObject("SELECT user_id FROM requests WHERE id=?", String.class, request.requestId());
+        var owner = jdbc.queryForMap("""
+                SELECT r.user_id, u.account_type FROM requests r JOIN users u ON u.id=r.user_id WHERE r.id=?
+                """, request.requestId());
+        String requester = (String) owner.get("user_id");
+        boolean guestRequester = "guest".equals(owner.get("account_type"));
         Instant start = clock.instant();
         Instant end = c.neededBy() != null ? c.neededBy() : start.plus(ASAP_WINDOW);
         List<Candidate> candidates = new ArrayList<>(appCandidates(request, c, requester));
-        if (smsFanout) candidates.addAll(smsCandidates(request, c, start));
+        // Guests can never trigger paid SMS fan-out.
+        if (smsFanout && !guestRequester) candidates.addAll(smsCandidates(request, c, start));
         List<Candidate> eligible = candidates.stream()
                 .filter(candidate -> available(candidate, start, end))
                 .sorted(Comparator.comparingDouble(Candidate::rank).reversed().thenComparing(Candidate::distanceM))
@@ -203,7 +208,7 @@ public class MatchService {
                    -- V6 caps travel at 80000 m. Give the spatial index a constant bound before the exact test.
                    AND ST_DWithin(pp.base_location, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, 80000)
                    AND ST_DWithin(pp.base_location, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, pp.travel_radius_m)
-                   AND (NOT ? OR pp.licence_ref IS NOT NULL)
+                   AND (NOT ? OR (pp.licence_ref IS NOT NULL AND pp.licence_verified_at IS NOT NULL))
                    AND NOT EXISTS (SELECT 1 FROM request_matches m WHERE m.request_id = ? AND m.provider_id = pp.user_id)
                 """, (rs, row) -> new Candidate("app", rs.getString("user_id"), rs.getInt("distance_m"),
                         rs.getDouble("response_rate"), rs.getInt("trust_score"), rs.getString("time_zone"),

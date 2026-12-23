@@ -59,13 +59,23 @@ public class ReservationController {
             @RequestBody(required = false) RedactedBody offer) {
         JsonNode body = offer == null ? null : offer.json;
         IdempotencyKey.require(key);
-        // ProviderOfferCreate: price_cents, currency, available_at and an optional note, nothing else.
+        // ProviderOfferCreate: price_cents, currency, available_at, optional note and optional estimated_duration_m.
         if (body == null || !body.isObject()) throw ApiException.validation("body", "invalid", "Send an offer.");
         body.fieldNames().forEachRemaining(field -> {
-            if (!List.of("price_cents", "currency", "available_at", "note").contains(field)) {
+            if (!List.of("price_cents", "currency", "available_at", "note", "estimated_duration_m").contains(field)) {
                 throw ApiException.validation(field, "invalid", "That field is not part of an offer.");
             }
         });
+        JsonNode duration = body.get("estimated_duration_m");
+        Integer durationMinutes = null;
+        if (duration != null) {
+            if (!duration.isIntegralNumber() || !duration.canConvertToInt()
+                    || duration.intValue() < 15 || duration.intValue() > 480) {
+                throw ApiException.validation("estimated_duration_m", "invalid",
+                        "Choose an estimated duration between 15 and 480 minutes.");
+            }
+            durationMinutes = duration.intValue();
+        }
         JsonNode price = body.get("price_cents");
         if (price == null || !price.isIntegralNumber() || !price.canConvertToInt() || price.intValue() <= 0) {
             throw ApiException.validation("price_cents", "invalid", "Enter a positive price in whole cents.");
@@ -93,7 +103,7 @@ public class ReservationController {
             throw ApiException.validation("note", "contact_in_note", "Leave out phone numbers, emails and links.");
         }
         return ResponseEntity.status(201).body(service.sendOffer(caller, id, key,
-                new RequestPayloads.OfferCreate(price.intValue(), currency.asText(), at, text)));
+                new RequestPayloads.OfferCreate(price.intValue(), currency.asText(), at, text, durationMinutes)));
     }
     @GetMapping("/v1/providers/me/inbox")
     RequestPayloads.ProviderInbox inbox(@AuthenticationPrincipal PlugPrincipal caller) {

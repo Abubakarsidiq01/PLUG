@@ -174,7 +174,8 @@ struct RootView: View {
         TabView(selection: $selectedTab) {
             Group {
                 if environment.requestsEnabled {
-                    AskView(model: requestModel, provider: provider?.userId == session.account.userId ? provider : nil, service: requests) { provider = $0 }
+                    AskView(model: requestModel, provider: provider?.userId == session.account.userId ? provider : nil,
+                            service: requests, isGuest: session.account.isGuest) { provider = $0 }
                         .id(session.account.userId)
                 } else {
                     foundationPage("Ask", detail: "Requests aren’t available right now.")
@@ -200,7 +201,9 @@ struct RootView: View {
                          visible: selectedTab == "Activity" && scenePhase == .active) { select("Ask") }
                 .plugTab("Activity")
             ProfileView(model: model, session: session, environment: environment, client: client,
-                        hasActiveAsk: requestModel.hasActiveAsk)
+                        hasActiveAsk: requestModel.hasActiveAsk,
+                        provider: provider?.userId == session.account.userId ? provider : nil,
+                        onProviderChange: { provider = $0 })
                 .plugTab("Profile")
         }
         // One bar over every tab, so the selected key can travel between items.
@@ -368,9 +371,9 @@ private struct ActivityView: View {
                             Text(model.askedText).plugText(.title2)
                             PlugDivider()
                             if let place = model.placeQuestion {
-                                Label("\(place.progress.answered) replies from \(place.progress.notified) invited", systemImage: "bubble.left.and.bubble.right")
+                                Label("\(place.progress.answered) \(place.progress.answered == 1 ? "reply" : "replies") from \(place.progress.notified) invited", systemImage: "bubble.left.and.bubble.right")
                             } else if let request = model.request {
-                                Label("\(request.progress.replied) replies · \(model.offers.count) offers", systemImage: "tray.fill")
+                                Label("\(request.progress.replied) \(request.progress.replied == 1 ? "reply" : "replies") · \(model.offers.count) \(model.offers.count == 1 ? "offer" : "offers")", systemImage: "tray.fill")
                             }
                             if model.isCached { caption("Showing the last update. Pull down to refresh.") }
                             if let error = model.errorMessage { Text(error).foregroundStyle(PlugTokens.Color.alert600) }
@@ -594,19 +597,22 @@ private struct ActivityView: View {
 /// offered the upgrade, because a limit nobody can see is a limit that feels like a bug.
 struct ProfileView: View {
     @State private var showingSettings = false
+    @State private var showingProvider = false
     @State private var confirmingGuestSwitch = false
+    @StateObject private var providerLocation = RequestLocationModel()
     @ObservedObject var model: AuthenticationModel
     let session: Session
     let environment: AppEnvironment
     let client: APIClient
     var hasActiveAsk: Bool = false
+    var provider: ProviderProfile? = nil
+    var onProviderChange: (ProviderProfile) -> Void = { _ in }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
                     PageTitle(title: "Profile")
-                    AppearanceControl()
                     HStack(alignment: .center, spacing: PlugTokens.Space.s4) {
                         PlugMark(ink: PlugTokens.Color.paper)
                             .padding(PlugTokens.Space.s4 + 2)
@@ -625,8 +631,33 @@ struct ProfileView: View {
                         PlugDivider()
                         detailRow("Signed in with", description(of: session.account.type))
                         PlugDivider()
-                        detailRow("Terms accepted", session.consent.acceptedVersion ?? "Not yet")
+                        detailRow("Terms accepted", formattedConsentDate(session.consent.acceptedVersion))
                         PlugDivider()
+                    }
+                    AppearanceControl()
+                    if environment.requestsEnabled {
+                        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+                            HStack(spacing: PlugTokens.Space.s3) {
+                                SymbolTile(name: "briefcase.fill", size: 48)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(provider == nil ? "Offer a service" : "Manage your services")
+                                        .plugText(.title3)
+                                        .foregroundStyle(PlugTokens.Color.ink900)
+                                    Text(provider == nil
+                                         ? "Add your skills, hours, and service area."
+                                         : "Update your skills, hours, and availability.")
+                                        .plugText(.bodySmall)
+                                        .foregroundStyle(PlugTokens.Color.ink600)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            Button(provider == nil ? "Offer a service" : "Manage your services") {
+                                showingProvider = true
+                            }
+                            .buttonStyle(FlowActionStyle(primary: false))
+                            .accessibilityIdentifier("profile-provider-action")
+                        }
+                        .plugCard()
                     }
                     if session.account.isGuest {
                         VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
@@ -658,8 +689,10 @@ struct ProfileView: View {
                         .buttonStyle(FlowActionStyle(primary: false))
                         .sheet(isPresented: $showingSettings) {
                             AccountSettings(userId: session.account.userId, matches: environment.requestsEnabled,
-                                member: !session.account.isGuest, service: RequestService(client: client,
-                                    sessions: model.sessions, userId: session.account.userId))
+                                            member: !session.account.isGuest,
+                                            service: RequestService(client: client, sessions: model.sessions,
+                                                                    userId: session.account.userId),
+                                            authModel: model)
                                 .id(session.account.userId)
                         }
                     #if DEBUG
@@ -683,7 +716,28 @@ struct ProfileView: View {
             }
             .background(PlugTokens.Color.paper)
             .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $showingProvider) {
+                ProviderOnboardingView(
+                    service: RequestService(client: client, sessions: model.sessions, userId: session.account.userId),
+                    location: providerLocation,
+                    current: provider,
+                    isGuest: session.account.isGuest
+                ) { updated in
+                    showingProvider = false
+                    onProviderChange(updated)
+                }
+            }
         }
+    }
+
+    private func formattedConsentDate(_ raw: String?) -> String {
+        guard let raw else { return "Not yet" }
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.timeZone = TimeZone.current
+        parser.dateFormat = "yyyy-MM-dd"
+        guard let date = parser.date(from: raw) else { return raw }
+        return date.formatted(date: .abbreviated, time: .omitted)
     }
 
     /// A label and its value, side by side while that fits and stacked when it does not, so
@@ -728,14 +782,19 @@ private struct AccountSettings: View {
     @AppStorage private var muted: Bool
     @State private var document: LegalDocument?
     @State private var permission = "Checking…"
+    @State private var confirmingDelete = false
+    @State private var deleting = false
+    @State private var deleteError: String?
     let matches: Bool
 
     let member: Bool
     let service: RequestService
+    let authModel: AuthenticationModel
 
-    init(userId: String, matches: Bool, member: Bool, service: RequestService) {
+    init(userId: String, matches: Bool, member: Bool, service: RequestService, authModel: AuthenticationModel) {
         self.member = member
         self.service = service
+        self.authModel = authModel
         _muted = AppStorage(wrappedValue: false, LocalMatchAlertCoordinator.muteKey(for: userId))
         self.matches = matches
     }
@@ -773,13 +832,50 @@ private struct AccountSettings: View {
                     Button("Help with PLUG") { document = .help }
                 }
                 Section("Account and data removal") {
-                    Text("During private testing, contact the person who invited you to request deletion. Signing out keeps your account and server records.")
+                    if member {
+                        Text("Permanently deletes your PLUG account and personal records from our servers. This cannot be undone.")
+                            .foregroundStyle(PlugTokens.Color.ink600)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let deleteError {
+                            Text(deleteError)
+                                .foregroundStyle(PlugTokens.Color.alert600)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Button(deleting ? "Deleting account…" : "Delete account", role: .destructive) {
+                            confirmingDelete = true
+                        }
+                        .disabled(deleting)
+                        .accessibilityIdentifier("delete-account")
+                    } else {
+                        Text("Guest sessions exist only on this device. Signing out clears your guest session on this iPhone.")
+                            .foregroundStyle(PlugTokens.Color.ink600)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             .navigationTitle("Settings and help")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(deleting) } }
+            .interactiveDismissDisabled(deleting)
             .sheet(item: $document) { LegalDocumentView(document: $0) }
+            .alert("Delete account permanently?", isPresented: $confirmingDelete) {
+                Button("Delete account", role: .destructive) {
+                    Task {
+                        deleting = true
+                        deleteError = nil
+                        do {
+                            try await authModel.deleteAccount()
+                            dismiss()
+                        } catch {
+                            deleting = false
+                            deleteError = (error as? APIError)?.message ?? "Couldn’t delete your account. Please try again."
+                        }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Your account, profile, and personal history will be permanently deleted and you will be signed out.")
+            }
             .task(id: phase) {
                 guard phase == .active else { return }
                 switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {

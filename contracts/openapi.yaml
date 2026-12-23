@@ -322,6 +322,65 @@ paths:
         '415': { $ref: '#/components/responses/ValidationFailed' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
+  /v1/requests/{request_id}/messages:
+    parameters:
+      - $ref: '#/components/parameters/RequestIdHeader'
+      - $ref: '#/components/parameters/RequestIdPath'
+    get:
+      operationId: listBookingMessages
+      summary: Read booking coordination messages while a booking is confirmed
+      description: >
+        Available only to the customer or confirmed in-app provider of a confirmed booking.
+        Returns coordination messages in chronological order (Cache-Control no-store).
+      security:
+        - plugSession: []
+      responses:
+        '200':
+          description: Coordination thread messages.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestIdResponseHeader' }
+            Cache-Control:
+              description: Always `no-store`.
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookingMessageList' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      operationId: sendBookingMessage
+      summary: Send a booking coordination message, arrival update, or shared address
+      description: >
+        Unlocked only while the request is `confirmed` (never before confirmation, preserving
+        pre-booking anti-circumvention). Participants may send plain text, arrival status chips,
+        or an explicit meeting/service address. Requires Idempotency-Key.
+      security:
+        - plugSession: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BookingMessageCreate' }
+      responses:
+        '201':
+          description: Message recorded.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestIdResponseHeader' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookingMessage' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/RequestStateConflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /v1/requests/{request_id}/outcome:
     parameters:
       - $ref: '#/components/parameters/RequestIdHeader'
@@ -857,6 +916,21 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Me' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      operationId: deleteMe
+      summary: Permanently delete the calling member account and revoke all sessions
+      security:
+        - plugSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '204':
+          description: Account deleted.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestIdResponseHeader' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '500': { $ref: '#/components/responses/InternalError' }
   /v1/me/consent:
     post:
@@ -2284,6 +2358,37 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
+  /v1/admin/providers/{user_id}/licence:
+    parameters:
+      - $ref: '#/components/parameters/RequestIdHeader'
+      - name: user_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^usr_[A-Za-z0-9-]{1,60}$' }
+    post:
+      operationId: verifyProviderLicence
+      summary: Mark a provider's submitted licence reference as verified or unverified (owner only)
+      security:
+        - plugSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProviderLicenceDecision' }
+      responses:
+        '200':
+          description: Recorded.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestIdResponseHeader' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminProvider' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /v1/now:
     get:
       operationId: getNow
@@ -3684,6 +3789,7 @@ components:
         source: { $ref: '#/components/schemas/OfferSource' }
         provider_score: { $ref: '#/components/schemas/ProviderScore' }
         business: { $ref: '#/components/schemas/BusinessProfile' }
+        estimated_duration_m: { type: integer, minimum: 15, maximum: 480 }
     Place:
       type: object
       additionalProperties: false
@@ -4103,6 +4209,7 @@ components:
         accepting: { type: boolean }
         business: { $ref: '#/components/schemas/BusinessProfile' }
         licence_on_file: { type: boolean, description: True when a licence reference was supplied. The reference itself is never returned. }
+        licence_verified: { type: boolean, description: True only after staff verification of the licence on file. }
         score: { $ref: '#/components/schemas/ProviderScore' }
         score_breakdown:
           $ref: '#/components/schemas/ProviderScoreBreakdown'
@@ -4450,6 +4557,37 @@ components:
           description: >
             Optional, shown to the asker as plain text. No phone numbers, email addresses or
             links (400 contact_in_note): contact happens after confirmation.
+        estimated_duration_m:
+          type: integer
+          minimum: 15
+          maximum: 480
+          description: Optional estimated appointment duration in minutes (defaults by skill).
+    BookingMessageKind:
+      type: string
+      enum: [text, arrival_status, address_share]
+    BookingMessageCreate:
+      type: object
+      additionalProperties: false
+      required: [kind, body]
+      properties:
+        kind: { $ref: '#/components/schemas/BookingMessageKind' }
+        body: { type: string, minLength: 1, maxLength: 500, pattern: '\S' }
+    BookingMessage:
+      type: object
+      additionalProperties: false
+      required: [message_id, sender_role, kind, body, created_at]
+      properties:
+        message_id: { type: string, maxLength: 64, pattern: '^msg_[A-Za-z0-9-]+$' }
+        sender_role: { type: string, enum: [customer, provider] }
+        kind: { $ref: '#/components/schemas/BookingMessageKind' }
+        body: { type: string, minLength: 1, maxLength: 500 }
+        created_at: { type: string, format: date-time }
+    BookingMessageList:
+      type: object
+      additionalProperties: false
+      required: [messages]
+      properties:
+        messages: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/BookingMessage' } }
     ProviderMatchNotification:
       description: >
         The APNs payload for a provider match (P3.S10), documented here because both lanes
@@ -4537,6 +4675,13 @@ components:
       properties:
         standing: { $ref: '#/components/schemas/ProviderStanding' }
         reason: { type: string, minLength: 3, maxLength: 300 }
+    ProviderLicenceDecision:
+      type: object
+      additionalProperties: false
+      required: [verified, reason]
+      properties:
+        verified: { type: boolean }
+        reason: { type: string, minLength: 3, maxLength: 300 }
     AdminProvider:
       type: object
       additionalProperties: false
@@ -4549,6 +4694,7 @@ components:
         travel_radius_m: { type: integer, minimum: 500, maximum: 80000 }
         accepting: { type: boolean }
         licence_on_file: { type: boolean }
+        licence_verified: { type: boolean }
         standing: { $ref: '#/components/schemas/ProviderStanding' }
         score: { $ref: '#/components/schemas/ProviderScore' }
         score_breakdown: { $ref: '#/components/schemas/ProviderScoreBreakdown' }

@@ -68,4 +68,35 @@ class LiveCheckPolicyTest {
         assertThat(answer.value()).isEqualTo("6–10 min");
         assertThat(answer.sources()).containsExactly(new Source("AB", NOW));
     }
+
+    @Test
+    void supermajorityResolvesFourVsOneWhileTiesAndSmallSplitsStayUnknown() {
+        var end = NOW.plusSeconds(900);
+        // 4 vs 1 resolves to the 4-Scout supermajority instead of letting 1 troll wipe to Unknown.
+        var fourVsOne = List.of(
+                new Report(PLACE, Topic.busy, "busy", "AA", NOW, end),
+                new Report(PLACE, Topic.busy, "busy", "BB", NOW, end),
+                new Report(PLACE, Topic.busy, "busy", "CC", NOW, end),
+                new Report(PLACE, Topic.busy, "busy", "DD", NOW, end),
+                new Report(PLACE, Topic.busy, "quiet", "EE", NOW, end));
+        var resolved = resolve(PLACE, Topic.busy, NOW, fourVsOne).orElseThrow();
+        assertThat(resolved.value()).isEqualTo(Topic.busy.values.get("busy"));
+        assertThat(resolved.sources()).hasSize(4);
+
+        // 2 vs 1 does not reach >= 3 agreement -> stays Unknown.
+        var twoVsOne = List.of(
+                new Report(PLACE, Topic.busy, "busy", "AA", NOW, end),
+                new Report(PLACE, Topic.busy, "busy", "BB", NOW, end),
+                new Report(PLACE, Topic.busy, "quiet", "CC", NOW, end));
+        assertThat(resolve(PLACE, Topic.busy, NOW, twoVsOne)).isEmpty();
+
+        // 3 vs 2 is only 60% (< 2/3) -> stays Unknown.
+        var threeVsTwo = List.of(
+                new Report(PLACE, Topic.busy, "busy", "AA", NOW, end),
+                new Report(PLACE, Topic.busy, "busy", "BB", NOW, end),
+                new Report(PLACE, Topic.busy, "busy", "CC", NOW, end),
+                new Report(PLACE, Topic.busy, "quiet", "DD", NOW, end),
+                new Report(PLACE, Topic.busy, "quiet", "EE", NOW, end));
+        assertThat(resolve(PLACE, Topic.busy, NOW, threeVsTwo)).isEmpty();
+    }
 }

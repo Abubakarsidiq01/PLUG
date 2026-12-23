@@ -201,13 +201,13 @@ final class SignInScreenshotTests: XCTestCase {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName",
                                     "UICTContentSizeCategoryAccessibilityXXXL"]
         }
-        // TEST_RUNNER_PLUG_API_URL reaches this runner as PLUG_API_URL; forwarding it is
-        // what lets the same test photograph staging as easily as a local backend.
-        if let api = ProcessInfo.processInfo.environment["PLUG_API_URL"], !api.isEmpty {
-            app.launchEnvironment["PLUG_API_URL"] = api
-        } else if let fixture = ProcessInfo.processInfo.environment["PLUG_FIXTURE_URL"],
-                  URL(string: fixture)?.host == "127.0.0.1" {
+        // tools/ios-test.sh sets PLUG_FIXTURE_URL when running against the loopback fixture server;
+        // prefer it over the scheme's default LaunchAction PLUG_API_URL (127.0.0.1:8080).
+        if let fixture = ProcessInfo.processInfo.environment["PLUG_FIXTURE_URL"],
+           URL(string: fixture)?.host == "127.0.0.1" {
             app.launchEnvironment["PLUG_API_URL"] = fixture
+        } else if let api = ProcessInfo.processInfo.environment["PLUG_API_URL"], !api.isEmpty {
+            app.launchEnvironment["PLUG_API_URL"] = api
         }
         app.launch()
         return app

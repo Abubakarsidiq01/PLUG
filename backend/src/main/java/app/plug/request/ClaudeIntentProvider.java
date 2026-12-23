@@ -67,6 +67,7 @@ final class ClaudeIntentProvider implements IntentAdapter.Provider {
 
     @Override
     public String extract(String text, Instant now, ZoneId zone, Duration deadline) {
+        String sanitizedText = text.replaceAll("(?i)</?request\\s*>", " ");
         MessageCreateParams params = MessageCreateParams.builder()
                 .model(model)
                 .maxTokens(4000L)
@@ -76,7 +77,7 @@ final class ClaudeIntentProvider implements IntentAdapter.Provider {
                         .format(JsonOutputFormat.builder().schema(SCHEMA).build())
                         .build())
                 .addUserMessage("Current time: " + now.atZone(zone) + " (time zone " + zone.getId() + ")\n"
-                        + "<request>\n" + text + "\n</request>")
+                        + "<request>\n" + sanitizedText + "\n</request>")
                 .build();
         Message message = client.messages().create(params);
         if (message.stopReason().map(StopReason.REFUSAL::equals).orElse(false)) {

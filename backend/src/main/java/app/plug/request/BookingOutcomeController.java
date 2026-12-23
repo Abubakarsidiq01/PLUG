@@ -59,9 +59,10 @@ public class BookingOutcomeController {
         if (response != null) requests.requireConsent(caller);
         var rows = jdbc.queryForList("""
                 SELECT r.user_id, r.status, v.id, v.provider_id, o.available_at, o.source,
-                       v.customer_outcome, v.provider_outcome
+                       v.customer_outcome, v.provider_outcome, m.match_id
                 FROM requests r JOIN request_reservations v ON v.request_id=r.id
                 JOIN request_offers o ON o.id=v.offer_id AND o.request_id=r.id
+                LEFT JOIN request_matches m ON m.request_id=r.id AND m.provider_id=v.provider_id
                 WHERE r.id=? AND r.status IN ('confirmed','completed') AND v.status='confirmed'
                   AND v.outcome_required AND o.source IN ('portal','sms')
                   AND (r.user_id=? OR (o.source='portal' AND v.provider_id=?))
@@ -88,6 +89,23 @@ public class BookingOutcomeController {
             if (response.equals("completed") && (!both || "completed".equals(other))) {
                 requests.completeJob(id, (String) row.get("provider_id"));
                 completed = true;
+            } else if (customer && concern(response)) {
+                String providerId = (String) row.get("provider_id");
+                String matchId = (String) row.get("match_id");
+                if ("no_show".equals(response) && both && providerId != null) {
+                    jdbc.update("UPDATE request_reservations SET no_show_penalized=true WHERE id=?", row.get("id"));
+                    requests.scores.recompute(providerId, "no_show_detected");
+                    requests.refreshReputation(providerId, "no_show_detected");
+                }
+                if (matchId != null) {
+                    String caseId = "case_" + java.util.UUID.randomUUID();
+                    jdbc.update("""
+                            INSERT INTO safety_reports(id,reporter,subject,reference_id,category,detail,submitted_at)
+                            VALUES(?,?,'interaction',?,'other',?,?)
+                            """, caseId, caller.userId(), matchId,
+                            "no_show".equals(response) ? "Customer reported provider no-show." : "Customer reported booking problem.",
+                            Timestamp.from(now));
+                }
             }
         }
         String state = completed ? "completed" : beforeStart ? "scheduled"

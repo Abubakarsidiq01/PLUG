@@ -84,6 +84,12 @@ class ProviderOfferTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-09-01\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         users.add(session.at("/account/user_id").asText());
+        jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", session.at("/account/user_id").asText());
+        session = mapper.readTree(mvc.perform(MockMvcRequestBuilders.post("/v1/auth/refresh")
+                .with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refresh_token\":\"" + session.path("refresh_token").asText() + "\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         return session;
     }
     String userId(JsonNode session) { return session.at("/account/user_id").asText(); }
@@ -176,8 +182,8 @@ class ProviderOfferTest {
         assertThat(Instant.parse(offer.path("observed_at").asText())).isEqualTo(START);
         int exact = jdbc.queryForObject("SELECT distance_m FROM request_matches WHERE request_id=? AND provider_id=?",
                 Integer.class, s.requestId(), userId(s.provider()));
-        assertThat(exact % 100).isNotZero();
-        assertThat(offer.path("distance_m").asInt()).isEqualTo((int) Math.round(exact / 100.0) * 100);
+        assertThat(exact % 500).isNotZero();
+        assertThat(offer.path("distance_m").asInt()).isEqualTo((int) Math.round(exact / 500.0) * 500);
         assertThat(offer.path("provider_score").path("state").asText()).isEqualTo("new");
         // The provider has now replied.
         assertThat(jdbc.queryForObject("SELECT replied_at FROM request_matches WHERE request_id=? AND provider_id=?",
