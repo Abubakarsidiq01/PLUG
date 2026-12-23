@@ -136,10 +136,13 @@ struct DrawnCheck: View {
     var body: some View {
         ZStack {
             if circled { Circle().fill(PlugTokens.Color.brandGreen) }
-            CheckStroke().trim(from: 0, to: complete || reduceMotion ? 1 : 0)
+            let stroke = CheckStroke().trim(from: 0, to: complete || reduceMotion ? 1 : 0)
                 .stroke(style: StrokeStyle(lineWidth: size * (circled ? 0.09 : 0.15), lineCap: .round, lineJoin: .round))
-                .foregroundStyle(circled ? AnyShapeStyle(PlugTokens.Color.paper) : AnyShapeStyle(.foreground))
-                .padding(circled ? size * 0.20 : 0)
+            if circled {
+                stroke.foregroundStyle(PlugTokens.Color.paper).padding(size * 0.20)
+            } else {
+                stroke
+            }
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)

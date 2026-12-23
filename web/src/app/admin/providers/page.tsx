@@ -1,8 +1,9 @@
+import Link from "next/link";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import type { components } from "@/generated/api";
 import { callApi } from "@/lib/staff-api";
-import { ACCESS_COOKIE } from "@/lib/staff-console";
+import { ACCESS_COOKIE, REFRESH_COOKIE } from "@/lib/staff-console";
 import { ConsoleNav } from "../console-nav";
 
 export const metadata = { title: { absolute: "Providers — PLUG" } };
@@ -12,13 +13,15 @@ function score(value: number | null) {
 }
 
 export default async function Providers({ searchParams }: PageProps<"/admin/providers">) {
-  const token = (await cookies()).get(ACCESS_COOKIE)?.value;
-  if (!token) redirect("/admin/login");
-  const { cursor } = await searchParams;
+  const jar = await cookies();
+  const { cursor, r } = await searchParams;
   if (cursor !== undefined && (typeof cursor !== "string" || !/^[A-Za-z0-9_-]{1,512}$/.test(cursor))) notFound();
+  const refreshUrl = jar.has(REFRESH_COOKIE) && r !== "1" ? "/admin/session/refresh?to=%2Fadmin%2Fproviders" : "/admin/login";
+  const token = jar.get(ACCESS_COOKIE)?.value;
+  if (!token) redirect(refreshUrl);
   const result = await callApi<components["schemas"]["AdminProviderPage"]>(
     "/v1/admin/providers" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""), { token });
-  if (!result.ok && result.status === 401) redirect("/admin/login");
+  if (!result.ok && result.status === 401) redirect(refreshUrl);
 
   return (
     <main>
@@ -55,8 +58,8 @@ export default async function Providers({ searchParams }: PageProps<"/admin/prov
               </section>
             );
           })}
-        {result.ok && result.data.next_cursor && <a href={`/admin/providers?cursor=${encodeURIComponent(result.data.next_cursor)}`}>Next providers</a>}
-        {cursor && <a href="/admin/providers">Back to first page</a>}
+        {result.ok && result.data.next_cursor && <Link href={`/admin/providers?cursor=${encodeURIComponent(result.data.next_cursor)}`} prefetch={false}>Next providers</Link>}
+        {cursor && <Link href="/admin/providers" prefetch={false}>Back to first page</Link>}
       </div>
     </main>
   );

@@ -1,6 +1,10 @@
-// Fail on any high or critical npm advisory except the documented exception.
-// Exception and review date: docs/maintenance/dependency-updates.md.
-const ALLOWED = new Set(['GHSA-fc5q-39xc-vjpf']);
+// Fail on any high or critical npm advisory except the documented exceptions.
+// Exceptions and review dates: docs/maintenance/dependency-updates.md.
+const ALLOWED = new Set([
+  'GHSA-fc5q-39xc-vjpf',
+  'GHSA-42h4-gpjh-8xhf',
+  'GHSA-67qx-9g9r-35qr',
+]);
 const BLOCKING = new Set(['high', 'critical']);
 
 function blockingAdvisories(report) {

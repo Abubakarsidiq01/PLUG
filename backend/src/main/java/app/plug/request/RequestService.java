@@ -713,7 +713,10 @@ public class RequestService {
                         AND a.expires_at>? AND a.withdrawn_at IS NULL) AS offers_ready
                     FROM requests r JOIN request_constraints c ON c.request_id=r.id
                     JOIN LATERAL (
-                        SELECT * FROM request_reservations history WHERE history.request_id=r.id
+                        SELECT history.id, history.status, history.booking_ref, history.confirm_by,
+                               history.confirmed_at, history.ended_at, history.created_at, history.offer_id,
+                               history.outcome_required
+                        FROM request_reservations history WHERE history.request_id=r.id
                         ORDER BY (history.status IN ('pending','confirmed')) DESC,history.created_at DESC,history.id DESC LIMIT 1
                     ) v ON true
                     JOIN request_offers o ON o.id=v.offer_id AND o.request_id=r.id

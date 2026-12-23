@@ -23,6 +23,7 @@ struct WelcomeView: View {
     @State private var googlePending = false
     @State private var nonce = SignInNonce()
     @State private var phoneNumber = ""
+    @ScaledMetric(relativeTo: .title3) private var methodIconSize: CGFloat = 22
 
     var body: some View {
         GeometryReader { viewport in
@@ -283,7 +284,7 @@ struct WelcomeView: View {
 
     private func methodLabel<Icon: View>(_ title: String, @ViewBuilder icon: () -> Icon) -> some View {
         HStack(spacing: 12) {
-            icon().frame(width: 22, height: 22).accessibilityHidden(true)
+            icon().frame(width: methodIconSize, height: methodIconSize).accessibilityHidden(true)
             ZStack(alignment: .leading) {
                 Text("Continue with Google").hidden()
                 Text(title)

@@ -1690,9 +1690,10 @@ final class RequestScreenshotTests: XCTestCase {
             return element.frame.midY < bar.frame.minY - 4
         }
         for direction in [upward, !upward] {
-            for _ in 0..<14 where !clear() {
-                // Keep tall Dynamic Type cards in view instead of flicking past their buttons.
-                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: direction ? 0.73 : 0.3))
+            for _ in 0..<24 where !clear() {
+                // Keep tall Dynamic Type cards in view instead of flicking past their buttons,
+                // dragging in the trailing paper gutter outside cards and disclosures.
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: direction ? 0.73 : 0.3))
                 let delta = app.frame.height * (direction ? -0.4 : 0.4)
                 start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: delta)),
                             withVelocity: .slow, thenHoldForDuration: 0.3)

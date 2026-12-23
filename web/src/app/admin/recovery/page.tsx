@@ -3,19 +3,22 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import type { components } from "@/generated/api";
 import { callApi } from "@/lib/staff-api";
-import { ACCESS_COOKIE } from "@/lib/staff-console";
+import { ACCESS_COOKIE, REFRESH_COOKIE } from "@/lib/staff-console";
 import { ConsoleNav } from "../console-nav";
 import { ReviewDecision } from "../ratings/review-decision";
 
 export const metadata = { title: { absolute: "Request recovery — PLUG" } };
 
-export default async function RecoveryQueue() {
+export default async function RecoveryQueue({ searchParams }: PageProps<"/admin/recovery">) {
   await connection();
   if (process.env.PLUG_REQUEST_RECOVERY_ENABLED !== "true") notFound();
-  const token = (await cookies()).get(ACCESS_COOKIE)?.value;
-  if (!token) redirect("/admin/login");
+  const jar = await cookies();
+  const params = await searchParams;
+  const refreshUrl = jar.has(REFRESH_COOKIE) && params.r !== "1" ? "/admin/session/refresh?to=%2Fadmin%2Frecovery" : "/admin/login";
+  const token = jar.get(ACCESS_COOKIE)?.value;
+  if (!token) redirect(refreshUrl);
   const queue = await callApi<components["schemas"]["RecoveryQueue"]>("/v1/admin/recovery", { token });
-  if (!queue.ok && queue.status === 401) redirect("/admin/login");
+  if (!queue.ok && queue.status === 401) redirect(refreshUrl);
   return (
     <main>
       <div className="page-head">

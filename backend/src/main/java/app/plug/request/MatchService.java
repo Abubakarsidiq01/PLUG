@@ -233,7 +233,8 @@ public class MatchService {
     private List<Candidate> smsCandidates(Resource request, Constraints c, Instant start) {
         Timestamp now = Timestamp.from(start);
         Timestamp outreachCutoff = Timestamp.from(start.minus(Duration.ofMinutes(5)));
-        return jdbc.query("""
+        record SmsRow(String id, String timeZone, String hours, int distanceM) {}
+        List<SmsRow> rows = jdbc.query("""
                 SELECT s.id, s.time_zone, s.hours::text AS hours,
                        round(ST_Distance(p.location, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography))::integer AS distance_m
                   FROM suppliers s
@@ -255,30 +256,36 @@ public class MatchService {
                                       AND r.status IN ('submitted','routed','awaiting_responses','ranked'))
                    AND NOT EXISTS (SELECT 1 FROM request_reservations v
                                     WHERE v.provider_id = s.id AND v.status = 'pending' AND v.confirm_by > ?)
-                """, (rs, row) -> {
-                    String supplierId = rs.getString("id");
-                    List<int[]> avail = new ArrayList<>();
-                    List<String> dayList = new ArrayList<>();
-                    parseSupplierHours(rs.getString("hours"), avail, dayList);
-                    return new Candidate("sms", supplierId, rs.getInt("distance_m"),
-                            supplierResponseRate(supplierId, start), 50, rs.getString("time_zone"), avail, dayList);
-                },
+                """, (rs, row) -> new SmsRow(rs.getString("id"), rs.getString("time_zone"),
+                        rs.getString("hours"), rs.getInt("distance_m")),
                 c.location().longitude(), c.location().latitude(), now, now,
                 c.skillTags().toArray(String[]::new),
                 c.location().longitude(), c.location().latitude(), c.licenceRequired(), request.requestId(),
                 outreachCutoff, now);
-    }
-
-    private double supplierResponseRate(String supplierId, Instant now) {
-        var row = jdbc.queryForMap("""
-                SELECT count(*) FILTER (WHERE replied_at IS NOT NULL AND replied_at <= notified_at + interval '5 minutes') AS answered,
+        if (rows.isEmpty()) return List.of();
+        Map<String, Double> rates = new HashMap<>();
+        String[] supplierIds = rows.stream().map(SmsRow::id).toArray(String[]::new);
+        jdbc.query("""
+                SELECT supplier_id,
+                       count(*) FILTER (WHERE replied_at IS NOT NULL AND replied_at <= notified_at + interval '5 minutes') AS answered,
                        count(*) FILTER (WHERE replied_at IS NULL AND notified_at <= ?) AS silent
-                  FROM request_matches WHERE channel='sms' AND supplier_id=?
-                """, Timestamp.from(now.minus(Duration.ofMinutes(5))), supplierId);
-        int answered = ((Number) row.get("answered")).intValue();
-        int silent = ((Number) row.get("silent")).intValue();
-        int total = answered + silent;
-        return total >= TrustScore.MIN_MATCHES ? (double) answered / total : 0.5;
+                  FROM request_matches WHERE channel='sms' AND supplier_id = ANY(?)
+                 GROUP BY supplier_id
+                """, rs -> {
+                    int answered = rs.getInt("answered");
+                    int silent = rs.getInt("silent");
+                    int total = answered + silent;
+                    rates.put(rs.getString("supplier_id"), total >= TrustScore.MIN_MATCHES ? (double) answered / total : 0.5);
+                }, Timestamp.from(start.minus(Duration.ofMinutes(5))), supplierIds);
+        List<Candidate> candidates = new ArrayList<>(rows.size());
+        for (SmsRow row : rows) {
+            List<int[]> avail = new ArrayList<>();
+            List<String> dayList = new ArrayList<>();
+            parseSupplierHours(row.hours(), avail, dayList);
+            candidates.add(new Candidate("sms", row.id(), row.distanceM(),
+                    rates.getOrDefault(row.id(), 0.5), 50, row.timeZone(), avail, dayList));
+        }
+        return candidates;
     }
 
     private void parseSupplierHours(String json, List<int[]> windowsOut, List<String> daysOut) {

@@ -741,6 +741,7 @@ struct DetailTimeline: View {
 /// as an announcement.
 private struct PlugToastModifier: ViewModifier {
     @Binding var message: String?
+    var topOffset: CGFloat = PlugTokens.Space.s2
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -756,7 +757,7 @@ private struct PlugToastModifier: ViewModifier {
                     .padding(.vertical, PlugTokens.Space.s3).padding(.horizontal, PlugTokens.Space.s4)
                     .background(PlugTokens.Color.brandGreen, in: RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous))
                     .padding(.horizontal, PlugTokens.Space.s4)
-                    .padding(.top, PlugTokens.Space.s2)
+                    .padding(.top, topOffset)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -8)))
                     .task(id: message) {
                         AccessibilityNotification.Announcement(message).post()
@@ -772,7 +773,9 @@ private struct PlugToastModifier: ViewModifier {
 }
 
 extension View {
-    func plugToast(_ message: Binding<String?>) -> some View { modifier(PlugToastModifier(message: message)) }
+    func plugToast(_ message: Binding<String?>, topOffset: CGFloat = PlugTokens.Space.s2) -> some View {
+        modifier(PlugToastModifier(message: message, topOffset: topOffset))
+    }
 }
 
 // MARK: - States

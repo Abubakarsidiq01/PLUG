@@ -18,6 +18,10 @@ server:
   forward-headers-strategy: none
   max-http-request-header-size: 8KB
   shutdown: graceful
+  compression:
+    enabled: true
+    min-response-size: 1024
+    mime-types: application/json
   tomcat:
     threads:
       max: 50

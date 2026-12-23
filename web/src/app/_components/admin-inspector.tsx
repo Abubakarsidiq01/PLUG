@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import type { components } from "@/generated/api";
 
@@ -78,8 +79,8 @@ function More({ cursor, links }: { cursor: string | null; links?: PageLinks }) {
   if (links.next === null && links.first === null) return null;
   return (
     <p className="inspector-more inspector-pager">
-      {links.first === null ? null : <a className="text-link" href={links.first}>Back to the newest</a>}
-      {links.next === null ? null : <a className="text-link" href={links.next}>Older entries</a>}
+      {links.first === null ? null : <Link className="text-link" href={links.first} prefetch={false}>Back to the newest</Link>}
+      {links.next === null ? null : <Link className="text-link" href={links.next} prefetch={false}>Older entries</Link>}
     </p>
   );
 }

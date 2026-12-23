@@ -199,7 +199,7 @@ struct RootView: View {
             ActivityView(model: requestModel, service: requests, enabled: environment.requestsEnabled,
                          visible: selectedTab == "Activity" && scenePhase == .active) { select("Ask") }
                 .plugTab("Activity")
-            ProfileView(model: model, session: session, environment: environment,
+            ProfileView(model: model, session: session, environment: environment, client: client,
                         hasActiveAsk: requestModel.hasActiveAsk)
                 .plugTab("Profile")
         }
@@ -598,6 +598,7 @@ struct ProfileView: View {
     @ObservedObject var model: AuthenticationModel
     let session: Session
     let environment: AppEnvironment
+    let client: APIClient
     var hasActiveAsk: Bool = false
 
     var body: some View {
@@ -657,12 +658,12 @@ struct ProfileView: View {
                         .buttonStyle(FlowActionStyle(primary: false))
                         .sheet(isPresented: $showingSettings) {
                             AccountSettings(userId: session.account.userId, matches: environment.requestsEnabled,
-                                member: !session.account.isGuest, service: RequestService(client: APIClient(environment: environment),
+                                member: !session.account.isGuest, service: RequestService(client: client,
                                     sessions: model.sessions, userId: session.account.userId))
                                 .id(session.account.userId)
                         }
                     #if DEBUG
-                    NavigationLink { HealthView(client: APIClient(environment: environment)) } label: {
+                    NavigationLink { HealthView(client: client) } label: {
                         HStack {
                             Label("Developer tools", systemImage: "wrench.and.screwdriver.fill")
                             Spacer(minLength: PlugTokens.Space.s2)

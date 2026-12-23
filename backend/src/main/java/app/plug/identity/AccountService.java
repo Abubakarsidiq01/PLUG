@@ -8,7 +8,9 @@ import java.time.Instant;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 // Where an account comes into existence, and where a guest becomes a real one.
 //
@@ -27,9 +29,11 @@ public class AccountService {
     private final AuditLog audit;
     private final Secrets secrets;
     private final IdentitySettings settings;
+    private final TransactionTemplate transaction;
 
     AccountService(IdentityRepository identities, SessionService sessions, AppleIdentityVerifier apple, GoogleIdentityVerifier google,
-            PhoneVerificationService phones, AuditLog audit, Secrets secrets, IdentitySettings settings) {
+            PhoneVerificationService phones, AuditLog audit, Secrets secrets, IdentitySettings settings,
+            PlatformTransactionManager transactionManager) {
         this.identities = identities;
         this.sessions = sessions;
         this.apple = apple;
@@ -38,6 +42,7 @@ public class AccountService {
         this.audit = audit;
         this.secrets = secrets;
         this.settings = settings;
+        this.transaction = new TransactionTemplate(transactionManager);
     }
 
     record SignIn(IssuedSession session, UserRow user, ConsentState consent) {}
@@ -53,21 +58,26 @@ public class AccountService {
         return issueFor(user, false);
     }
 
-    @Transactional
     public SignIn signInWithApple(String identityToken, String nonce, String consentVersion,
             PlugPrincipal caller, String requestId, String intent) {
         requirePublishedConsent(consentVersion);
-        var verified = apple.verify(identityToken, nonce);
-        return completeSignIn(AccountType.APPLE, secrets.hashSubject(verified.subject()),
-                consentVersion, caller, requestId, intent);
+        var verified = apple.verifyToken(identityToken, nonce);
+        return transaction.execute(status -> {
+            apple.claimSingleUse(identityToken, verified.expiresAt());
+            return completeSignIn(AccountType.APPLE, secrets.hashSubject(verified.subject()),
+                    consentVersion, caller, requestId, intent);
+        });
     }
 
-    @Transactional
     public SignIn signInWithGoogle(String identityToken, String nonce, String consentVersion,
             PlugPrincipal caller, String requestId, String intent) {
         requirePublishedConsent(consentVersion);
-        return completeSignIn(AccountType.GOOGLE, secrets.hashSubject(google.verify(identityToken, nonce)),
-                consentVersion, caller, requestId, intent);
+        var verified = google.verifyToken(identityToken, nonce);
+        return transaction.execute(status -> {
+            google.claimSingleUse(identityToken, verified.expiresAt());
+            return completeSignIn(AccountType.GOOGLE, secrets.hashSubject(verified.subject()),
+                    consentVersion, caller, requestId, intent);
+        });
     }
 
     public SignIn verifyPhone(String challengeId, String code, String consentVersion,

@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import "./signal.css";
 import { SiteFooter, SiteHeader } from "./_components/site-chrome";
+import { WebVitalsReporter } from "./_components/web-vitals";
 
 // ADR-015 Signal: Bricolage Grotesque variable (OFL), bundled locally so builds need no font service.
 const bricolage = localFont({
@@ -28,6 +29,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           {children}
         </div>
         <SiteFooter />
+        <WebVitalsReporter />
       </body>
     </html>
   );

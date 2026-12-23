@@ -80,8 +80,8 @@ struct AskView: View {
                     answerScreen.toolbar {
                         ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                     }
+                    .plugToast($toast)
                 }
-                .plugToast($toast)
             } else {
                 askNavigation
             }
@@ -198,7 +198,7 @@ struct AskView: View {
             guard browseNearby, let fix = location.location, !location.isStale() else { return }
             await nearbySearch.load(near: fix)
         }
-        .plugToast($toast)
+        .plugToast($toast, topOffset: path.isEmpty ? PlugTokens.Space.s2 : 56)
         // Active means the Ask tab is on screen; attached to the stack, not a page in it.
         .task {
             if model.openAnswer { path = [.answer]; model.openAnswer = false }
@@ -1580,13 +1580,25 @@ private struct OfferDetailView: View {
 }
 
 /// A monogram on sand when a business has chosen not to share a photo.
+private enum BusinessPortraitCache {
+    static let images: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 100
+        return cache
+    }()
+}
+
 struct BusinessPortrait: View {
     let name: String
     let photo: String?
     var size: CGFloat = PlugTokens.Layout.portrait
     private var picture: UIImage? {
-        guard let photo, photo.count <= 65536, let data = Data(base64Encoded: photo) else { return nil }
-        return UIImage(data: data)
+        guard let photo, photo.count <= 65536 else { return nil }
+        let key = photo as NSString
+        if let cached = BusinessPortraitCache.images.object(forKey: key) { return cached }
+        guard let data = Data(base64Encoded: photo), let decoded = UIImage(data: data) else { return nil }
+        BusinessPortraitCache.images.setObject(decoded, forKey: key)
+        return decoded
     }
     var body: some View {
         Group {

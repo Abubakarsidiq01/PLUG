@@ -26,7 +26,8 @@ class PhoneChallengeRepository {
     String reserve(String phoneHash, String codeHash, Instant expiresAt) {
         // Expired challenges are cleared on the way past rather than by a separate job, so
         // the table stays the size of one expiry window.
-        jdbc.update("DELETE FROM phone_challenges WHERE expires_at < now() - interval '1 hour'");
+        jdbc.update("DELETE FROM phone_challenges WHERE ctid IN (SELECT ctid FROM phone_challenges"
+                + " WHERE expires_at < now() - interval '1 hour' LIMIT 100)");
         String id = Secrets.identifier("cha_");
         jdbc.update("INSERT INTO phone_challenges (id, phone_hash, code_hash, expires_at, delivery_accepted) VALUES (?, ?, ?, ?, false)",
                 id, phoneHash, codeHash, Timestamp.from(expiresAt));
