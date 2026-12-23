@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { SubmitButton } from "./_components/submit-button";
 import { signOut } from "./actions";
 
 // The staff console's own bar: its sections on the left, Sign out on the right. Shared by
@@ -16,12 +18,14 @@ export function ConsoleNav({ current }: { current: "inspector" | "staff" | "rati
       <ul className="console-sections">
         {sections.map((section) => (
           <li key={section.key}>
-            <a href={section.href} aria-current={section.key === current ? "page" : undefined}>{section.label}</a>
+            <Link href={section.href} prefetch={false} aria-current={section.key === current ? "page" : undefined}>
+              {section.label}
+            </Link>
           </li>
         ))}
       </ul>
       <form action={signOut}>
-        <button type="submit" className="console-sign-out">Sign out</button>
+        <SubmitButton className="console-sign-out" pendingLabel="Signing out…">Sign out</SubmitButton>
       </form>
     </nav>
   );

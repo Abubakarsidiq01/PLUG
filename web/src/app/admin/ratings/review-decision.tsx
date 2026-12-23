@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState } from "react";
 import { reviewCase } from "./actions";
 
@@ -32,7 +33,7 @@ export function ReviewDecision({ caseId, revision, kind = "rating" }: {
       <p>{receipt.reason}</p>
       <p className="inspector-note">{receipt.event_id} · {new Date(receipt.recorded_at).toUTCString()}</p>
       <p className="inspector-note">Trace {receipt.trace}</p>
-      {recovery ? <a href="/admin/recovery">Refresh stalled requests</a> : <a href="/admin/reports">Refresh open reports</a>}
+      {recovery ? <Link href="/admin/recovery" prefetch={false}>Refresh stalled requests</Link> : <Link href="/admin/reports" prefetch={false}>Refresh open reports</Link>}
     </div>
   );
   return (

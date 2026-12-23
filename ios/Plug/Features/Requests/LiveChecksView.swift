@@ -377,10 +377,22 @@ struct LiveChecksView: View {
                 Button(alternative == nil ? (result == nil ? "See current answer" : "Refresh answer") : "Compare now") {
                     Task { await run {
                         comparison = nil
-                        if let check, check.status == .closed { try await refresh(check.checkId) }
-                        else { result = try await service.nowResult(place, topic: topic) }
-                        if let alternative {
-                            comparison = try await service.nowResult(alternative.placeId, topic: topic)
+                        if let check, check.status == .closed {
+                            if let alternative {
+                                async let altResult = service.nowResult(alternative.placeId, topic: topic)
+                                try await refresh(check.checkId)
+                                comparison = try await altResult
+                            } else {
+                                try await refresh(check.checkId)
+                            }
+                        } else if let alternative {
+                            async let primary = service.nowResult(place, topic: topic)
+                            async let altResult = service.nowResult(alternative.placeId, topic: topic)
+                            let (primaryRes, altRes) = try await (primary, altResult)
+                            result = primaryRes
+                            comparison = altRes
+                        } else {
+                            result = try await service.nowResult(place, topic: topic)
                         }
                     } }
                 }.buttonStyle(PlugButtonStyle(kind: result == nil ? .primary : .outline))

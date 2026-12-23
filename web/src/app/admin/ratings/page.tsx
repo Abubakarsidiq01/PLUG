@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import type { components } from "@/generated/api";
 import { callApi } from "@/lib/staff-api";
-import { ACCESS_COOKIE } from "@/lib/staff-console";
+import { ACCESS_COOKIE, REFRESH_COOKIE } from "@/lib/staff-console";
 import { ConsoleNav } from "../console-nav";
 import { ReviewDecision } from "./review-decision";
 
@@ -14,13 +14,16 @@ const signals = {
   rapid_ratings: "This provider received at least five ratings in one hour.",
 };
 
-export default async function RatingsQueue() {
+export default async function RatingsQueue({ searchParams }: PageProps<"/admin/ratings">) {
   await connection();
   if (process.env.PLUG_RATINGS_ENABLED !== "true") notFound();
-  const token = (await cookies()).get(ACCESS_COOKIE)?.value;
-  if (!token) redirect("/admin/login");
+  const jar = await cookies();
+  const params = await searchParams;
+  const refreshUrl = jar.has(REFRESH_COOKIE) && params.r !== "1" ? "/admin/session/refresh?to=%2Fadmin%2Fratings" : "/admin/login";
+  const token = jar.get(ACCESS_COOKIE)?.value;
+  if (!token) redirect(refreshUrl);
   const queue = await callApi<components["schemas"]["RatingQueue"]>("/v1/admin/ratings", { token });
-  if (!queue.ok && queue.status === 401) redirect("/admin/login");
+  if (!queue.ok && queue.status === 401) redirect(refreshUrl);
   return (
     <main>
       <div className="page-head">

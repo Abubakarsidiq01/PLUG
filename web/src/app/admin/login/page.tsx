@@ -2,6 +2,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { CHALLENGE_COOKIE, apiOrigin } from "@/lib/staff-console";
+import { SubmitButton } from "../_components/submit-button";
 import { startLogin, verifyLogin } from "./actions";
 
 // Staff sign-in (ADR-013, contract 0.6.0): email and password, then a six-digit code sent
@@ -65,9 +66,9 @@ export default async function AdminLogin({ searchParams }: PageProps<"/admin/log
                   <span className="field-label">Six-digit code</span>
                   <input className="field-input" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" maxLength={7} required />
                 </label>
-                <button type="submit" className="button button-primary">Sign in</button>
+                <SubmitButton className="button button-primary" pendingLabel="Signing in…">Sign in</SubmitButton>
               </form>
-              <p><a className="text-link" href="/admin/login">Start again</a></p>
+              <p><Link className="text-link" href="/admin/login" prefetch={false}>Start again</Link></p>
             </>
           ) : (
             <>
@@ -81,7 +82,7 @@ export default async function AdminLogin({ searchParams }: PageProps<"/admin/log
                   <span className="field-label">Password</span>
                   <input className="field-input" type="password" name="password" autoComplete="current-password" maxLength={256} required />
                 </label>
-                <button type="submit" className="button button-primary">Continue</button>
+                <SubmitButton className="button button-primary" pendingLabel="Checking…">Continue</SubmitButton>
               </form>
             </>
           )}

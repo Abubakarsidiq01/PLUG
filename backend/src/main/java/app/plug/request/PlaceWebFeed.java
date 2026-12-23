@@ -14,6 +14,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.stream.Collectors;
 import javax.net.ssl.HttpsURLConnection;
 import org.springframework.scheduling.annotation.Scheduled;
 
@@ -71,7 +72,10 @@ final class PlaceWebFeed {
                 connection.disconnect();
             }
         } catch (IOException | RuntimeException unavailable) {
-            snapshot = Map.of();
+            Instant now = clock.instant();
+            snapshot = snapshot.entrySet().stream()
+                    .filter(entry -> fresh(entry.getValue().retrievedAt(), now))
+                    .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
         }
     }
 

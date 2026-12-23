@@ -1,7 +1,9 @@
 package app.plug.identity;
 
 import app.plug.foundation.ApiException;
+import app.plug.foundation.ExternalCall;
 import app.plug.foundation.SecurityConfiguration;
+import io.micrometer.observation.ObservationRegistry;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -9,12 +11,15 @@ import java.time.Instant;
 import java.util.HexFormat;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
-import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.web.client.RestTemplate;
 
 // Verifies the identity token Sign in with Apple hands the device. Four things are checked
 // before anything in the token is believed, and none of them is optional:
@@ -30,6 +35,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 class AppleIdentityVerifier {
     private static final Logger log = LoggerFactory.getLogger(AppleIdentityVerifier.class);
 
+    @Autowired private ObservationRegistry observations = ObservationRegistry.NOOP;
     private final IdentitySettings settings;
     private final JdbcTemplate jdbc;
     private final java.util.function.Supplier<JwtDecoder> decoder;
@@ -67,7 +73,11 @@ class AppleIdentityVerifier {
     }
 
     private static JwtDecoder build(IdentitySettings settings) {
+        var http = new SimpleClientHttpRequestFactory();
+        http.setConnectTimeout(3000);
+        http.setReadTimeout(5000);
         var built = NimbusJwtDecoder.withJwkSetUri(settings.appleJwkSetUri())
+                .restOperations(new RestTemplate(http))
                 .jwsAlgorithm(org.springframework.security.oauth2.jose.jws.SignatureAlgorithm.RS256).build();
         // The same four answers the staging resource server needs, from the same code.
         built.setJwtValidator(SecurityConfiguration.validators(settings.appleIssuer(), settings.appleClientId()));
@@ -79,9 +89,16 @@ class AppleIdentityVerifier {
     record AppleIdentity(String subject, Instant expiresAt) {}
 
     AppleIdentity verify(String identityToken, String rawNonce) {
+        AppleIdentity verified = verifyToken(identityToken, rawNonce);
+        claimSingleUse(identityToken, verified.expiresAt());
+        return verified;
+    }
+
+    AppleIdentity verifyToken(String identityToken, String rawNonce) {
         Jwt token;
-        try {
+        try (var call = ExternalCall.start(observations, ExternalCall.Operation.APPLE_AUTH)) {
             token = decoder.get().decode(identityToken);
+            call.success();
         } catch (JwtException rejected) {
             // The reason is deliberately not returned and not logged with the token. Which
             // check failed is information, and the caller has no legitimate use for it.
@@ -98,15 +115,14 @@ class AppleIdentityVerifier {
         if (subject == null || subject.isBlank() || expiresAt == null || !expiresAt.isAfter(Instant.now())) {
             throw refused();
         }
-        claimSingleUse(identityToken, expiresAt);
         return new AppleIdentity(subject, expiresAt);
     }
 
     // The second presentation of a token collides on the primary key and is refused. The
     // row is kept only until the token would have expired anyway, so the table stays the
     // size of one expiry window rather than growing for ever.
-    private void claimSingleUse(String identityToken, Instant expiresAt) {
-        jdbc.update("DELETE FROM apple_token_uses WHERE expires_at < now()");
+    void claimSingleUse(String identityToken, Instant expiresAt) {
+        jdbc.update("DELETE FROM apple_token_uses WHERE ctid IN (SELECT ctid FROM apple_token_uses WHERE expires_at < now() LIMIT 100)");
         try {
             jdbc.update("INSERT INTO apple_token_uses (token_hash, expires_at) VALUES (?, ?)",
                     Secrets.hashToken(identityToken), java.sql.Timestamp.from(expiresAt));

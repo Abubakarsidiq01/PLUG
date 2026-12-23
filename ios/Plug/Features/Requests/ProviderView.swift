@@ -97,7 +97,7 @@ struct ProviderOnboardingView: View {
         }
         .interactiveDismissDisabled(isWorking)
         .tint(PlugTokens.Color.ink900)
-        .plugToast($toast)
+        .plugToast($toast, topOffset: 56)
         .presentationBackground(PlugTokens.Color.paper)
         .presentationCornerRadius(PlugShape.sheet)
         .sensoryFeedback(.selection, trigger: chosen)
@@ -229,17 +229,27 @@ struct ProviderOnboardingView: View {
         defer { photoLoading = false }
         do {
             guard let data = try await selectedPhoto.loadTransferable(type: Data.self),
-                  data.count <= 50_000_000,
-                  let source = CGImageSourceCreateWithData(data as CFData, nil),
-                  let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true,
-                    kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: 256
-                  ] as CFDictionary),
-                  let jpeg = UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.75), jpeg.count <= 49_152
-            else { photoError = "That photo couldn't be prepared. Try a different image."; return }
+                  data.count <= 50_000_000 else {
+                photoError = "That photo couldn't be prepared. Try a different image."
+                return
+            }
+            let encoded = await Task.detached(priority: .userInitiated) { () -> String? in
+                guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                      let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                        kCGImageSourceCreateThumbnailFromImageAlways: true,
+                        kCGImageSourceCreateThumbnailWithTransform: true,
+                        kCGImageSourceThumbnailMaxPixelSize: 256
+                      ] as CFDictionary),
+                      let jpeg = UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.75),
+                      jpeg.count <= 49_152 else { return nil }
+                return jpeg.base64EncodedString()
+            }.value
+            guard let encoded else {
+                photoError = "That photo couldn't be prepared. Try a different image."
+                return
+            }
             try Task.checkCancellation()
-            photo = jpeg.base64EncodedString()
+            photo = encoded
         } catch {
             if !Task.isCancelled { photoError = "The photo couldn't be opened. Try again." }
         }

@@ -37,7 +37,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class SupplierService {
     /// The SMS terms version the server publishes (contracts/messages/templates.v1.json consent_version).
     static final String CONSENT_VERSION = "sms-2026-10-09";
-    private static final String COLUMNS = "s.*, p.address, ST_Y(p.location::geometry) AS latitude, ST_X(p.location::geometry) AS longitude";
+    private static final String COLUMNS = "s.id, s.business_name, s.phone_last2, s.skill_tags, s.place_id, s.service_radius_m,"
+            + " s.hours, s.time_zone, s.licence_ref, s.contact_name, s.verification_status, s.verification_decided_at,"
+            + " s.verification_reason, s.consent_state, s.consent_version, s.consent_changed_at, s.paused_until,"
+            + " s.created_at, s.updated_at, p.address, ST_Y(p.location::geometry) AS latitude, ST_X(p.location::geometry) AS longitude";
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
     private final Clock clock;

@@ -5,7 +5,7 @@ import io.micrometer.observation.ObservationRegistry;
 
 // Never attach provider exceptions, URLs, phone numbers or model input to telemetry.
 public final class ExternalCall implements AutoCloseable {
-    public enum Operation { INTENT, PHONE_CODE, SMS, PLACE_FEED }
+    public enum Operation { INTENT, PHONE_CODE, SMS, PLACE_FEED, APPLE_AUTH, GOOGLE_AUTH, STAFF_MAIL, APNS }
     private final Observation observation;
     private boolean succeeded;
 

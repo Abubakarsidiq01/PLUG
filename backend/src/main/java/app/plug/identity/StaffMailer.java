@@ -1,5 +1,7 @@
 package app.plug.identity;
 
+import app.plug.foundation.ExternalCall;
+import io.micrometer.observation.ObservationRegistry;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -82,6 +84,7 @@ interface StaffMailer {
         private static final URI ENDPOINT = URI.create("https://api.resend.com/emails");
         private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
         private final com.fasterxml.jackson.databind.ObjectMapper json = new com.fasterxml.jackson.databind.ObjectMapper();
+        private final ObservationRegistry observations = ObservationRegistry.NOOP;
         private final String apiKey;
         private final String from;
 
@@ -95,7 +98,7 @@ interface StaffMailer {
 
         @Override
         public void send(String to, String subject, String text) {
-            try {
+            try (var call = ExternalCall.start(observations, ExternalCall.Operation.STAFF_MAIL)) {
                 String body = json.writeValueAsString(Map.of("from", from, "to", List.of(to), "subject", subject, "text", text));
                 HttpResponse<Void> response = http.send(HttpRequest.newBuilder(ENDPOINT).timeout(Duration.ofSeconds(10))
                         .header("Authorization", "Bearer " + apiKey).header("Content-Type", "application/json")
@@ -103,6 +106,7 @@ interface StaffMailer {
                 if (response.statusCode() / 100 != 2) {
                     throw new IllegalStateException("Resend refused the message with status " + response.statusCode() + ".");
                 }
+                call.success();
             } catch (IOException exception) {
                 throw new IllegalStateException("Resend could not be reached.", exception);
             } catch (InterruptedException exception) {

@@ -8,14 +8,16 @@ struct HealthResponse: Decodable, Equatable {
 }
 
 struct APIClient {
-    let environment: AppEnvironment
-    var session: URLSession = {
+    private static let sharedSession: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.urlCache = nil
         configuration.timeoutIntervalForResource = 15
         return URLSession(configuration: configuration)
     }()
+
+    let environment: AppEnvironment
+    var session: URLSession = Self.sharedSession
 
     func health() async throws -> HealthCheck {
         let (http, data) = try await perform(try request(method: "GET", path: "health"), expectingBody: true)
@@ -84,26 +86,84 @@ struct APIClient {
         return request
     }
 
-    /// Bounds the download while it arrives. Checking Data.count after data(for:) has
-    /// already buffered an arbitrarily large response is too late.
+    /// Bounds the download while chunks arrive. Checking Data.count after data(for:) has
+    /// already buffered an arbitrarily large response is too late, and iterating bytes one
+    /// UInt8 at a time adds per-byte async overhead on large payloads.
     private func perform(_ request: URLRequest, expectingBody: Bool, maximumBytes: Int = 16_384) async throws -> (HTTPURLResponse, Data) {
-        let (bytes, response) = try await session.bytes(for: request)
-        defer { bytes.task.cancel() }
+        let probe = BoundedResponseDelegate(maximumBytes: maximumBytes)
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await session.data(for: request, delegate: probe)
+        } catch {
+            if let rejection = probe.rejection { throw rejection }
+            throw error
+        }
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         if http.statusCode == 204 {
             return (http, Data())
         }
         guard Self.isJSON(http) else { throw URLError(.badServerResponse) }
-        guard response.expectedContentLength <= Int64(maximumBytes) else {
-            throw URLError(.dataLengthExceedsMaximum)
-        }
-        var data = Data()
-        for try await byte in bytes {
-            guard data.count < maximumBytes else { throw URLError(.dataLengthExceedsMaximum) }
-            data.append(byte)
-        }
+        guard data.count <= maximumBytes else { throw URLError(.dataLengthExceedsMaximum) }
         if expectingBody && data.isEmpty { throw URLError(.cannotParseResponse) }
         return (http, data)
+    }
+
+    private final class BoundedResponseDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        private let maximumBytes: Int
+        private let lock = NSLock()
+        private var receivedBytes = 0
+        private var storedRejection: URLError?
+
+        init(maximumBytes: Int) {
+            self.maximumBytes = maximumBytes
+        }
+
+        var rejection: URLError? {
+            lock.withLock { storedRejection }
+        }
+
+        private func reject(_ code: URLError.Code) {
+            lock.withLock {
+                if storedRejection == nil { storedRejection = URLError(code) }
+            }
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
+                        didReceive response: URLResponse,
+                        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+            guard let http = response as? HTTPURLResponse else {
+                reject(.badServerResponse)
+                completionHandler(.cancel)
+                return
+            }
+            if http.statusCode == 204 {
+                completionHandler(.allow)
+                return
+            }
+            guard APIClient.isJSON(http) else {
+                reject(.badServerResponse)
+                completionHandler(.cancel)
+                return
+            }
+            guard response.expectedContentLength <= Int64(maximumBytes) else {
+                reject(.dataLengthExceedsMaximum)
+                completionHandler(.cancel)
+                return
+            }
+            completionHandler(.allow)
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            let exceeded = lock.withLock { () -> Bool in
+                receivedBytes += data.count
+                if receivedBytes > maximumBytes {
+                    if storedRejection == nil { storedRejection = URLError(.dataLengthExceedsMaximum) }
+                    return true
+                }
+                return false
+            }
+            if exceeded { dataTask.cancel() }
+        }
     }
 
     /// The server's request id goes into the device log too. This is the mechanic that

@@ -37,6 +37,9 @@ public final class FixedWindowLimiter {
         }
         if (current == null) {
             if (windows.size() >= maximumKeys) {
+                sweepExpired(now, true);
+            }
+            if (windows.size() >= maximumKeys) {
                 return false;
             }
             current = new Window(now, windowNanos);
@@ -67,7 +70,11 @@ public final class FixedWindowLimiter {
     }
 
     private void sweepExpired(long now) {
-        if (now - lastSweep < 1_000_000_000L) {
+        sweepExpired(now, false);
+    }
+
+    private void sweepExpired(long now, boolean force) {
+        if (!force && now - lastSweep < 1_000_000_000L) {
             return;
         }
         windows.entrySet().removeIf(entry -> now - entry.getValue().started >= entry.getValue().windowNanos);

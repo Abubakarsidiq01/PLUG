@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import type { components } from "@/generated/api";
 import { callApi } from "@/lib/staff-api";
 import { ACCESS_COOKIE, REFRESH_COOKIE, apiOrigin } from "@/lib/staff-console";
+import { SubmitButton } from "../_components/submit-button";
 import { ConsoleNav } from "../console-nav";
 import { disableStaff, inviteStaff } from "./actions";
 
@@ -96,7 +97,7 @@ export default async function StaffPage({ searchParams }: PageProps<"/admin/staf
                         {member.status === "active" && member.user_id !== myId ? (
                           <form action={disableStaff}>
                             <input type="hidden" name="user_id" value={member.user_id} />
-                            <button type="submit" className="button button-secondary" aria-label={`Disable ${member.email}`}>Disable</button>
+                            <SubmitButton className="button button-secondary" pendingLabel="Disabling…" ariaLabel={`Disable ${member.email}`}>Disable</SubmitButton>
                           </form>
                         ) : null}
                       </td>
@@ -127,7 +128,7 @@ export default async function StaffPage({ searchParams }: PageProps<"/admin/staf
                   <span><strong>Owner</strong> can also invite and disable people.</span>
                 </label>
               </fieldset>
-              <button type="submit" className="button button-primary">Send invitation</button>
+              <SubmitButton className="button button-primary" pendingLabel="Sending…">Send invitation</SubmitButton>
             </form>
           </section>
         ) : null}

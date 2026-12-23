@@ -35,8 +35,13 @@ import java.util.regex.Pattern;
 public class IntentAdapter implements AutoCloseable {
     @Autowired private ObservationRegistry observations = ObservationRegistry.NOOP;
 
+    private static final int BREAKER_THRESHOLD = 5;
+    private static final long BREAKER_OPEN_NANOS = java.util.concurrent.TimeUnit.SECONDS.toNanos(30);
+    private final java.util.concurrent.atomic.AtomicInteger consecutiveFailures = new java.util.concurrent.atomic.AtomicInteger();
+    private volatile long breakerOpenUntilNanos;
+
     private final java.util.concurrent.ExecutorService providerPool = new java.util.concurrent.ThreadPoolExecutor(
-            0, 2, 30, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.SynchronousQueue<>(),
+            0, 8, 30, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.SynchronousQueue<>(),
             task -> { Thread thread = new Thread(task, "intent-provider"); thread.setDaemon(true); return thread; });
     @Override public void close() { providerPool.shutdownNow(); }
 
@@ -269,17 +274,23 @@ public class IntentAdapter implements AutoCloseable {
 
     private Extracted provided(String text, ZoneId zone) {
         if (provider == DISABLED) return null;
+        long nowNanos = System.nanoTime();
+        if (nowNanos < breakerOpenUntilNanos) return null;
         try (var call = ExternalCall.start(observations, ExternalCall.Operation.INTENT)) {
             var result = providerPool.submit(() -> provider.extract(text, clock.instant(), zone, deadline));
             String raw;
             try { raw = result.get(deadline.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS); }
             finally { result.cancel(true); }
+            consecutiveFailures.set(0);
             if (raw == null || raw.length() > 8192) return null;
             Extracted candidate = mapper.readValue(raw, Extracted.class);
             if (!valid(candidate)) return null;
             call.success();
             return candidate;
         } catch (Exception ignored) {
+            if (consecutiveFailures.incrementAndGet() >= BREAKER_THRESHOLD) {
+                breakerOpenUntilNanos = System.nanoTime() + BREAKER_OPEN_NANOS;
+            }
             // Provider content, reasoning and exceptions never reach logs or users.
             return null;
         }

@@ -152,7 +152,8 @@ public class IdentityConfiguration {
     @Bean
     AccountService accountService(IdentityRepository identities, SessionService sessions,
             AppleIdentityVerifier apple, GoogleIdentityVerifier google, PhoneVerificationService phones, AuditLog audit,
-            Secrets secrets, IdentitySettings settings) {
-        return new AccountService(identities, sessions, apple, google, phones, audit, secrets, settings);
+            Secrets secrets, IdentitySettings settings,
+            org.springframework.transaction.PlatformTransactionManager transactionManager) {
+        return new AccountService(identities, sessions, apple, google, phones, audit, secrets, settings, transactionManager);
     }
 }
