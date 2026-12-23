@@ -6,8 +6,12 @@ const advisory = (id, severity, name = 'pkg') =>
   ({ source: 1, name, severity, title: 't', url: `https://github.com/advisories/${id}` });
 const report = (...via) => ({ vulnerabilities: { pkg: { via }, parent: { via: ['pkg'] } } });
 
-test('allows only the documented picomatch advisory', () => {
-  assert.deepEqual(blockingAdvisories(report(advisory('GHSA-fc5q-39xc-vjpf', 'high'))), []);
+test('allows only the documented picomatch and domutils advisories', () => {
+  assert.deepEqual(blockingAdvisories(report(
+    advisory('GHSA-fc5q-39xc-vjpf', 'high'),
+    advisory('GHSA-42h4-gpjh-8xhf', 'high'),
+    advisory('GHSA-67qx-9g9r-35qr', 'high'),
+  )), []);
 });
 
 test('blocks any other high or critical advisory', () => {

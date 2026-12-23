@@ -67,6 +67,21 @@ exception below. It also fails if npm audit returns no report.
 - Remove when picomatch ships a patched release. Then delete the ID from
   `ALLOWED` in `tools/bruno/audit-gate.cjs` and this section.
 
+### Audit exceptions: GHSA-42h4-gpjh-8xhf & GHSA-67qx-9g9r-35qr (domutils 3.2.2)
+
+- Advisories: [GHSA-42h4-gpjh-8xhf](https://github.com/advisories/GHSA-42h4-gpjh-8xhf)
+  and [GHSA-67qx-9g9r-35qr](https://github.com/advisories/GHSA-67qx-9g9r-35qr),
+  high ReDoS/amplification in `domutils` `<= 4.0.2`.
+- Path: `@usebruno/cli` 4.4.0 -> `@usebruno/js` 0.56.0 -> `cheerio` 1.2.0 (`latest`)
+  -> `cheerio-select` 2.1.0 -> `css-select` 5.2.2 -> `domutils` 3.2.2.
+- Incompatible major fix: `domutils` 4.1.2 / `css-select` 7.0.0 break `cheerio-select`
+  2.1.0 at load time (`adapter.isTag` / `_compileToken` TypeError in `compatibility.test.cjs`),
+  and no patched `domutils` 3.x exists.
+- Not reachable: PLUG runs Bruno REST/JSON checks under `tests/api`; `domutils` `removeSubsets`
+  / `getFeed` RSS/HTML helpers are not used on untrusted external feeds.
+- Remove once `cheerio` / `cheerio-select` ships support for `domutils >= 4.1.2`. Then delete
+  both IDs from `ALLOWED` in `tools/bruno/audit-gate.cjs` and this section.
+
 The same change pins rimraf 6.1.4, glob 14.0.3 and minimatch 11.0.3 through
 overrides. These clear the moderate advisories GHSA-3g3m-2fjr-6pw4 (glob) and
 GHSA-g3hv-75wg-m249 (minimatch) on the google-gax and gaxios rimraf path.
