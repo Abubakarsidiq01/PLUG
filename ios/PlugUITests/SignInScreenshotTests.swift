@@ -11,7 +11,7 @@ import XCTest
 /// because the largest size is where a fixed height or a truncation shows up.
 ///
 ///     # with a Phase 1 backend running (see docs/phases/P1-ONE.md §1)
-///     xcodebuild test -project ios/Plug.xcodeproj -scheme PlugUI -only-testing:PlugUITests \
+///     xcodebuild test -project ios/Plug.xcodeproj -scheme Plug -only-testing:PlugUITests \
 ///       -destination '<simulator or device>' \
 ///       TEST_RUNNER_PLUG_API_URL=http://127.0.0.1:8080
 final class SignInScreenshotTests: XCTestCase {

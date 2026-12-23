@@ -14,9 +14,9 @@ cd "$(dirname "$0")/.."
 mode="${1:-unit}"
 filter="${2:-}"
 case "$mode" in
-    unit) schemes=Plug ;;
-    ui) schemes=PlugUI ;;
-    all) schemes='Plug PlugUI'; [ -z "$filter" ] || { echo 'A test filter needs unit or ui mode.' >&2; exit 2; } ;;
+    unit) targets=PlugTests ;;
+    ui) targets=PlugUITests ;;
+    all) targets='PlugTests PlugUITests'; [ -z "$filter" ] || { echo 'A test filter needs unit or ui mode.' >&2; exit 2; } ;;
     *) echo "Usage: $0 [unit|ui|all] [Target/Class[/testMethod]]" >&2; exit 2 ;;
 esac
 start=$(date +%s)
@@ -57,12 +57,12 @@ set -- -project ios/Plug.xcodeproj -destination "platform=iOS Simulator,id=$udid
     CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=
 status=0
 bundles=''
-for scheme in $schemes; do
-    if [ -n "$filter" ]; then only="$filter"; elif [ "$scheme" = Plug ]; then only=PlugTests; else only=PlugUITests; fi
-    bundle="$results/$scheme-$(date +%Y%m%d-%H%M%S).xcresult"
-    xcodebuild build-for-testing -scheme "$scheme" "$@"
+xcodebuild build-for-testing -scheme Plug "$@"
+for target in $targets; do
+    if [ -n "$filter" ]; then only="$filter"; else only="$target"; fi
+    bundle="$results/$target-$(date +%Y%m%d-%H%M%S).xcresult"
     # Two runs on one simulator would reinstall the app under each other; the second waits.
-    lockf -t 3600 "${TMPDIR:-/tmp}/plug-sim-$udid.lock" xcodebuild test-without-building -scheme "$scheme" "$@" \
+    lockf -t 3600 "${TMPDIR:-/tmp}/plug-sim-$udid.lock" xcodebuild test-without-building -scheme Plug "$@" \
         -only-testing:"$only" -parallel-testing-enabled NO -enableCodeCoverage NO -resultBundlePath "$bundle" \
         || status=$?
     bundles="$bundles $bundle"

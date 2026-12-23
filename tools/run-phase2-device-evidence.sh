@@ -67,7 +67,7 @@ team=$(sed -nE 's/^[[:space:]]*DEVELOPMENT_TEAM[[:space:]]*=[[:space:]]*([A-Z0-9
 echo '== Screenshot tests on the iPhone (about twenty minutes; keep it unlocked)'
 # On a device the embedded development address wins over the test's loopback address,
 # so the private fixture address is built into this test build only.
-if ! xcodebuild test -project ios/Plug.xcodeproj -scheme PlugUI -destination "id=$hardware" \
+if ! xcodebuild test -project ios/Plug.xcodeproj -scheme Plug -destination "id=$hardware" \
         -only-testing:"${PLUG_UI_TEST_FILTER:-PlugUITests/RequestScreenshotTests}" -resultBundlePath "$work/ui.xcresult" \
         -allowProvisioningUpdates DEVELOPMENT_TEAM="$team" \
         PLUG_DEVELOPMENT_API_URL="$url" PLUG_REQUESTS_V2_ENABLED=YES \
