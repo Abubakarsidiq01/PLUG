@@ -638,7 +638,7 @@ paths:
       summary: Add provider capability to the caller's existing account
       description: >
         Manual v4 §2.3, P2.S15. Creates or replaces the caller's provider profile on the
-        same user_id. Requires the member or guest scope and current consent. Skill tags
+        same user_id. Requires the member scope and current consent. Skill tags
         must be vocabulary tags (unknown_skill); a requires_licence tag needs licence_ref
         (licence_required). Repeating the same body is idempotent by construction.
       security:
@@ -682,6 +682,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProviderProfile' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }

@@ -817,6 +817,13 @@
       "error_code": "not_found"
     },
     {
+      "file": "fixtures/providers.me/forbidden.json",
+      "method": "get",
+      "path": "/v1/providers/me",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
       "file": "fixtures/providers.me/auth-error.json",
       "method": "get",
       "path": "/v1/providers/me",
