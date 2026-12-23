@@ -65,7 +65,7 @@ done
 # Signed for the simulator: an unsigned build has no keychain entitlement, so the
 # session cannot be stored and guest sign-in fails before any request screen.
 echo "Building the UI tests for $device."
-xcodebuild build-for-testing -project ios/Plug.xcodeproj -scheme PlugUI -destination "id=$udid" \
+xcodebuild build-for-testing -project ios/Plug.xcodeproj -scheme Plug -destination "id=$udid" \
     >"$work/build.log" 2>&1 \
     || { grep -E 'error:' "$work/build.log" | head -8 >&2; echo "Build failed; see $work/build.log" >&2; exit 1; }
 
@@ -76,7 +76,7 @@ for sim in $simulators; do
     index=$((index + 1))
     only=$(printf '%s\n' "$shards" | sed -n "${index}p" | tr ',' '\n' | sed 's/^/-only-testing:/' | tr '\n' ' ')
     # shellcheck disable=SC2086
-    xcodebuild test-without-building -project ios/Plug.xcodeproj -scheme PlugUI -destination "id=$sim" \
+    xcodebuild test-without-building -project ios/Plug.xcodeproj -scheme Plug -destination "id=$sim" \
         $only -resultBundlePath "$work/ui-$index.xcresult" \
         >"$work/xcodebuild-$index.log" 2>&1 &
     runs="$runs $!"; pids="$pids $!"

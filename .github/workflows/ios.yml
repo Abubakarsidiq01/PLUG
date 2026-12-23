@@ -22,5 +22,6 @@ jobs:
           # refuses every call and the credential-storage tests can only skip.
           xcodebuild -project ios/Plug.xcodeproj -scheme Plug -sdk iphonesimulator \
             -destination "platform=iOS Simulator,id=$device_id" \
+            -only-testing:PlugTests \
             CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" \
             PROVISIONING_PROFILE_SPECIFIER="" test

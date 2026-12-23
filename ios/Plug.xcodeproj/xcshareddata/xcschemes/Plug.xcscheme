@@ -38,6 +38,16 @@
                ReferencedContainer = "container:Plug.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "A1000000000000000000F1"
+               BuildableName = "PlugUITests.xctest"
+               BlueprintName = "PlugUITests"
+               ReferencedContainer = "container:Plug.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction
@@ -68,6 +78,16 @@
          </EnvironmentVariable>
          <EnvironmentVariable
             key = "PLUG_REQUESTS_V2_ENABLED"
+            value = "YES"
+            isEnabled = "YES">
+         </EnvironmentVariable>
+         <EnvironmentVariable
+            key = "PLUG_LIVE_CHECKS_ENABLED"
+            value = "YES"
+            isEnabled = "YES">
+         </EnvironmentVariable>
+         <EnvironmentVariable
+            key = "PLUG_PHONE_SIGN_IN_ENABLED"
             value = "YES"
             isEnabled = "YES">
          </EnvironmentVariable>
