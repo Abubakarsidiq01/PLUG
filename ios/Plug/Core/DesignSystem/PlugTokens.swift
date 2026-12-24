@@ -606,6 +606,7 @@ struct EstimateGlyph: Shape {
 struct TruthBadge: View {
     let label: ServiceOffer.TruthLabel
     var large = false
+    var isOffer = false
     @ScaledMetric(relativeTo: .footnote) private var glyph: CGFloat = 13
     @ScaledMetric(relativeTo: .footnote) private var word: CGFloat = 13
 
@@ -614,7 +615,7 @@ struct TruthBadge: View {
         let dashed = label == .unknown || label == .notVerified
         HStack(spacing: PlugTokens.Space.s1 + 1) {
             TruthGlyph(label: label, size: large ? glyph * 1.2 : glyph)
-            Text(label.title).font(.system(size: large ? word * 15 / 13 : word, weight: .semibold))
+            Text(isOffer ? label.offerTitle : label.title).font(.system(size: large ? word * 15 / 13 : word, weight: .semibold))
         }
         .padding(.horizontal, PlugTokens.Space.s2)
         .padding(.vertical, large ? PlugTokens.Space.s1 + 2 : PlugTokens.Space.s1)
@@ -623,7 +624,7 @@ struct TruthBadge: View {
         .overlay { if dashed { shape.strokeBorder(label.border, style: StrokeStyle(lineWidth: PlugShape.rule, dash: [3, 2])) } }
         .fixedSize()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label.explanation)
+        .accessibilityLabel(isOffer ? label.offerExplanation : label.explanation)
     }
 }
 
@@ -746,7 +747,7 @@ private struct PlugToastModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .overlay(alignment: .top) {
+            .safeAreaInset(edge: .top, spacing: 0) {
                 if let message {
                     HStack(spacing: PlugTokens.Space.s2) {
                         DrawnCheck(size: 14).id(message)
@@ -757,8 +758,10 @@ private struct PlugToastModifier: ViewModifier {
                     .padding(.vertical, PlugTokens.Space.s3).padding(.horizontal, PlugTokens.Space.s4)
                     .background(PlugTokens.Color.brandGreen, in: RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous))
                     .padding(.horizontal, PlugTokens.Space.s4)
-                    .padding(.top, topOffset)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -8)))
+                    .padding(.top, min(topOffset, PlugTokens.Space.s2))
+                    .padding(.bottom, PlugTokens.Space.s2)
+                    .frame(maxWidth: .infinity)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                     .task(id: message) {
                         AccessibilityNotification.Announcement(message).post()
                         try? await Task.sleep(for: .seconds(2.2))

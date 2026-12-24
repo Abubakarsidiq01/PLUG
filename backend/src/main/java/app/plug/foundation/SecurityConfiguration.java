@@ -62,29 +62,39 @@ public class SecurityConfiguration {
                     .hasAnyAuthority("SCOPE_guest", "SCOPE_member")
                 .requestMatchers(HttpMethod.PUT, "/v1/me/notifications", "/v1/me/privacy", "/v1/me/blocks/*")
                     .hasAnyAuthority("SCOPE_guest", "SCOPE_member")
-                .requestMatchers(HttpMethod.POST, "/v1/reports").hasAnyAuthority("SCOPE_guest", "SCOPE_member")
-                .requestMatchers("/v1/scout/**").hasAuthority("SCOPE_member")
+                .requestMatchers(HttpMethod.POST, "/v1/reports").hasAuthority("SCOPE_" + PlugPrincipal.SCOPE_MEMBER)
+                .requestMatchers("/v1/scout/**").hasAuthority("SCOPE_" + PlugPrincipal.SCOPE_MEMBER)
                 .requestMatchers("/v1/now", "/v1/live-checks", "/v1/live-checks/**")
                     .hasAnyAuthority("SCOPE_guest", "SCOPE_member")
-                .requestMatchers(HttpMethod.POST, "/v1/requests", "/v1/requests/*/clarifications", "/v1/requests/*/cancel",
-                            // P3.S6, P3.S10, P3.S11 and P3.S12: the controller exists only with the provider inbox on; otherwise 404.
+                .requestMatchers(HttpMethod.POST, "/v1/requests", "/v1/requests/*/clarifications", "/v1/requests/*/cancel")
+                    .hasAnyAuthority("SCOPE_guest", "SCOPE_member")
+                .requestMatchers(HttpMethod.POST,
+                            // P3.S6, P3.S10, P3.S11 and P3.S12: require a verified member account.
                             "/v1/requests/*/select", "/v1/requests/*/offers", "/v1/providers/me/inbox/*/reservation",
                             "/v1/providers/me/inbox/*/decline",
                             "/v1/me/devices")
-                    .hasAnyAuthority("SCOPE_guest", "SCOPE_member")
+                    .hasAuthority("SCOPE_" + PlugPrincipal.SCOPE_MEMBER)
                 .requestMatchers(HttpMethod.GET, "/v1/me/reputation/v2", "/v1/providers/me/ratings")
+                    .hasAuthority("SCOPE_" + PlugPrincipal.SCOPE_MEMBER)
+                .requestMatchers(HttpMethod.POST, "/v1/ratings/*/disputes")
+                    .hasAuthority("SCOPE_" + PlugPrincipal.SCOPE_MEMBER)
+                .requestMatchers(HttpMethod.POST, "/v1/requests/*/rating", "/v1/requests/*/outcome", "/v1/requests/*/messages")
+                    .hasAuthority("SCOPE_" + PlugPrincipal.SCOPE_MEMBER)
+                .requestMatchers(HttpMethod.GET, "/v1/requests/*/rating", "/v1/requests/*/outcome", "/v1/requests/*/messages")
+                    .hasAuthority("SCOPE_" + PlugPrincipal.SCOPE_MEMBER)
+                .requestMatchers(HttpMethod.GET, "/v1/bookings", "/v1/requests/*", "/v1/requests/*/offers")
                     .hasAnyAuthority("SCOPE_guest", "SCOPE_member")
-                .requestMatchers(HttpMethod.POST, "/v1/ratings/*/disputes").hasAnyAuthority("SCOPE_guest", "SCOPE_member")
-                .requestMatchers(HttpMethod.POST, "/v1/requests/*/rating", "/v1/requests/*/outcome").hasAnyAuthority("SCOPE_guest", "SCOPE_member")
-                .requestMatchers(HttpMethod.GET, "/v1/requests/*/rating", "/v1/requests/*/outcome").hasAnyAuthority("SCOPE_guest", "SCOPE_member")
-                .requestMatchers(HttpMethod.GET, "/v1/bookings", "/v1/requests/*", "/v1/requests/*/offers", "/v1/providers/me/inbox")
+                .requestMatchers(HttpMethod.GET, "/v1/providers/me/inbox")
+                    .hasAuthority("SCOPE_" + PlugPrincipal.SCOPE_MEMBER)
+                // Manual v4 Phase 2: guests may ask; provider onboarding requires a verified member account.
+                .requestMatchers(HttpMethod.POST, "/v1/asks", "/v1/asks/*/clarifications")
                     .hasAnyAuthority("SCOPE_guest", "SCOPE_member")
-                // Manual v4 Phase 2: the single ask entry point and provider capability.
-                .requestMatchers(HttpMethod.POST, "/v1/asks", "/v1/asks/*/clarifications",
-                        "/v1/providers/skills", "/v1/providers/skills/propose")
+                .requestMatchers(HttpMethod.POST, "/v1/providers/skills", "/v1/providers/skills/propose")
+                    .hasAuthority("SCOPE_" + PlugPrincipal.SCOPE_MEMBER)
+                .requestMatchers(HttpMethod.GET, "/v1/asks/*")
                     .hasAnyAuthority("SCOPE_guest", "SCOPE_member")
-                .requestMatchers(HttpMethod.GET, "/v1/asks/*", "/v1/providers/me")
-                    .hasAnyAuthority("SCOPE_guest", "SCOPE_member");
+                .requestMatchers(HttpMethod.GET, "/v1/providers/me")
+                    .hasAuthority("SCOPE_" + PlugPrincipal.SCOPE_MEMBER);
         }
         auth.requestMatchers(HttpMethod.POST, "/v1/auth/apple", "/v1/auth/google", "/v1/auth/phone/start", "/v1/auth/phone/verify",
                         "/v1/auth/guest", "/v1/auth/refresh").permitAll()
@@ -100,6 +110,7 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.POST, "/v1/webhooks/twilio/inbound", "/v1/webhooks/twilio/status").permitAll()
                 .requestMatchers(HttpMethod.POST, "/v1/auth/logout", "/v1/me/consent").authenticated()
                 .requestMatchers(HttpMethod.GET, "/v1/me").authenticated()
+                .requestMatchers(HttpMethod.DELETE, "/v1/me").hasAuthority("SCOPE_" + PlugPrincipal.SCOPE_MEMBER)
                 // Listing and remotely revoking sessions is an account-security capability.
                 // A guest's identity is one device credential, so there is no second session
                 // for it to manage and POST /v1/auth/logout already ends the one it has.
@@ -117,6 +128,7 @@ public class SecurityConfiguration {
                         "/v1/admin/cases/{caseId}/challenge",
                         "/v1/admin/reports/{caseId}/challenge", "/v1/admin/reports/{caseId}/decision",
                         "/v1/admin/staff/{userId}/disable", "/v1/admin/providers/{userId}/standing",
+                        "/v1/admin/providers/{userId}/licence",
                         "/v1/admin/suppliers", "/v1/admin/suppliers/{supplierId}",
                         "/v1/admin/suppliers/{supplierId}/verification")
                     .access(AdminStepUpAuthorization.required());

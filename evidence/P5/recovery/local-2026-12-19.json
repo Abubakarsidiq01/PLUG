@@ -1,9 +1,0 @@
-{
-    "scope": "disposable local API and console",
-    "reader": "denied",
-    "transition": "submitted → routed · usr_25cc2906-d0d6-4ae0-bdc8-73c77aca9e76",
-    "event": "evt_93f5e590-da16-4423-8c37-968876d752e1 · Sat, 19 Dec 2026 19:56:49 GMT",
-    "trace": "Trace req_db62c096-9a15-4f17-8209-1b861ed329b0",
-    "reason": "Local drill with routing worker paused",
-    "invitations": 1
-}

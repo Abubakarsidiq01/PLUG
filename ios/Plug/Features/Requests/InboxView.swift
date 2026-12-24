@@ -597,6 +597,9 @@ struct InboxItemView: View {
         case .selected: selected(item)
         case .confirmed:
             if let reservation = item.reservation { booking(reservation, offer: item.offer, confirmed: true, requestId: item.requestId) }
+            if let live = model.service as? RequestService {
+                BookingCoordinationCard(requestId: item.requestId, service: live, myRole: .provider, isPortal: true)
+            }
             if let offer = item.offer { sentOffer(offer, title: "Your offer", line: nil, showExpiry: false) }
         case .notChosen:
             PlugNotice(
@@ -780,7 +783,7 @@ struct InboxItemView: View {
                     if let confirmedAt = reservation.confirmedAt {
                         valueRow("Confirmed at", fullMoment(confirmedAt))
                     }
-                    valueRow("Location", "Not shared in app yet", last: true)
+                    valueRow("Location", "Coordinate below", last: true)
                 }
                 if let live = model.service as? RequestService, let offer, let requestId {
                     BookingOutcomeCard(requestId: requestId, service: live, availableAt: offer.availableAt)
@@ -826,6 +829,225 @@ struct InboxItemView: View {
     }
 }
 
+/// Confirmed-booking coordination thread shared by customer and provider booking cards.
+/// Degrades gracefully when messages are unavailable (e.g. non-portal or 404).
+struct BookingCoordinationCard: View {
+    let requestId: String
+    let service: RequestService
+    let myRole: BookingMessage.SenderRole
+    let isPortal: Bool
+
+    @State private var messages: [BookingMessage] = []
+    @State private var unavailable = false
+    @State private var sharingAddress = false
+    @State private var addressDraft = ""
+    @State private var messageDraft = ""
+    @State private var sending = false
+    @State private var sendError: String?
+    @State private var pendingAttempt: (kind: BookingMessage.Kind, body: String, key: String)?
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Group {
+            if isPortal && !unavailable {
+                VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
+                    HStack(alignment: .center, spacing: PlugTokens.Space.s2) {
+                        Text("Coordination").plugText(.title3).foregroundStyle(PlugTokens.Color.ink900)
+                        Spacer(minLength: 0)
+                        Button {
+                            Task { await loadMessages() }
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: PlugTokens.TypeSize.body, weight: .medium))
+                                .foregroundStyle(PlugTokens.Color.ink600)
+                                .frame(width: PlugTokens.minTouchTarget, height: PlugTokens.minTouchTarget)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Refresh coordination messages")
+                    }
+
+                    if !messages.isEmpty {
+                        VStack(alignment: .leading, spacing: 0) {
+                            PlugDivider()
+                            ForEach(messages) { message in
+                                messageRow(message)
+                                PlugDivider()
+                            }
+                        }
+                    } else {
+                        Text("Share arrival updates, an address, or quick messages here.")
+                            .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: PlugTokens.Space.s2) { arrivalButtons }
+                        VStack(spacing: PlugTokens.Space.s2) { arrivalButtons }
+                    }
+
+                    DisclosureGroup("Share address", isExpanded: $sharingAddress) {
+                        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+                            PlugTextField(title: "Street address or meeting spot", text: $addressDraft)
+                                .textContentType(.fullStreetAddress)
+                            Button(sending ? "Sending…" : "Send address") {
+                                let trimmed = addressDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                                guard !trimmed.isEmpty else { return }
+                                Task {
+                                    if await send(kind: .addressShare, body: trimmed) {
+                                        addressDraft = ""
+                                        sharingAddress = false
+                                    }
+                                }
+                            }
+                            .buttonStyle(PlugButtonStyle(kind: .secondary))
+                            .disabled(sending || addressDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                        .padding(.top, PlugTokens.Space.s2)
+                    }
+                    .plugText(.bodySmall)
+                    .foregroundStyle(PlugTokens.Color.ink900)
+
+                    VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
+                        PlugTextField(title: "Message", text: $messageDraft)
+                        Button(sending ? "Sending…" : "Send message") {
+                            let trimmed = messageDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !trimmed.isEmpty else { return }
+                            Task {
+                                if await send(kind: .text, body: trimmed) {
+                                    messageDraft = ""
+                                }
+                            }
+                        }
+                        .buttonStyle(PlugButtonStyle(kind: .primary))
+                        .disabled(sending || messageDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+
+                    if let sendError {
+                        Text(sendError).plugText(.bodySmall).foregroundStyle(PlugTokens.Color.alert600)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .plugCard()
+                .accessibilityIdentifier("booking-coordination")
+            }
+        }
+        .task(id: requestId) {
+            guard isPortal else { return }
+            await loadMessages()
+        }
+    }
+
+    @ViewBuilder
+    private var arrivalButtons: some View {
+        Button("On my way") {
+            Task { await send(kind: .arrivalStatus, body: "on_my_way") }
+        }
+        .buttonStyle(PlugButtonStyle(kind: .outline))
+        .disabled(sending)
+        Button("I'm here") {
+            Task { await send(kind: .arrivalStatus, body: "arrived") }
+        }
+        .buttonStyle(PlugButtonStyle(kind: .outline))
+        .disabled(sending)
+    }
+
+    private func messageRow(_ message: BookingMessage) -> some View {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(senderTitle(message.senderRole))
+                    .plugText(.label)
+                    .foregroundStyle(message.senderRole == myRole ? PlugTokens.Color.brandGreen : PlugTokens.Color.ink600)
+                Spacer(minLength: PlugTokens.Space.s2)
+                Text(clock(message.createdAt))
+                    .plugText(.caption)
+                    .foregroundStyle(PlugTokens.Color.ink600)
+            }
+            switch message.kind {
+            case .arrivalStatus:
+                Label(arrivalText(message.body),
+                      systemImage: message.body == "arrived" ? "mappin.circle.fill" : "figure.walk")
+                    .plugText(.body).fontWeight(.medium)
+                    .foregroundStyle(PlugTokens.Color.brandGreen)
+            case .addressShare:
+                Text("Shared address").plugText(.label).foregroundStyle(PlugTokens.Color.ink600)
+                Text(verbatim: message.body).plugText(.body).foregroundStyle(PlugTokens.Color.ink900)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let url = mapsURL(for: message.body) {
+                    Button { openURL(url) } label: {
+                        Label("Open in Maps", systemImage: "map")
+                    }
+                    .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
+                }
+            case .text:
+                Text(verbatim: message.body).plugText(.body).foregroundStyle(PlugTokens.Color.ink900)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, PlugTokens.Space.s3)
+    }
+
+    private func senderTitle(_ role: BookingMessage.SenderRole) -> String {
+        if role == myRole { return "You" }
+        return role == .customer ? "Customer" : "Provider"
+    }
+
+    private func arrivalText(_ body: String) -> String {
+        switch body {
+        case "on_my_way": return "On my way"
+        case "arrived": return "I'm here"
+        default: return body
+        }
+    }
+
+    private func mapsURL(for address: String) -> URL? {
+        guard let encoded = address.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              !encoded.isEmpty else { return nil }
+        return URL(string: "https://maps.apple.com/?q=\(encoded)")
+    }
+
+    private func loadMessages() async {
+        do {
+            let received = try await service.bookingMessages(requestId)
+            guard !Task.isCancelled else { return }
+            messages = received
+            unavailable = false
+        } catch let api as APIError where api.code == "not_found" || api.code == "forbidden" {
+            unavailable = true
+        } catch {
+            // Degrade quietly when offline or when a fixture server does not expose messages.
+        }
+    }
+
+    @discardableResult
+    private func send(kind: BookingMessage.Kind, body: String) async -> Bool {
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !sending, !trimmed.isEmpty, trimmed.unicodeScalars.count <= 500 else { return false }
+        if pendingAttempt?.kind != kind || pendingAttempt?.body != trimmed {
+            pendingAttempt = (kind, trimmed, UUID().uuidString)
+        }
+        guard let attempt = pendingAttempt else { return false }
+        sending = true
+        sendError = nil
+        defer { sending = false }
+        do {
+            let created = try await service.sendBookingMessage(requestId, kind: attempt.kind, body: attempt.body, key: attempt.key)
+            pendingAttempt = nil
+            if !messages.contains(where: { $0.messageId == created.messageId }) {
+                messages.append(created)
+            }
+            return true
+        } catch let api as APIError where api.code == "validation_failed" || api.code == "conflict" {
+            pendingAttempt = nil
+            sendError = api.message
+            return false
+        } catch {
+            sendError = "Couldn't send message. Try again."
+            return false
+        }
+    }
+}
+
 #if DEBUG
 private struct ProviderRatingsView: View {
     let service: RequestService
@@ -848,37 +1070,58 @@ private struct ProviderRatingsView: View {
                     PlugNotice(message: "We couldn’t refresh your ratings.", tone: .alert,
                                actionTitle: "Try again", actionDisabled: loading) { Task { await refresh() } }
                 } else if let profile {
-                    if profile.verified {
-                        Label("Verified provider", systemImage: "checkmark.seal.fill")
-                            .font(.headline).foregroundStyle(PlugTokens.Color.ink900)
-                    }
-                    scoreRow("Overall", profile.overall)
-                    ForEach(profile.skills.keys.sorted(), id: \.self) { key in
-                        if let skill = profile.skills[key] {
-                            scoreRow(key.replacingOccurrences(of: "_", with: " ").capitalized, skill)
+                    VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
+                        if profile.verified {
+                            Label("Verified provider", systemImage: "checkmark.seal.fill")
+                                .plugText(.title3).foregroundStyle(PlugTokens.Color.brandGreen)
                         }
-                    }
-                    Text("Your preview uses approved ratings. Scores appear after 3 completed jobs overall and 5 per skill.")
-                        .font(.footnote)
-                    Divider()
-                    Text("Reviews").font(.title2.bold())
-                    if reviews.isEmpty { Text("No reviews yet.") }
-                    ForEach(reviews) { item in
-                        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-                            Text(item.submittedAt, style: .date).font(.subheadline)
-                            if item.status == .published {
-                                Text("\(item.score) / 100").font(.headline)
-                                if let review = item.review { Text(verbatim: review) }
-                                if item.canDispute {
-                                    Button("Dispute rating") { selected = item }
-                                        .disabled(loading)
-                                        .buttonStyle(PlugButtonStyle(kind: .outline))
-                                } else { Text("Review complete · Rating upheld") }
-                            } else {
-                                Text(item.status == .held ? "Under review · Not counted" : "Overturned · Not counted")
+                        scoreRow("Overall", profile.overall)
+                        ForEach(profile.skills.keys.sorted(), id: \.self) { key in
+                            if let skill = profile.skills[key] {
+                                PlugDivider()
+                                scoreRow(key.replacingOccurrences(of: "_", with: " ").capitalized, skill)
                             }
                         }
-                        Divider()
+                        Text("Your preview uses approved ratings. Scores appear after 3 completed jobs overall and 5 per skill.")
+                            .plugText(.caption).foregroundStyle(PlugTokens.Color.ink600)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .plugCard()
+
+                    VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+                        Text("Reviews").plugText(.title2).accessibilityAddTraits(.isHeader)
+                        PlugDivider()
+                        if reviews.isEmpty {
+                            Text("No reviews yet.").plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
+                                .padding(.vertical, PlugTokens.Space.s2)
+                        }
+                        ForEach(reviews) { item in
+                            VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
+                                Text(item.submittedAt, style: .date)
+                                    .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+                                if item.status == .published {
+                                    Text("\(item.score) / 100")
+                                        .plugText(.title3).monospacedDigit()
+                                    if let review = item.review {
+                                        Text(verbatim: review).plugText(.body)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    if item.canDispute {
+                                        Button("Dispute rating") { selected = item }
+                                            .disabled(loading)
+                                            .buttonStyle(PlugButtonStyle(kind: .outline))
+                                    } else {
+                                        Text("Review complete · Rating upheld")
+                                            .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+                                    }
+                                } else {
+                                    Text(item.status == .held ? "Under review · Not counted" : "Overturned · Not counted")
+                                        .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+                                }
+                            }
+                            .padding(.vertical, PlugTokens.Space.s3)
+                            PlugDivider()
+                        }
                     }
                     if hasMore {
                         Button(pageFailed ? "Retry older reviews" : "Load older reviews") {
@@ -891,13 +1134,14 @@ private struct ProviderRatingsView: View {
                 } else { InboxLoadingRows(message: "Loading ratings…") }
             }
             .foregroundStyle(PlugTokens.Color.ink900)
-            .frame(maxWidth: PlugTokens.Layout.measure, alignment: .leading)
+            .frame(maxWidth: PlugTokens.Layout.measure, alignment: .leading).frame(maxWidth: .infinity)
             .padding(PlugTokens.Space.s6)
         }
         .background(PlugTokens.Color.paper)
         .navigationTitle("Ratings and reviews")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
+        .toolbarBackground(PlugTokens.Color.paper, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .task { await refresh() }
         .refreshable { await refresh() }
         .sheet(item: $selected) { item in
@@ -912,11 +1156,12 @@ private struct ProviderRatingsView: View {
     }
 
     private func scoreRow(_ label: String, _ score: ReputationV2.Score) -> some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
-            Text(label).font(.headline)
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
+            Text(label).plugText(.title3)
             Text(score.value.map { "\($0) / 100" } ?? (score.state == .new ? "New" : "Too new"))
-                .font(.title2.bold().monospacedDigit())
-            Text("\(score.completedJobs) completed \(score.completedJobs == 1 ? "job" : "jobs")").font(.subheadline)
+                .plugText(.title2).monospacedDigit()
+            Text("\(score.completedJobs) completed \(score.completedJobs == 1 ? "job" : "jobs")")
+                .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
         }
     }
 
@@ -971,25 +1216,42 @@ private struct DisputeForm: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
-                    Text("What should we check?").font(.title2.bold())
+                    Text("What should we check?").plugText(.title2)
                     Text("You can dispute this rating once. A person will review the booking. Leave out contact details.")
+                        .plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
+                        .fixedSize(horizontal: false, vertical: true)
                     TextField("Reason for review", text: $text, axis: .vertical)
+                        .plugText(.body)
                         .accessibilityIdentifier("dispute-reason")
-                        .lineLimit(4...10).textFieldStyle(.roundedBorder).disabled(busy)
+                        .lineLimit(4...10)
+                        .padding(PlugTokens.Space.s3)
+                        .background(PlugTokens.Color.card, in: RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous)
+                            .strokeBorder(PlugTokens.Color.ruleControl, lineWidth: PlugShape.rule))
+                        .disabled(busy)
                         .onChange(of: text) { _, _ in key = UUID().uuidString }
-                    Text("\(reason.unicodeScalars.count) / 500").font(.footnote)
-                    if failed { Text("We couldn’t confirm your dispute. Retry or close and refresh your reviews.") }
+                    Text("\(reason.unicodeScalars.count) / 500")
+                        .plugText(.caption).foregroundStyle(PlugTokens.Color.ink600)
+                    if failed {
+                        PlugNotice(message: "We couldn’t confirm your dispute. Retry or close and refresh your reviews.", tone: .alert)
+                    }
                     Button(busy ? "Sending…" : "Submit dispute") { Task { await send() } }
                         .buttonStyle(PlugButtonStyle(kind: .primary))
                         .disabled(busy || reason.isEmpty || reason.unicodeScalars.count > 500)
-                }.padding(PlugTokens.Space.s6)
+                }
+                .foregroundStyle(PlugTokens.Color.ink900)
+                .padding(PlugTokens.Space.s6)
             }
             .background(PlugTokens.Color.paper)
             .navigationTitle("Dispute rating")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(PlugTokens.Color.paper, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar { Button("Cancel") { dismiss() }.disabled(busy) }
             .interactiveDismissDisabled(busy)
         }
+        .presentationBackground(PlugTokens.Color.paper)
+        .presentationCornerRadius(PlugShape.sheet)
     }
 
     private func send() async {

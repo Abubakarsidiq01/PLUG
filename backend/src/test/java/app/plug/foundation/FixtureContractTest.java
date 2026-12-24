@@ -91,7 +91,9 @@ class FixtureContractTest {
             Map.entry("admin.opt-outs", "AdminOptOutPage"),
             Map.entry("admin.matches", "AdminMatchHistory"),
             Map.entry("admin.providers.list", "AdminProviderPage"),
-            Map.entry("admin.providers.standing", "AdminProvider"));
+            Map.entry("admin.providers.standing", "AdminProvider"),
+            Map.entry("admin.providers.licence", "AdminProvider"),
+            Map.entry("requests.messages", "BookingMessageList"));
 
     @Test
     void everyFixtureMatchesItsSchema() throws Exception {
@@ -107,6 +109,8 @@ class FixtureContractTest {
             assertNotNull(schema, "no schema mapped for fixture folder " + operation);
             if (isPhaseZeroStubFixture(operation, body)) {
                 schema = "Phase0RequestResponse";
+            } else if (operation.equals("requests.messages") && body.has("message_id")) {
+                schema = "BookingMessage";
             }
             ContractSchemas.validate(schema, body);
         }

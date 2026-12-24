@@ -1,7 +1,0 @@
-accepted | booking-pending | Dynamic Type font sizes are unsupported | 48 'Activity'
-accepted | booking-pending | Dynamic Type font sizes are partially unsupported | 48 'book barber'
-accepted | booking-pending | Dynamic Type font sizes are partially unsupported | 48 '6:08 AM'
-accepted | booking-pending | Dynamic Type font sizes are partially unsupported | 48 'Waiting for A provider nearby to confirm'
-accepted | booking-pending | Dynamic Type font sizes are partially unsupported | 48 'They confirm by'
-accepted | booking-pending | Dynamic Type font sizes are unsupported | 48 'Ask'
-accepted | booking-pending | Dynamic Type font sizes are unsupported | 48 'Profile'

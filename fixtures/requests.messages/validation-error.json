@@ -1,0 +1,14 @@
+{
+  "error": {
+    "code": "validation_failed",
+    "message": "Check your message and try again.",
+    "request_id": "req_01H8XK4Q7N",
+    "details": [
+      {
+        "field": "body",
+        "code": "invalid",
+        "message": "Enter a message between 1 and 500 characters."
+      }
+    ]
+  }
+}

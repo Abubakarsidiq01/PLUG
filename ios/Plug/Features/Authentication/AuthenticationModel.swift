@@ -163,6 +163,13 @@ final class AuthenticationModel: ObservableObject {
         state = .signedOut
     }
 
+    func deleteAccount() async throws {
+        let accessToken = try await sessions.validAccessToken()
+        try await client.sendExpectingNoContent(Endpoint.delete("v1/me", accessToken: accessToken))
+        await sessions.forget()
+        state = .signedOut
+    }
+
     /// Recorded so the person can be offered the manual path instead of a dead end. A
     /// denied notification permission never blocks sign-in.
     func notificationPermissionDenied() {

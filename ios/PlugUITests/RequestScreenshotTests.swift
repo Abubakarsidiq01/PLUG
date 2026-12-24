@@ -755,9 +755,9 @@ final class RequestScreenshotTests: XCTestCase {
         let submit = app.buttons["submit-rating"]
         XCTAssertTrue(submit.waitForExistence(timeout: 45))
         XCTAssertFalse(submit.isEnabled)
-        let slider = app.sliders.firstMatch
-        reveal(slider, in: app)
-        slider.adjust(toNormalizedSliderPosition: 0.9)
+        let star = app.buttons["rating-star-5"]
+        reveal(star, in: app)
+        star.tap()
         reveal(submit, in: app)
         capture("job-rating")
         submit.tap()

@@ -817,6 +817,13 @@
       "error_code": "not_found"
     },
     {
+      "file": "fixtures/providers.me/forbidden.json",
+      "method": "get",
+      "path": "/v1/providers/me",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
       "file": "fixtures/providers.me/auth-error.json",
       "method": "get",
       "path": "/v1/providers/me",
@@ -3305,6 +3312,164 @@
       "file": "fixtures/requests.outcome/post-transient-error.json",
       "method": "post",
       "path": "/v1/requests/{request_id}/outcome",
+      "status": 500,
+      "error_code": "internal_error"
+    },
+    {
+      "file": "fixtures/requests.messages/success.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/messages",
+      "status": 200
+    },
+    {
+      "file": "fixtures/requests.messages/auth-error.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/messages",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/requests.messages/forbidden.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/messages",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/requests.messages/not-found.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/messages",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/requests.messages/rate-limited.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/messages",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/requests.messages/transient-error.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/messages",
+      "status": 500,
+      "error_code": "internal_error"
+    },
+    {
+      "file": "fixtures/requests.messages/sent.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/messages",
+      "status": 201
+    },
+    {
+      "file": "fixtures/requests.messages/validation-error.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/messages",
+      "status": 400,
+      "error_code": "validation_failed",
+      "details": [
+        {
+          "field": "body",
+          "code": "invalid",
+          "message": "Enter a message between 1 and 500 characters."
+        }
+      ]
+    },
+    {
+      "file": "fixtures/requests.messages/messages-closed.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/messages",
+      "status": 409,
+      "error_code": "conflict",
+      "details": [
+        {
+          "field": "request_id",
+          "code": "messages_closed",
+          "message": "Messages are available only while a booking is confirmed."
+        }
+      ]
+    },
+    {
+      "file": "fixtures/requests.messages/post-auth-error.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/messages",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/requests.messages/post-forbidden.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/messages",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/requests.messages/post-not-found.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/messages",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/requests.messages/post-rate-limited.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/messages",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/requests.messages/post-transient-error.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/messages",
+      "status": 500,
+      "error_code": "internal_error"
+    },
+    {
+      "file": "fixtures/admin.providers.licence/verified.json",
+      "method": "post",
+      "path": "/v1/admin/providers/{user_id}/licence",
+      "status": 200
+    },
+    {
+      "file": "fixtures/admin.providers.licence/validation-error.json",
+      "method": "post",
+      "path": "/v1/admin/providers/{user_id}/licence",
+      "status": 400,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/admin.providers.licence/auth-error.json",
+      "method": "post",
+      "path": "/v1/admin/providers/{user_id}/licence",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/admin.providers.licence/forbidden.json",
+      "method": "post",
+      "path": "/v1/admin/providers/{user_id}/licence",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/admin.providers.licence/not-found.json",
+      "method": "post",
+      "path": "/v1/admin/providers/{user_id}/licence",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/admin.providers.licence/rate-limited.json",
+      "method": "post",
+      "path": "/v1/admin/providers/{user_id}/licence",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/admin.providers.licence/transient-error.json",
+      "method": "post",
+      "path": "/v1/admin/providers/{user_id}/licence",
       "status": 500,
       "error_code": "internal_error"
     }

@@ -61,6 +61,8 @@ public class RequestService {
         if (reputation != null && provider != null && provider.startsWith("usr_")) reputation.refresh(provider, cause);
     }
     final FixedWindowLimiter limiter = new FixedWindowLimiter(4096);
+    // Dedicated limiter for guest callers so guest traffic cannot fill the member bucket.
+    final FixedWindowLimiter guestLimiter = new FixedWindowLimiter(4096);
     final RateWindow window;
     public RequestService(JdbcTemplate jdbc, PlatformTransactionManager manager, ObjectMapper mapper, RequestClock clock,
             IntentAdapter intent, RestrictedIntentPolicy policy, MatchService matches, RateWindow window,
@@ -81,6 +83,10 @@ public class RequestService {
         if (!bucket.tryConsume(key, maximum, window.length())) {
             throw ApiException.rateLimited((int) bucket.secondsUntilReset(key, window.length()));
         }
+    }
+    void limitCaller(PlugPrincipal caller, String key, int memberMaximum, int guestMaximum) {
+        boolean member = caller.hasScope(PlugPrincipal.SCOPE_MEMBER);
+        limit(member ? limiter : guestLimiter, key, member ? memberMaximum : guestMaximum);
     }
     public Resource create(PlugPrincipal caller, String key, Create input) {
         requireCaller(caller);
@@ -114,7 +120,7 @@ public class RequestService {
             requireConsent(caller);
             T prior = replay(caller, operation, key, input, type);
             if (prior != null) return prior;
-            limit(limiter, caller.userId(), 10);
+            limitCaller(caller, caller.userId(), 10, 4);
             return null;
         });
     }
@@ -204,7 +210,16 @@ public class RequestService {
             if (expectedState != null && !expectedState.equals(actualState)) {
                 throw stateConflict("request_id", "booking_changed", "The booking changed. Review it before canceling.");
             }
+            boolean wasConfirmed = "confirmed".equals(current.status());
             transition(id, "canceled", null);
+            if (wasConfirmed) {
+                Timestamp now = time(clock.instant());
+                jdbc.update("INSERT INTO customer_cancellations(user_id,request_id,canceled_at) VALUES(?,?,?)"
+                        + " ON CONFLICT (request_id) DO NOTHING", caller.userId(), id, now);
+                jdbc.update("INSERT INTO audit_events(occurred_at,actor_id,actor_role,action,resource,resource_id,request_id)"
+                        + " VALUES(?,?,'customer','booking.late_canceled','request',?,?)",
+                        now, caller.userId(), id, MDC.get("request_id"));
+            }
             // Contract Reservation: confirmed_at only while confirmed, ended_at once ended.
             for (var canceled : jdbc.queryForList("UPDATE request_reservations SET status='canceled',confirmed_at=NULL,ended_at=?"
                     + " WHERE request_id=? AND status IN ('pending','confirmed') RETURNING provider_id,booking_ref",
@@ -231,6 +246,12 @@ public class RequestService {
             if (replay != null) return replay;
             // Before the ownership check, so probing other people's ids spends the caller's budget.
             limit(limiter, "select:" + caller.userId(), 10);
+            Integer recentCancels = jdbc.queryForObject("""
+                    SELECT count(*) FROM customer_cancellations WHERE user_id=? AND canceled_at > ?
+                    """, Integer.class, caller.userId(), time(clock.instant().minus(Duration.ofDays(30))));
+            if (recentCancels != null && recentCancels >= 3) {
+                throw ApiException.rateLimited(3600);
+            }
             lockOwned(caller, id);
             String state = expireAndRead(id).status();
             if (List.of("user_selected", "confirmed", "completed").contains(state)) {
@@ -312,7 +333,7 @@ public class RequestService {
             jdbc.queryForList("SELECT id FROM requests WHERE id=? FOR UPDATE", id);
             jdbc.queryForList("SELECT match_id FROM request_matches WHERE match_id=? FOR UPDATE", matchId);
             expireAndRead(id);
-            var rows = jdbc.queryForList("SELECT v.id,v.offer_id,v.status,v.confirm_by,o.available_at"
+            var rows = jdbc.queryForList("SELECT v.id,v.offer_id,v.status,v.confirm_by,o.available_at,o.estimated_duration_m"
                     + " FROM request_reservations v LEFT JOIN request_offers o ON o.id=v.offer_id"
                     + " WHERE v.request_id=? AND v.provider_id=? ORDER BY v.created_at DESC,v.id DESC LIMIT 1", id, provider);
             if (rows.isEmpty()) throw stateConflict("match_id", "no_reservation", "There is no reservation waiting for you.");
@@ -333,10 +354,11 @@ public class RequestService {
                     throw ApiException.forbidden("This operation is not allowed.");
                 }
                 Instant availableAt = row.get("available_at") == null ? null : ((Timestamp) row.get("available_at")).toInstant();
+                int durationMinutes = row.get("estimated_duration_m") == null ? 60 : ((Number) row.get("estimated_duration_m")).intValue();
                 if (availableAt != null && !availableAt.isAfter(now)) {
                     throw stateConflict("match_id", "reservation_closed", "This appointment time has already passed.");
                 }
-                if (availableAt != null && hasOverlappingConfirmedBooking(jdbc, provider, (String) row.get("id"), availableAt)) {
+                if (availableAt != null && hasOverlappingConfirmedBooking(jdbc, provider, (String) row.get("id"), availableAt, durationMinutes)) {
                     throw stateConflict("match_id", "reservation_closed", "This time overlaps another confirmed booking.");
                 }
                 jdbc.update("UPDATE request_reservations SET status='confirmed',confirmed_at=? WHERE id=?", time(now), row.get("id"));
@@ -391,15 +413,21 @@ public class RequestService {
                     || (c.neededBy() != null && available.isAfter(c.neededBy()))) {
                 throw ApiException.validation("available_at", "outside_window", "Choose a time before the customer needs it.");
             }
+            int durationMinutes = input.estimatedDurationM() != null
+                    ? input.estimatedDurationM() : defaultDurationMinutes(c.skillTags());
+            if (hasOverlappingConfirmedBooking(jdbc, caller.userId(), "", available, durationMinutes)) {
+                throw stateConflict("request_id", "slot_conflict", "You already have a confirmed booking during that time.");
+            }
             String offerId = "off_" + UUID.randomUUID();
             // Owner decision 2026-11-17: a portal offer is valid until 15 minutes after its slot starts.
             // One portal offer per provider per request: the unique index is the guard, so a second is 409.
             try {
                 jdbc.update("INSERT INTO request_offers(id,request_id,service_name,price_cents,currency,available_at,expires_at,"
-                        + "observed_at,truth_label,source,provider_id,note,distance_m) VALUES(?,?,?,?,?,?,?,?,'confirmed','portal',?,?,?)",
+                        + "observed_at,truth_label,source,provider_id,note,distance_m,estimated_duration_m) "
+                        + "VALUES(?,?,?,?,?,?,?,?,'confirmed','portal',?,?,?,?)",
                         offerId, id, c.serviceName(), input.priceCents(), input.currency(), time(available),
                         time(available.plus(Duration.ofMinutes(15))), time(now), caller.userId(), input.note(),
-                        roundedDistance((Integer) match.get("distance_m")));
+                        roundedDistance((Integer) match.get("distance_m")), durationMinutes);
             } catch (org.springframework.dao.DuplicateKeyException clash) {
                 throw stateConflict("request_id", "already_offered", "You already sent an offer for this request.");
             }
@@ -543,13 +571,14 @@ public class RequestService {
         }
         // A released or timed-out offer is withdrawn but still shown, as in the contract examples.
         Offer found = rs.getString("id") == null ? null : OFFER_ROW.mapRow(rs, 0);
-        // The provider sees the asker's distance only to the nearest 100 m (§25 data minimisation).
+        // The provider sees the asker's distance only to the nearest 500 m (§25 data minimisation).
         // A portal offer's distance was rounded when it was written.
         Offer offer = found == null || found.place() == null ? found : new Offer(found.offerId(),
                 new RequestPayloads.Place(found.place().placeId(), found.place().name(), found.place().address(),
                         roundedDistance(found.place().distanceM())), roundedDistance(found.distanceM()), found.note(),
                 found.serviceName(), found.priceCents(), found.currency(), found.availableAt(), found.expiresAt(),
-                found.observedAt(), found.truthLabel(), found.source(), found.providerScore(), found.business());
+                found.observedAt(), found.truthLabel(), found.source(), found.providerScore(), found.business(),
+                found.estimatedDurationM());
         Instant notifiedAt = instant(rs, "notified_at");
         Instant respondBy = notifiedAt.plus(REPLY_WINDOW);
         String request = rs.getString("status");
@@ -588,7 +617,19 @@ public class RequestService {
         if (!List.of("submitted", "routed", "awaiting_responses", "ranked").contains(request)) return "closed";
         return now.isBefore(respondBy) ? "open" : "expired";
     }
-    private static int roundedDistance(int metres) { return (int) Math.min(80_000, Math.round(metres / 100.0) * 100); }
+    private static int roundedDistance(int metres) { return (int) Math.min(80_000, Math.round(metres / 500.0) * 500); }
+    static int defaultDurationMinutes(List<String> skillTags) {
+        if (skillTags == null) return 60;
+        for (String tag : skillTags) {
+            if (List.of("house_cleaning", "moving_help", "painting", "braids", "wig_install", "lawn_care").contains(tag)) {
+                return 180;
+            }
+            if (List.of("handyman", "furniture_assembly", "plumbing_minor", "electrical", "auto_repair").contains(tag)) {
+                return 120;
+            }
+        }
+        return 60;
+    }
     /// Release or timeout: the offer is withdrawn and the asker gets the other live offers back.
     private void endReservation(String id, String reservationId, String offerId, String outcome, Instant endedAt) {
         jdbc.update("UPDATE request_reservations SET status=?,ended_at=? WHERE id=?", outcome, time(endedAt), reservationId);
@@ -617,7 +658,10 @@ public class RequestService {
         } else if (state.equals("confirmed")) {
             var done = jdbc.queryForList("SELECT v.provider_id FROM request_reservations v"
                     + " JOIN request_offers o ON o.id=v.offer_id WHERE v.request_id=? AND v.status='confirmed'"
-                    + " AND NOT v.outcome_required AND o.available_at + interval '3 hours' <= ?", id, time(now));
+                    + " AND ((NOT v.outcome_required AND o.available_at + interval '3 hours' <= ?)"
+                    + "      OR (v.outcome_required AND v.customer_outcome = 'completed'"
+                    + "          AND v.provider_outcome IS NULL AND v.customer_outcome_at + interval '48 hours' <= ?))",
+                    id, time(now), time(now));
             if (!done.isEmpty()) {
                 completeJob(id, (String) done.getFirst().get("provider_id"));
             }
@@ -629,16 +673,21 @@ public class RequestService {
         scores.recompute(provider, "job_completed");
         refreshReputation(provider, "job_completed");
     }
-    /// Checks whether the confirming provider/supplier already has another confirmed booking whose 1-hour slot overlaps.
+    /// Checks whether the confirming provider/supplier already has another confirmed booking whose duration overlaps.
     static boolean hasOverlappingConfirmedBooking(JdbcTemplate jdbc, String actorId, String reservationId, Instant availableAt) {
+        return hasOverlappingConfirmedBooking(jdbc, actorId, reservationId, availableAt, 60);
+    }
+    static boolean hasOverlappingConfirmedBooking(JdbcTemplate jdbc, String actorId, String reservationId,
+            Instant availableAt, int durationMinutes) {
         return jdbc.queryForObject("""
                 SELECT count(*) FROM request_reservations v
                   JOIN request_offers o ON o.id = v.offer_id
                   JOIN requests r ON r.id = v.request_id
                  WHERE v.provider_id = ? AND v.id <> ?
                    AND v.status = 'confirmed' AND r.status = 'confirmed'
-                   AND o.available_at < ? AND o.available_at + interval '1 hour' > ?
-                """, Integer.class, actorId, reservationId, time(availableAt.plus(Duration.ofHours(1))), time(availableAt)) > 0;
+                   AND o.available_at < ? AND o.available_at + make_interval(mins => o.estimated_duration_m) > ?
+                """, Integer.class, actorId, reservationId,
+                time(availableAt.plus(Duration.ofMinutes(durationMinutes))), time(availableAt)) > 0;
     }
     /// One snapshot of the customer's bookings. Default scope=active, limit=20. The worker settles elapsed reservations.
     /// Selection pins the terms even after the offer leaves the open-offers list.
@@ -891,7 +940,8 @@ public class RequestService {
     /// Seed offers take their place and distance from the seed work; portal offers have neither and
     /// carry their own rounded distance.
     private static final String OFFER_FIELDS = "o.id,o.place_id,o.note,o.service_name,o.price_cents,o.currency,"
-            + "o.available_at,o.expires_at,o.observed_at,o.truth_label,o.source,p.name,p.address,COALESCE(w.distance_m,o.distance_m) AS offer_distance_m,"
+            + "o.available_at,o.expires_at,o.observed_at,o.truth_label,o.source,o.estimated_duration_m,p.name,p.address,"
+            + "COALESCE(w.distance_m,o.distance_m) AS offer_distance_m,"
             + "b.business,COALESCE(ps.completed_jobs, (SELECT count(*) FROM request_reservations v JOIN requests r ON r.id=v.request_id"
             + " WHERE v.provider_id=o.supplier_id AND v.status='confirmed' AND r.status='completed')) AS completed_jobs,ps.trust_score";
     private static final String OFFER_JOINS = " LEFT JOIN places p ON p.id=o.place_id"
@@ -932,7 +982,8 @@ public class RequestService {
             rs.getString("truth_label"), rs.getString("source"),
             // Seeded demo suppliers have no completed PLUG jobs: New, never a zero.
             RequestPayloads.ProviderScore.of(rs.getInt("completed_jobs"), (Integer) rs.getObject("trust_score")),
-            BusinessProfiles.read(rs.getString("business")));
+            BusinessProfiles.read(rs.getString("business")),
+            "portal".equals(rs.getString("source")) ? rs.getInt("estimated_duration_m") : null);
     List<Option> decodeOptions(String stored) {
         try { return List.of(mapper.readValue(stored, Option[].class)); }
         catch (com.fasterxml.jackson.core.JsonProcessingException failure) { throw new IllegalStateException("options"); }
@@ -961,9 +1012,10 @@ public class RequestService {
                         + " OR (status='user_selected' AND EXISTS (SELECT 1 FROM request_reservations v WHERE v.request_id=requests.id"
                         + " AND v.status='pending' AND v.confirm_by<=?))"
                         + " OR (status='confirmed' AND EXISTS (SELECT 1 FROM request_reservations v JOIN request_offers o ON o.id=v.offer_id"
-                        + " WHERE v.request_id=requests.id AND v.status='confirmed' AND NOT v.outcome_required AND o.available_at + interval '3 hours'<=?)))"
+                        + " WHERE v.request_id=requests.id AND v.status='confirmed' AND ((NOT v.outcome_required AND o.available_at + interval '3 hours'<=?)"
+                        + " OR (v.outcome_required AND v.customer_outcome='completed' AND v.provider_outcome IS NULL AND v.customer_outcome_at + interval '48 hours'<=?)))))"
                         + " AND NOT (id = ANY(?)) ORDER BY greatest(updated_at,worker_checked_at),id LIMIT 1 FOR UPDATE SKIP LOCKED", String.class,
-                        time(now), time(now), time(now.minus(MatchService.FANOUT_STOP)), time(now), time(now),
+                        time(now), time(now), time(now.minus(MatchService.FANOUT_STOP)), time(now), time(now), time(now),
                         (Object) done.toArray(String[]::new));
                 if (ids.isEmpty()) return null;
                 String id = ids.getFirst();
@@ -1033,7 +1085,9 @@ public class RequestService {
             Constraints c = resource.constraints();
             if (available.isAfter(now) && (c.budgetCents() == null || price <= c.budgetCents())
                     && (c.neededBy() == null || !available.isAfter(c.neededBy())) && progress(id).offersReady() < 20) {
-                jdbc.update("INSERT INTO request_offers VALUES(?,?,?,?,?,'USD',?,?,?,'estimated','seed')", "off_" + UUID.randomUUID(),
+                jdbc.update("INSERT INTO request_offers(id,request_id,place_id,service_name,price_cents,currency,"
+                        + "available_at,expires_at,observed_at,truth_label,source) VALUES(?,?,?,?,?,'USD',?,?,?,'estimated','seed')",
+                        "off_" + UUID.randomUUID(),
                         id, row.get("place_id"), row.get("service_name"), price, time(available), time(expires), time(now));
             }
             jdbc.update("UPDATE request_seed_work SET replied_at=? WHERE request_id=? AND place_id=?", time(now), id, row.get("place_id"));

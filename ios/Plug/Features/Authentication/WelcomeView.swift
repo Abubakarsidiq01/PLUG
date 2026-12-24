@@ -223,6 +223,9 @@ struct WelcomeView: View {
             Button("Verify with Google") { Task { await handleGoogle() } }
                 .buttonStyle(AuthActionStyle(primary: true))
                 .disabled(!validEmail)
+            Text("Uses your Google Account")
+                .plugText(.caption)
+                .foregroundStyle(PlugTokens.Color.ink600)
             backToMethods
         case .phone:
             if phoneEnabled {
@@ -331,8 +334,10 @@ struct WelcomeView: View {
             }
             .lastUsed(lastMethod == "email")
             if phoneEnabled {
-                Button("Continue with phone") { page = .phone }
-                    .lastUsed(lastMethod == "phone")
+                Button { page = .phone } label: {
+                    methodLabel("Continue with phone") { Image(systemName: "phone") }
+                }
+                .lastUsed(lastMethod == "phone")
             }
         }
     }

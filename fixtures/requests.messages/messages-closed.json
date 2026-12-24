@@ -1,0 +1,14 @@
+{
+  "error": {
+    "code": "conflict",
+    "message": "Messages are available only while a booking is confirmed.",
+    "request_id": "req_01H8XK4Q7N",
+    "details": [
+      {
+        "field": "request_id",
+        "code": "messages_closed",
+        "message": "Messages are available only while a booking is confirmed."
+      }
+    ]
+  }
+}

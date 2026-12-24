@@ -192,7 +192,7 @@ struct LiveChecksView: View {
                     }
                     PlugDivider()
                 } else {
-                    Text("Live Checks").font(.system(.largeTitle, design: .serif, weight: .bold))
+                    Text("Now").font(.system(.largeTitle, design: .serif, weight: .bold))
                         .accessibilityAddTraits(.isHeader)
                 }
                 if !notice.isEmpty { Text(notice).plugText(.body).accessibilityIdentifier("live-notice") }
@@ -219,7 +219,10 @@ struct LiveChecksView: View {
                     .buttonStyle(PlugButtonStyle(kind: .outline))
                     .accessibilityIdentifier("open-scout")
                 } else if loaded && selection == nil {
-                    Text("Sign in with a verified account to answer nearby questions as a Scout.").plugText(.bodySmall)
+                    Text("Scouts are verified members who earn credits for answering quick crowd and wait-time checks nearby. Sign in to join as a Scout.")
+                        .plugText(.bodySmall)
+                        .foregroundStyle(PlugTokens.Color.ink600)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if working { ProgressView().accessibilityLabel("Updating") }
             }
@@ -227,7 +230,7 @@ struct LiveChecksView: View {
             .disabled(working)
         }
         .background(PlugTokens.Color.paper)
-        .navigationTitle("Know before you go").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Now").navigationBarTitleDisplayMode(.inline)
         .task {
             if !loaded || (selection == nil && UserDefaults.standard.string(forKey: recoveryKey) != check?.checkId) {
                 reset()
@@ -322,7 +325,17 @@ struct LiveChecksView: View {
             if selection == nil { Text(selectedName).plugText(.label) }
             Text(topic.title).plugText(.title2)
         }
+        if let result {
+            if alternative != nil { Text(selectedName).plugText(.title3) }
+            answerCard(result)
+        }
+        if let alternative, let comparison {
+            PlugDivider()
+            Text(alternative.name).plugText(.title3)
+            answerCard(comparison)
+        }
         if !asking, selection == nil, places.count > 1 {
+            PlugDivider()
             Text("Compare with").plugText(.title3)
             Picker("Compare with", selection: $alternative) {
                 Text("Just this place").tag(nil as LivePlace?)
@@ -334,26 +347,16 @@ struct LiveChecksView: View {
             .accessibilityIdentifier("compare-place")
             .onChange(of: alternative) { comparison = nil }
         }
-        if selection == nil { PlugDivider() }
-        if let result {
-            if alternative != nil { Text(selectedName).plugText(.title3) }
-            answerCard(result)
-            if !asking, alternative == nil {
-                let watchedPlace = place
-                let watchedTopic = topic
-                VisitWatch(service: service, place: watchedPlace, name: selectedName, topic: watchedTopic, answer: result.answer) {
-                    guard !working && !asking else { return nil }
-                    let updated = try await service.nowResult(watchedPlace, topic: watchedTopic)
-                    guard !Task.isCancelled, !working, !asking, place == watchedPlace, topic == watchedTopic else { return nil }
-                    self.result = updated
-                    return updated.answer
-                }.id(place + "." + topic.rawValue)
-            }
-        }
-        if let alternative, let comparison {
-            PlugDivider()
-            Text(alternative.name).plugText(.title3)
-            answerCard(comparison)
+        if let result, !asking, alternative == nil {
+            let watchedPlace = place
+            let watchedTopic = topic
+            VisitWatch(service: service, place: watchedPlace, name: selectedName, topic: watchedTopic, answer: result.answer) {
+                guard !working && !asking else { return nil }
+                let updated = try await service.nowResult(watchedPlace, topic: watchedTopic)
+                guard !Task.isCancelled, !working, !asking, place == watchedPlace, topic == watchedTopic else { return nil }
+                self.result = updated
+                return updated.answer
+            }.id(place + "." + topic.rawValue)
         }
         if let check, asking {
             if result == nil { Text("Waiting for replies").plugText(.title3) }
@@ -616,7 +619,7 @@ struct ScoutView: View {
             .frame(maxWidth: .infinity, alignment: .leading).padding(20)
         }
         .background(PlugTokens.Color.paper)
-        .navigationTitle("Live Checks").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Now").navigationBarTitleDisplayMode(.inline)
         .task(id: phase) {
             guard phase == .active else { return }
             while !Task.isCancelled {

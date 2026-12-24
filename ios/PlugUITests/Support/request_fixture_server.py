@@ -232,6 +232,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond({}, 400)
         return self.respond({"enabled": body["enabled"]})
 
+    def do_DELETE(self):
+        path = urlparse(self.path).path
+        if path == "/v1/me":
+            self.send_response(204)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Request-Id", "req_ios-fixture")
+            self.end_headers()
+            return
+        return self.respond({}, 404)
+
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or b"{}")
         path = urlparse(self.path).path.removeprefix("/scout-fixture").removeprefix("/closed-fixture")
@@ -424,6 +434,29 @@ class Handler(BaseHTTPRequestHandler):
         identifier = parts[3]
         if path.endswith("/offers"):
             return self.send_offer(identifier, body)
+        if path.endswith("/messages"):
+            with Handler.lock:
+                record = Handler.requests.get(identifier)
+                if record is None:
+                    response, status = fixture("requests.cancel", "not-found"), 404
+                elif record["request"]["status"] != "confirmed":
+                    response, status = fixture("requests.messages", "messages-closed"), 409
+                else:
+                    kind = body.get("kind", "text")
+                    text = str(body.get("body", "")).strip()
+                    if not text or len(text) > 500 or kind not in ("text", "arrival_status", "address_share"):
+                        response, status = fixture("requests.messages", "validation-error"), 400
+                    else:
+                        msg = {
+                            "message_id": f"msg_ui-{Handler.next_id()}",
+                            "sender_role": "customer",
+                            "kind": kind,
+                            "body": text,
+                            "created_at": stamp(datetime.now(timezone.utc)),
+                        }
+                        record.setdefault("messages", []).append(msg)
+                        response, status = copy.deepcopy(msg), 201
+            return self.respond(response, status)
         if path.endswith("/rating"):
             with Handler.lock:
                 record = Handler.requests.get(identifier)
@@ -672,6 +705,8 @@ class Handler(BaseHTTPRequestHandler):
             record = Handler.requests.get(identifier)
             if record is None:
                 response, status = fixture("requests.cancel", "not-found"), 404
+            elif path.endswith("/messages"):
+                response, status = {"messages": copy.deepcopy(record.get("messages", []))}, 200
             elif path.endswith("/rating"):
                 if "rating" not in record:
                     response, status = fixture("providers.decline", "not-found"), 404

@@ -89,18 +89,48 @@ struct PlaceDirectory: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !nearby.isEmpty || !places.isEmpty {
-                HStack {
-                    Text(nearby.isEmpty ? "Places now" : "Nearby now").font(.system(.title, design: .serif, weight: .bold))
-                        .accessibilityAddTraits(.isHeader)
+            if !places.isEmpty {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Places now").font(.system(.title, design: .serif, weight: .bold))
+                            .accessibilityAddTraits(.isHeader)
+                        Label("Live Scouts", systemImage: "person.2.wave.2")
+                            .plugText(.caption)
+                            .foregroundStyle(PlugTokens.Color.brandGreen)
+                    }
                     Spacer()
                     Button(action: search) {
                         Text("See all").font(.headline).frame(minHeight: 44)
                     }
                     .foregroundStyle(PlugTokens.Color.brandGreen)
                 }
+                .padding(.bottom, PlugTokens.Space.s1)
+            }
+            if loading && places.isEmpty && (service?.client.environment.liveChecksEnabled == true) {
+                ProgressView().padding(.vertical)
+            }
+            ForEach(featured, id: \.placeId) { place in
+                Button { select(LiveSelection(place: place, topic: nil)) } label: {
+                    placeRow(name: place.name, detail: place.primaryTopic.label,
+                             answer: answers[place.placeId]?.answer)
+                }.buttonStyle(.plain)
+                    .accessibilityIdentifier("directory-" + place.placeId)
+                PlugDivider()
+            }
+            if !places.isEmpty && (directoryFailed || reportsFailed) {
+                Button("Couldn’t load all reports. Retry") {
+                    if directoryFailed { reload += 1 } else { reportRetry += 1 }
+                }.frame(minHeight: 44)
             }
             if !nearby.isEmpty {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Nearby in Maps").font(.system(.title2, design: .serif, weight: .bold))
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Text("Apple Maps").plugText(.caption).foregroundStyle(PlugTokens.Color.ink600)
+                }
+                .padding(.top, PlugTokens.Space.s4)
+                .padding(.bottom, PlugTokens.Space.s1)
                 ForEach(nearby, id: \.self) { place in
                     Button { openNearby(place) } label: {
                         placeRow(name: place.name, category: place.category,
@@ -109,28 +139,13 @@ struct PlaceDirectory: View {
                     }.buttonStyle(.plain)
                     PlugDivider()
                 }
-            } else {
-                if loading && places.isEmpty { ProgressView().padding(.vertical) }
-                ForEach(featured, id: \.placeId) { place in
-                    Button { select(LiveSelection(place: place, topic: nil)) } label: {
-                        placeRow(name: place.name, detail: place.primaryTopic.label,
-                                 answer: answers[place.placeId]?.answer,
-                                 detailOnlyWhenCurrent: true)
-                    }.buttonStyle(.plain)
-                        .accessibilityIdentifier("directory-" + place.placeId)
-                    PlugDivider()
-                }
-                if directoryFailed || reportsFailed {
-                    Button("Couldn’t load all reports. Retry") {
-                        if directoryFailed { reload += 1 } else { reportRetry += 1 }
-                    }.frame(minHeight: 44)
-                }
             }
+            browseAllRow
         }
-        // Search still uses the directory when nearby results replace the featured rows.
+        // Search still uses the directory when nearby results are also shown.
         .task(id: reload) { await loadDirectory() }
-        .task(id: ReportsKey(placeIds: nearby.isEmpty ? featured.map(\.placeId).sorted() : [], retry: reportRetry)) {
-            guard nearby.isEmpty, let service, service.client.environment.liveChecksEnabled else { return }
+        .task(id: ReportsKey(placeIds: featured.map(\.placeId).sorted(), retry: reportRetry)) {
+            guard let service, service.client.environment.liveChecksEnabled else { return }
             reportsFailed = false
             let visible = featured
             answers = answers.filter { id, _ in visible.contains { $0.placeId == id } }
@@ -143,22 +158,54 @@ struct PlaceDirectory: View {
         }
     }
 
-    private func placeRow(name: String, category: String? = nil, detail: String, answer: PlaceAnswer?,
-                          detailOnlyWhenCurrent: Bool = false) -> some View {
-        return HStack(spacing: 14) {
+    private var browseAllRow: some View {
+        Button(action: search) {
+            HStack(alignment: .center, spacing: 14) {
+                SymbolTile(name: "mappin.and.ellipse", size: 52)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Browse all places").plugText(.title2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Pick a place, choose what to check, and ask people nearby.")
+                        .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(PlugTokens.Color.brandGreen)
+                    .accessibilityHidden(true)
+            }
+            .multilineTextAlignment(.leading)
+            .foregroundStyle(PlugTokens.Color.ink900)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PlugPressStyle())
+        .accessibilityLabel("Browse all places")
+        .accessibilityIdentifier("ask-example-place")
+        .accessibilityHint("Opens a place search. Nothing is sent until you ask.")
+    }
+
+    private func placeRow(name: String, category: String? = nil, detail: String, answer: PlaceAnswer?) -> some View {
+        HStack(spacing: 14) {
             SymbolTile(name: PlaceKind.resolve(name, category: category).rawValue, size: 52)
             PlaceAnswerClock(deadline: answer?.expiresAt) { now in
                 let current = answer?.current(at: now)
-                let shownDetail = detailOnlyWhenCurrent ? (current == nil ? "" : detail) : detail
-                let title = VStack(alignment: .leading, spacing: 5) {
-                    Text(name).font(.system(.title3, design: .serif, weight: .bold))
-                    if !shownDetail.isEmpty { Text(shownDetail).font(.subheadline).foregroundStyle(PlugTokens.Color.ink600) }
-                }
-                let status = Text(current?.value ?? "Check")
-                    .font(.headline).foregroundStyle(PlugTokens.Color.brandGreen)
-                ViewThatFits(in: .horizontal) {
-                    HStack { title.fixedSize(); Spacer(minLength: 4); status.fixedSize() }
-                    VStack(alignment: .leading, spacing: 4) { title; status }
+                HStack(alignment: .center, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(name)
+                            .font(.system(.title3, design: .serif, weight: .bold))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(detail.isEmpty ? "Tap to check" : detail)
+                            .font(.subheadline)
+                            .foregroundStyle(PlugTokens.Color.ink600)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(current?.value ?? "Check")
+                        .font(.headline)
+                        .foregroundStyle(PlugTokens.Color.brandGreen)
+                        .fixedSize()
                 }
             }
         }

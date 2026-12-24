@@ -57,11 +57,25 @@ final class LiveCheckPolicy {
                 .filter(r -> topic.values.containsKey(r.option()) && r.initials().matches("[A-Z]{1,3}"))
                 .sorted(Comparator.comparing(Report::observedAt).reversed().thenComparing(Report::initials))
                 .toList();
-        if (current.isEmpty() || current.stream().map(Report::option).distinct().count() != 1) {
+        if (current.isEmpty()) {
             return Optional.empty();
         }
-        var latest = current.getFirst();
-        Instant deadline = current.stream().map(Report::deadline).min(Instant::compareTo).orElseThrow();
+        List<Report> agreed = current;
+        if (current.stream().map(Report::option).distinct().count() != 1) {
+            var byOption = current.stream().collect(java.util.stream.Collectors.groupingBy(Report::option));
+            var ranked = byOption.entrySet().stream()
+                    .sorted((a, b) -> Integer.compare(b.getValue().size(), a.getValue().size()))
+                    .toList();
+            var top = ranked.getFirst().getValue();
+            int runnerUp = ranked.size() > 1 ? ranked.get(1).getValue().size() : 0;
+            // A lone troll outlier cannot wipe out a 2/3 supermajority of at least 3 agreeing Scouts.
+            if (top.size() < 3 || top.size() * 3 < current.size() * 2 || top.size() <= runnerUp) {
+                return Optional.empty();
+            }
+            agreed = top;
+        }
+        var latest = agreed.getFirst();
+        Instant deadline = agreed.stream().map(Report::deadline).min(Instant::compareTo).orElseThrow();
         String label = "estimated";
         Instant confirmedUntil = latest.observedAt().plusSeconds(120);
         Instant recentUntil = latest.observedAt().plusSeconds(600);
@@ -72,7 +86,7 @@ final class LiveCheckPolicy {
             label = "recent";
             if (recentUntil.isBefore(deadline)) deadline = recentUntil;
         }
-        var sources = current.stream().limit(20).map(r -> new Source(r.initials(), r.observedAt())).toList();
+        var sources = agreed.stream().limit(20).map(r -> new Source(r.initials(), r.observedAt())).toList();
         String summary = sources.size() == 1 ? "One person reported this." : sources.size() + " people reported this.";
         return Optional.of(new Answer(topic.values.get(latest.option()), summary, label, sources, deadline));
     }

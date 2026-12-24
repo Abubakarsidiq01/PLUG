@@ -65,9 +65,9 @@ class TrustScore {
                 SELECT pp.user_id, pp.standing, COALESCE(pp.standing_changed_at, pp.created_at) AS since,
                        -- The last recompute (every event runs one), else the profile's creation: stable across reads.
                        COALESCE(max(ps.updated_at), pp.created_at) AS updated_at,
-                       -- Confirmed bookings with a known outcome. Completed is the only one PLUG records today;
-                       -- a provider cancel or no-show joins this count, and only this one, once recorded.
-                       count(v.id) FILTER (WHERE v.status = 'confirmed' AND r.status = 'completed') AS decided
+                       -- Confirmed bookings with a known outcome: completed jobs and penalized no-shows.
+                       count(v.id) FILTER (WHERE v.status = 'confirmed' AND (r.status = 'completed' OR v.no_show_penalized)) AS decided,
+                       count(v.id) FILTER (WHERE v.status = 'confirmed' AND r.status = 'completed') AS completed
                   FROM provider_profiles pp
                   LEFT JOIN request_reservations v ON v.provider_id = pp.user_id
                   LEFT JOIN requests r ON r.id = v.request_id
@@ -85,7 +85,7 @@ class TrustScore {
 
     private static Score score(Map<String, Object> facts, RequestService.Responsiveness replies, Instant now) {
         int decided = ((Number) facts.get("decided")).intValue();
-        int completed = decided;
+        int completed = ((Number) facts.get("completed")).intValue();
         boolean active = "active".equals(facts.get("standing"));
         Instant since = ((Timestamp) facts.get("since")).toInstant();
         Instant updated = ((Timestamp) facts.get("updated_at")).toInstant();

@@ -247,11 +247,39 @@ public class LiveCheckController {
                 || body.latitude() == null || body.longitude() == null
                 || !(Math.abs(body.latitude()) <= 90 && Math.abs(body.longitude()) <= 180))) throw invalid("presence");
         if (!body.enabled() && (body.latitude() != null || body.longitude() != null || body.initials() != null)) throw invalid("enabled");
-        Timestamp end = body.enabled() ? Timestamp.from(clock.instant().plusSeconds(600)) : null;
-        db.update("""
-                INSERT INTO scout_preferences(user_id,enabled,initials,available_until) VALUES(?,?,?,?) ON CONFLICT(user_id)
-                DO UPDATE SET enabled=excluded.enabled,initials=excluded.initials,available_until=excluded.available_until
-                """, user, body.enabled(), body.initials(), end);
+        Instant now = clock.instant();
+        if (body.enabled()) {
+            var prior = db.queryForList("""
+                    SELECT last_latitude, last_longitude, last_location_at
+                    FROM scout_preferences WHERE user_id=? AND last_location_at IS NOT NULL
+                    """, user);
+            if (!prior.isEmpty()) {
+                double prevLat = ((Number) prior.getFirst().get("last_latitude")).doubleValue();
+                double prevLon = ((Number) prior.getFirst().get("last_longitude")).doubleValue();
+                Instant prevAt = ((Timestamp) prior.getFirst().get("last_location_at")).toInstant();
+                long elapsedSeconds = Math.max(1L, java.time.Duration.between(prevAt, now).getSeconds());
+                double meters = haversineMeters(prevLat, prevLon, body.latitude(), body.longitude());
+                // Reject impossible travel (> 300 m/s or > 50 km inside 10 minutes).
+                if ((meters > 50_000 && elapsedSeconds < 600) || (meters / elapsedSeconds > 300.0 && meters > 5_000)) {
+                    throw ApiException.validation("presence", "impossible_travel",
+                            "Your Scout location changed too quickly. Try again shortly.");
+                }
+            }
+        }
+        Timestamp end = body.enabled() ? Timestamp.from(now.plusSeconds(600)) : null;
+        if (body.enabled()) {
+            db.update("""
+                    INSERT INTO scout_preferences(user_id,enabled,initials,available_until,last_latitude,last_longitude,last_location_at)
+                    VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id)
+                    DO UPDATE SET enabled=excluded.enabled,initials=excluded.initials,available_until=excluded.available_until,
+                        last_latitude=excluded.last_latitude,last_longitude=excluded.last_longitude,last_location_at=excluded.last_location_at
+                    """, user, true, body.initials(), end, body.latitude(), body.longitude(), Timestamp.from(now));
+        } else {
+            db.update("""
+                    INSERT INTO scout_preferences(user_id,enabled,initials,available_until) VALUES(?,false,NULL,NULL) ON CONFLICT(user_id)
+                    DO UPDATE SET enabled=false,initials=NULL,available_until=NULL
+                    """, user);
+        }
         db.update("DELETE FROM scout_presence WHERE user_id=?", user);
         if (body.enabled()) {
             db.update("""
@@ -264,6 +292,16 @@ public class LiveCheckController {
         }
         event("scout", body.enabled() ? "opted_in" : "opted_out");
         return new Saved(body.enabled());
+    }
+
+    private static double haversineMeters(double lat1, double lon1, double lat2, double lon2) {
+        double r = 6_371_000.0;
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLon = Math.toRadians(lon2 - lon1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        return 2 * r * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
 
     private static final String ACTIVE = """
