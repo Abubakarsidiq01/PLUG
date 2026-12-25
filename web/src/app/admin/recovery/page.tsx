@@ -42,8 +42,7 @@ export default async function RecoveryQueue({ searchParams }: PageProps<"/admin/
           <p className="card inspector-empty">No stalled requests are eligible for a retry.</p>
         ) : queue.data.map(item => (
           <section className="card queue-card" key={item.request_id + item.revision}>
-            <h2 className="title2">Stalled request</h2>
-            <p className="queue-meta"><code>{item.request_id}</code></p>
+            <h2 className="title2">{item.request_id}</h2>
             <p className="queue-meta">Submitted · Last updated <time dateTime={item.updated_at}>{timeFormat.format(new Date(item.updated_at))} UTC</time></p>
             <p className="queue-meta">Retry before <time dateTime={item.retry_before}>{timeFormat.format(new Date(item.retry_before))} UTC</time></p>
             <ReviewDecision kind="recovery" caseId={item.request_id} revision={item.revision} />

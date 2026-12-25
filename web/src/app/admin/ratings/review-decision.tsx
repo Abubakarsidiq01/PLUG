@@ -87,7 +87,7 @@ export function ReviewDecision({ caseId, revision, kind = "rating" }: {
         </label>
       )}
       {status && (
-        <p className={isError ? "form-error" : "form-status"} role={isError ? "alert" : "status"}>
+        <p className={isError ? "form-error" : "form-status"} role="status">
           {messages[status]}
         </p>
       )}

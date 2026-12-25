@@ -9,11 +9,11 @@ import { startLogin, verifyLogin } from "./actions";
 // by email. The page collects credentials only when the server has PLUG_API_URL; without
 // it the console stays closed and says so.
 const messages: Record<string, string> = {
-  check: "Please enter both your email and password.",
-  code: "That code didn’t match. Double-check your email and try again.",
-  expired: "That sign-in expired. Please start again.",
+  check: "Enter your email and password.",
+  code: "That code is not right. Check the email and try again.",
+  expired: "That sign-in ran out. Start again.",
   limited: "Too many attempts. Wait 15 minutes and try again.",
-  unavailable: "Staff sign-in is paused right now because the server can’t send email.",
+  unavailable: "Staff sign-in is not available right now, because the server cannot send email.",
   server: "The PLUG server didn’t respond. Please try again.",
 };
 
@@ -53,7 +53,7 @@ export default async function AdminLogin({ searchParams }: PageProps<"/admin/log
           <p className="overline">Admin</p>
           <h1 className="title1">{codeStep ? "Enter your code" : "Staff sign in"}</h1>
           {accepted === "1" && !message ? <p className="form-status" role="status">Your staff account is ready. Sign in below.</p> : null}
-          {signedOut === "1" && !message ? <p className="form-status" role="status">You’re signed out.</p> : null}
+          {signedOut === "1" && !message ? <p className="form-status" role="status">You are signed out.</p> : null}
           {message ? (
             <p className="form-error" role="alert">
               {message}
