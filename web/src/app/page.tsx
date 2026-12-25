@@ -11,7 +11,7 @@ import { TruthBadge, type TruthLabel } from "./_components/truth-badge";
 export const metadata: Metadata = publicMetadata("/", {
   title: { absolute: "PLUG: find a local service that fits your budget and time" },
   description:
-    "Tell PLUG what you need in plain words. It works out the service, budget and time and shows who nearby can help. In private testing on iPhone.",
+    "Tell PLUG what you need in plain words. It picks out the service, budget, and time, then shows who nearby can help. Invite-only private test on iPhone.",
 });
 
 // The three steps, tied to the worked example in the hero. The "result" lines say
@@ -19,27 +19,27 @@ export const metadata: Metadata = publicMetadata("/", {
 const steps = [
   {
     title: "You ask",
-    body: "Say it in plain words, or tap a suggestion. A shoe repair, a plumber or a haircut all work.",
+    body: "Say what you need in plain words, or tap a prompt. Boot repair, a plumber, or a haircut all fit.",
     result: "“Fix the heel on my boots for $45 tomorrow”",
   },
   {
     title: "PLUG reads it",
-    body: "It pulls out the service, your budget, the time and where to look. If something is unclear, it asks one question with answers you can tap.",
-    result: "Shoe repair, up to $45, tomorrow, near you",
+    body: "It pulls out the service, your budget, your timing, and the area. If something is unclear, it asks one quick question with tappable choices.",
+    result: "Shoe repair · up to $45 · tomorrow · near you",
   },
   {
     title: "You see who can help",
-    body: "Service asks are matched to skills, distance and available hours. Place questions have their own answer state. In this private test, offers are synthetic and live place answers are not available yet.",
-    result: "Demo offers from the Ruston test zone, or no offers if nothing matches",
+    body: "Service asks match on skills, distance, and open hours. Place questions get their own answer state. During this private test, offers use demo data and live place answers aren’t ready yet.",
+    result: "Demo offers from the Ruston test zone, or an empty list if nothing fits",
   },
 ];
 
 const truthRows: { label: TruthLabel; meaning: string }[] = [
-  { label: "confirmed", meaning: "A supplier or scout verified this within the freshness window." },
-  { label: "recent", meaning: "Checked recently. The result shows the age of that evidence." },
-  { label: "estimated", meaning: "Based on patterns or older evidence. Approximate." },
-  { label: "unknown", meaning: "No usable evidence, so PLUG says so instead of guessing." },
-  { label: "not_verified", meaning: "A web source that no person checked. Always dashed, never promoted to human evidence." },
+  { label: "confirmed", meaning: "Verified by a business or scout within the freshness window." },
+  { label: "recent", meaning: "Checked recently. The result notes how old that check is." },
+  { label: "estimated", meaning: "Based on patterns or older checks. Treat it as approximate." },
+  { label: "unknown", meaning: "Not enough reliable evidence, so PLUG says so instead of guessing." },
+  { label: "not_verified", meaning: "Pulled from the web and unchecked by a person. Always dashed, never treated as human-checked." },
 ];
 
 const example = [
@@ -60,18 +60,18 @@ export default function Home() {
               Ask for a service. Ask about a place.
             </h1>
             <p className="lede">
-              Describe what you need in your own words and PLUG shows who nearby can help.
-              Live answers about places are not available in this private test yet, so those
-              questions show Unknown.
+              Say what you need in plain words and PLUG shows who nearby can help.
+              Live answers about places aren’t ready in this private test yet, so those
+              questions come back as Unknown.
             </p>
             <div className="hero-action">
               <Link href={JOIN_HREF} className="button button-primary">{JOIN_LABEL}</Link>
-              <p className="hero-facts">An invite-only iPhone test in the United States. Free while testing.</p>
+              <p className="hero-facts">Invite-only iPhone test in the US. Free while we test.</p>
             </div>
           </div>
 
           <figure className="card example-card">
-            <figcaption className="example-label">What PLUG reads from one sentence</figcaption>
+            <figcaption className="example-label">How PLUG reads your ask</figcaption>
             <p className="example-quote">“Fix the heel on my boots for $45 tomorrow”</p>
             <dl className="kv">
               {example.map((row) => (
@@ -81,14 +81,14 @@ export default function Home() {
                 </div>
               ))}
             </dl>
-            <p className="example-caption">An example of an ask, not a live offer.</p>
+            <p className="example-caption">Sample ask — not a live offer.</p>
           </figure>
         </div>
       </section>
 
       <section id="how-it-works" className="band band-card" aria-labelledby="how-title">
         <div className="container">
-          <h2 id="how-title" className="title2">What happens when you ask</h2>
+          <h2 id="how-title" className="title2">How an ask works</h2>
           <ol className="steps">
             {steps.map((step) => (
               <li key={step.title}>
@@ -106,11 +106,11 @@ export default function Home() {
       <section id="truth-labels" className="band band-paper" aria-labelledby="truth-title">
         <div className="container split">
           <div className="split-intro">
-            <h2 id="truth-title" className="title2">Every result says how PLUG knows it</h2>
+            <h2 id="truth-title" className="title2">Every answer shows how we know</h2>
             <p>
-              Each result carries one label, set by the PLUG server from the evidence it has.
-              The app shows that label as sent. It never upgrades a label as time passes and
-              never hides Unknown to make a list look fuller.
+              Each result carries a label set by the server from the evidence behind it.
+              The app shows it as sent — it never upgrades a label over time, and it never
+              hides Unknown just to look busy.
             </p>
           </div>
           <div className="card table-card">
@@ -119,7 +119,7 @@ export default function Home() {
             <thead>
               <tr>
                 <th scope="col">Label</th>
-                <th scope="col">Means exactly</th>
+                <th scope="col">What it means</th>
               </tr>
             </thead>
             <tbody>
@@ -138,33 +138,33 @@ export default function Home() {
       <section id="status" className="band band-ink" aria-labelledby="status-title">
         <div className="container split">
           <div className="split-intro">
-            <h2 id="status-title" className="title2">What the private test does today</h2>
+            <h2 id="status-title" className="title2">Where things stand right now</h2>
             <ul className="plain-list">
-              <li>PLUG is in private testing with invited people on iPhone.</li>
+              <li>We’re running an invite-only private test on iPhone.</li>
               <li>
-                Participating suppliers are demo data in a test zone in Ruston, Louisiana.
-                They are not real businesses.
+                Every provider shown today is demo data from a test zone in Ruston, Louisiana —
+                not a real business.
               </li>
               <li>
-                A service without matching coverage ends with no offers. Place questions
-                show Unknown until live answers are available. PLUG does not invent either.
+                If nothing matches, you’ll see an empty list. Place questions return Unknown
+                until live answers are ready. PLUG never makes either one up.
               </li>
               <li>Nobody is contacted and nothing is booked yet.</li>
             </ul>
             <div id="offer" className="offer-section">
               <h3 className="title3">Put your skills on PLUG</h3>
-              <p>Invited testers can offer a service from the same account. Describe what
-                you do, confirm your skills and choose your travel area and hours.
-                Inbox delivery and booking come later.</p>
-              <p>Ask about testing at <a href={`mailto:${CONTACT_EMAIL}`} className="text-link">{CONTACT_EMAIL}</a>.</p>
+              <p>Invited testers can also list a service from the same account. Describe what
+                you do, confirm your skills, and set your travel area and hours.
+                Messaging and booking come later.</p>
+              <p>Interested in testing? Write to <a href={`mailto:${CONTACT_EMAIL}`} className="text-link">{CONTACT_EMAIL}</a>.</p>
             </div>
           </div>
           <aside className="card rules-card" aria-labelledby="rules-title">
-            <h3 id="rules-title" className="title3">What PLUG does not do</h3>
+            <h3 id="rules-title" className="title3">Lines we won’t cross</h3>
             <ul className="square-list">
-              <li>Show a price a business did not give us.</li>
-              <li>Invent wait times or availability.</li>
-              <li>Contact businesses that have not agreed to hear from PLUG.</li>
+              <li>Show a price a business didn’t give us.</li>
+              <li>Make up wait times or open slots.</li>
+              <li>Reach out to businesses that haven’t opted in.</li>
               <li>Sell your personal information.</li>
             </ul>
           </aside>

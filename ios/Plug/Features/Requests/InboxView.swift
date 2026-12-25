@@ -56,7 +56,7 @@ final class InboxModel: ObservableObject {
             return
         } catch let api as APIError where api.code == "not_found" {
             // inbox() already maps its 404 to nil; this only keeps message(for:) from reloading again.
-            errorMessage = "We could not load your inbox."
+            errorMessage = "We couldn’t load your inbox."
         } catch {
             errorMessage = await message(for: error, action: "load your inbox")
         }
@@ -86,8 +86,8 @@ final class InboxModel: ObservableObject {
             switch api.fieldCode {
             case "over_budget": fieldErrors[.price] = "This server still limits offers to the requested budget."
             case "outside_window": fieldErrors[.start] = "Choose a time from now until they need it, within 7 days."
-            case "contact_in_note": fieldErrors[.note] = "Leave out phone numbers, emails and links. Contact happens after the booking is confirmed."
-            default: errorMessage = "Check the price, time and note, then send again. Nothing was sent."
+            case "contact_in_note": fieldErrors[.note] = "Leave out phone numbers, emails, and links. Contact happens after the booking is confirmed."
+            default: errorMessage = "Check the price, time, and note, then send again. Nothing was sent."
             }
         } catch let api as APIError where api.code == "conflict" && api.fieldCode == "request_in_progress" {
             // The first send is still being handled: keep the key so a retry replays it.
@@ -98,7 +98,7 @@ final class InboxModel: ObservableObject {
             switch api.fieldCode {
             case "already_offered": errorMessage = "You already sent an offer for this request."
             case "request_closed": errorMessage = "This request has closed. This is where it stands now."
-            default: errorMessage = "We could not confirm whether your offer was sent. This is where it stands now."
+            default: errorMessage = "We couldn’t confirm whether your offer was sent. This is where it stands now."
             }
         } catch {
             errorMessage = await message(for: error, action: "confirm whether your offer was sent. Send again safely")
@@ -143,14 +143,14 @@ final class InboxModel: ObservableObject {
                 notificationsPerHour = nil
                 availability = .unknown
                 return "Your session ended. Sign in again to continue."
-            case "forbidden": return "Your provider account can't do this right now."
+            case "forbidden": return "Your provider account can’t do this right now."
             case "not_found":
                 await reload()
                 return "This request is no longer in your inbox."
             default: break
             }
         }
-        return "We could not \(action)."
+        return "We couldn’t \(action)."
     }
 }
 
@@ -162,8 +162,9 @@ private struct InboxLoadingRows: View {
             Text(message).plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
             ForEach(0..<2, id: \.self) { _ in
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-                    Capsule().frame(maxWidth: PlugTokens.Space.s6 * 5)
-                    Capsule()
+                    RoundedRectangle(cornerRadius: PlugTokens.Radius.badge, style: .continuous)
+                        .frame(maxWidth: PlugTokens.Space.s6 * 5)
+                    RoundedRectangle(cornerRadius: PlugTokens.Radius.badge, style: .continuous)
                 }
                 .frame(height: PlugTokens.Space.s6 + PlugTokens.Space.s3)
                 .foregroundStyle(PlugTokens.Color.sunk)
@@ -222,12 +223,13 @@ struct InboxView: View {
                         PageTitle(title: "Inbox")
                         Label(profile.accepting ? "Receiving requests" : "Paused",
                               systemImage: profile.accepting ? "tray.and.arrow.down" : "pause.circle")
-                            .plugText(.body).fontWeight(.semibold).foregroundStyle(PlugTokens.Color.ink900)
+                            .plugText(.bodySmall).fontWeight(.semibold)
+                            .foregroundStyle(profile.accepting ? PlugTokens.Color.brandGreen : PlugTokens.Color.ink600)
                     }
                     if alertsStatus == .denied {
                         PlugNotice(
                             title: "Alerts are off",
-                            message: "New request and booking confirmation alerts are turned off in iPhone Settings. Check Inbox so you don't miss a deadline.",
+                            message: "New request and booking confirmation alerts are turned off in iPhone Settings. Check Inbox so you don’t miss a deadline.",
                             actionTitle: "Open Settings"
                         ) {
                             if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
@@ -236,7 +238,7 @@ struct InboxView: View {
                     } else if alertsMuted {
                         PlugNotice(
                             title: "Alerts are muted",
-                            message: "Nearby request and booking confirmation alerts are muted for this account in Profile. Check Inbox so you don't miss a deadline."
+                            message: "Nearby request and booking confirmation alerts are muted for this account in Profile. Check Inbox so you don’t miss a deadline."
                         )
                         .accessibilityIdentifier("inbox-alerts-off")
                     }
@@ -321,14 +323,14 @@ struct InboxView: View {
     }
 
     private func emptyState(title: String, line: String) -> some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
-            SymbolTile(name: profile.accepting ? "tray" : "pause.circle", size: 56)
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+            SymbolTile(name: profile.accepting ? "tray" : "pause.circle", size: 52)
             Text(title).plugText(.title)
-            Text(line).plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
+            Text(line).plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(PlugTokens.Color.ink900)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .plugCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("inbox-empty")
     }
@@ -393,7 +395,7 @@ struct InboxView: View {
 // MARK: - Shared pieces
 
 /// One wording for the hourly cap wherever it appears.
-private func capLine(_ cap: Int) -> String { "PLUG sends you at most \(cap) requests an hour." }
+private func capLine(_ cap: Int) -> String { "PLUG sends you at most \(cap) \(cap == 1 ? "request" : "requests") an hour." }
 
 extension InboxItem {
     var budgetText: String { budgetCents.map { "Budget \(money($0, currency))" } ?? "No budget set" }
@@ -576,7 +578,7 @@ struct InboxItemView: View {
             }
             caption(item.status == .confirmed
                 ? "Confirmed booking. Keep coordination details inside your booking agreement."
-                : "You see what they need, never who they are or where they are.")
+                : "You see what they need, not who they are or where they are.")
         }
     }
 
@@ -611,13 +613,13 @@ struct InboxItemView: View {
         case .closed:
             PlugNotice(title: "Closed", message: item.reservation?.status == .canceled
                        ? "They canceled the request. Nothing is booked."
-                       : "The request was canceled or ended before it was settled. This doesn't count against you.")
+                       : "The request was canceled or ended before it was settled. This doesn’t count against you.")
         }
     }
 
     private func notChosenLine(_ item: InboxItem) -> String {
         switch item.reservation?.status {
-        case .released: return "You said you couldn't make it. Nothing is booked."
+        case .released: return "You said you couldn’t make it. Nothing is booked."
         case .timedOut: return "The time to confirm ran out. Nothing is booked."
         default: return "They chose another offer, or your offer ended."
         }
@@ -663,11 +665,12 @@ struct InboxItemView: View {
                         .frame(minHeight: PlugTokens.minTouchTarget, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                     }
+                    .tint(PlugTokens.Color.brandGreen)
                     .accessibilityIdentifier("offer-start")
                     if let error = errors[.start] { fieldError(error) }
                 }
             } else {
-                fieldError("Their time has passed, so a start time can't be offered.")
+                fieldError("Their time has passed, so a start time can’t be offered.")
             }
             noteField(errors[.note])
             Button(model.isWorking ? "Sending…" : "Send offer") {
@@ -678,34 +681,14 @@ struct InboxItemView: View {
             .buttonStyle(PlugButtonStyle(kind: .primary))
             .disabled(model.isWorking || latest <= now)
             .accessibilityIdentifier("offer-send")
-            caption("They see your price, time and note. Leave out phone numbers, emails and links. Contact happens after the booking is confirmed.")
+            caption("They see your price, time, and note. Leave out phone numbers, emails, and links. Contact happens after the booking is confirmed.")
         }
         .plugCard()
     }
 
     private func noteField(_ error: String?) -> some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
-            HStack {
-                Text("Note (optional)").plugText(.label).foregroundStyle(PlugTokens.Color.ink600)
-                Spacer()
-                Text("\(draft.note.count)/\(OfferDraft.noteLimit)").plugText(.label).monospacedDigit()
-                    .foregroundStyle(PlugTokens.Color.ink600)
-                    .accessibilityLabel("\(OfferDraft.noteLimit - draft.note.count) characters left")
-            }
-            TextField("", text: $draft.note, axis: .vertical)
-                .plugText(.body).lineLimit(2...4)
-                .padding(PlugTokens.Space.s3)
-                .frame(minHeight: PlugTokens.minTouchTarget)
-                .background(PlugTokens.Color.card, in: RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous)
-                    .strokeBorder(error != nil ? PlugTokens.Color.alert600 : PlugTokens.Color.ruleControl, lineWidth: PlugShape.rule))
-                .onChange(of: draft.note) { _, value in
-                    if value.count > OfferDraft.noteLimit { draft.note = String(value.prefix(OfferDraft.noteLimit)) }
-                    model.clearFieldError(.note)
-                }
-                .accessibilityLabel("Note (optional)")
-                .accessibilityIdentifier("offer-note")
-            if let error { fieldError(error) }
+        OfferNoteField(note: $draft.note, error: error) {
+            model.clearFieldError(.note)
         }
     }
 
@@ -808,12 +791,12 @@ struct InboxItemView: View {
                 .buttonStyle(PlugButtonStyle(kind: .primary))
                 .disabled(model.isWorking)
                 .accessibilityIdentifier("inbox-confirm")
-            Button("Can't make it") { releasing = true }
+            Button("Can’t make it") { releasing = true }
                 .buttonStyle(PlugButtonStyle(kind: .outline))
                 .disabled(model.isWorking)
                 .accessibilityIdentifier("inbox-release")
                 .confirmationDialog("Release this booking?", isPresented: $releasing, titleVisibility: .visible) {
-                    Button("I can't make it", role: .destructive) { Task { await model.answer(item, .release) } }
+                    Button("I can’t make it", role: .destructive) { Task { await model.answer(item, .release) } }
                     Button("Keep it", role: .cancel) { }
                 } message: {
                     Text("They can choose another offer, if one is left.")
@@ -826,6 +809,46 @@ struct InboxItemView: View {
         Label(value, systemImage: "exclamationmark.triangle")
             .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.alert600)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct OfferNoteField: View {
+    @Binding var note: String
+    let error: String?
+    let onChange: () -> Void
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
+            HStack {
+                Text("Note (optional)").plugText(.label).foregroundStyle(PlugTokens.Color.ink600)
+                Spacer()
+                Text("\(note.count)/\(OfferDraft.noteLimit)").plugText(.label).monospacedDigit()
+                    .foregroundStyle(PlugTokens.Color.ink600)
+                    .accessibilityLabel("\(OfferDraft.noteLimit - note.count) characters left")
+            }
+            TextField("", text: $note, axis: .vertical)
+                .plugText(.body).lineLimit(2...4)
+                .padding(PlugTokens.Space.s3)
+                .frame(minHeight: PlugTokens.minTouchTarget)
+                .background(PlugTokens.Color.card, in: RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous)
+                    .strokeBorder(error != nil && !focused ? PlugTokens.Color.alert600
+                                  : focused ? PlugTokens.Color.brandGreen : PlugTokens.Color.ruleControl,
+                                  lineWidth: focused ? PlugShape.focusRule : PlugShape.rule))
+                .focused($focused)
+                .onChange(of: note) { _, value in
+                    if value.count > OfferDraft.noteLimit { note = String(value.prefix(OfferDraft.noteLimit)) }
+                    onChange()
+                }
+                .accessibilityLabel("Note (optional)")
+                .accessibilityIdentifier("offer-note")
+            if let error {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.alert600)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }
 
@@ -907,6 +930,7 @@ struct BookingCoordinationCard: View {
                     }
                     .plugText(.bodySmall)
                     .foregroundStyle(PlugTokens.Color.ink900)
+                    .tint(PlugTokens.Color.brandGreen)
 
                     VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
                         PlugTextField(title: "Message", text: $messageDraft)
@@ -945,7 +969,7 @@ struct BookingCoordinationCard: View {
         }
         .buttonStyle(PlugButtonStyle(kind: .outline))
         .disabled(sending)
-        Button("I'm here") {
+        Button("I’m here") {
             Task { await send(kind: .arrivalStatus, body: "arrived") }
         }
         .buttonStyle(PlugButtonStyle(kind: .outline))
@@ -995,7 +1019,7 @@ struct BookingCoordinationCard: View {
     private func arrivalText(_ body: String) -> String {
         switch body {
         case "on_my_way": return "On my way"
-        case "arrived": return "I'm here"
+        case "arrived": return "I’m here"
         default: return body
         }
     }
@@ -1042,7 +1066,7 @@ struct BookingCoordinationCard: View {
             sendError = api.message
             return false
         } catch {
-            sendError = "Couldn't send message. Try again."
+            sendError = "Couldn’t send message. Try again."
             return false
         }
     }

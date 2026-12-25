@@ -35,20 +35,22 @@ export default async function RatingsQueue({ searchParams }: PageProps<"/admin/r
         </div>
       </div>
       <div className="container inspector-body">
-        {!queue.ok ? <p role="alert">{queue.status === 403 ? "An owner account is required." : "The queue is unavailable."}</p>
-          : !queue.data.length ? <p>No ratings need review.</p>
-          : queue.data.map(item => (
-            <section className="inspector-section" key={item.case_id + item.revision}>
-              <h2 className="title2">{item.status === "held" ? "Disputed" : "Submitted"} · {item.score}/100</h2>
-              <p className="inspector-note">Case {item.case_id}</p>
-              {item.status === "submitted" && item.risk_signal && (
-                <p className="card notice-card"><strong>Score paused. </strong>{signals[item.risk_signal]} Check the booking history before deciding.</p>
-              )}
-              <p>{item.review || "No written review."}</p>
-              {item.dispute_reason && <p><strong>Provider’s reason</strong> {item.dispute_reason}</p>}
-              <ReviewDecision caseId={item.case_id} revision={item.revision} />
-            </section>
-          ))}
+        {!queue.ok ? (
+          <p className="form-error" role="alert">{queue.status === 403 ? "An owner account is required." : "The queue is unavailable."}</p>
+        ) : !queue.data.length ? (
+          <p className="card inspector-empty">No ratings need review.</p>
+        ) : queue.data.map(item => (
+          <section className="card queue-card" key={item.case_id + item.revision}>
+            <h2 className="title2">{item.status === "held" ? "Disputed" : "Submitted"} · {item.score}/100</h2>
+            <p className="queue-meta">Case {item.case_id}</p>
+            {item.status === "submitted" && item.risk_signal && (
+              <p className="form-warning"><strong>Score paused. </strong>{signals[item.risk_signal]} Check the booking history before deciding.</p>
+            )}
+            <p className="queue-body-text">{item.review || "No written review."}</p>
+            {item.dispute_reason && <p className="queue-body-text"><strong>Provider’s reason:</strong> {item.dispute_reason}</p>}
+            <ReviewDecision caseId={item.case_id} revision={item.revision} />
+          </section>
+        ))}
       </div>
     </main>
   );

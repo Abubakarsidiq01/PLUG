@@ -103,7 +103,7 @@ struct ProviderOnboardingView: View {
             }
         }
         .interactiveDismissDisabled(isWorking)
-        .tint(PlugTokens.Color.ink900)
+        .tint(PlugTokens.Color.brandGreen)
         .plugToast($toast, topOffset: 56)
         .presentationBackground(PlugTokens.Color.paper)
         .presentationCornerRadius(PlugShape.sheet)
@@ -124,7 +124,7 @@ struct ProviderOnboardingView: View {
             HStack(spacing: 14) {
                 SymbolTile(name: "briefcase.fill", size: 52)
                 Text(current == nil ? "Get local work" : "Your services")
-                    .font(.system(.title, design: .serif, weight: .bold))
+                    .plugText(.display)
                     .accessibilityAddTraits(.isHeader)
             }
             if hasSkills {
@@ -665,7 +665,7 @@ struct SkillKey: View {
         Text(title).plugText(.bodySmall).fontWeight(.medium).foregroundStyle(PlugTokens.Color.ink900)
             .padding(.horizontal, PlugTokens.Space.s3).frame(minHeight: PlugTokens.minTouchTarget - 8)
             .background(fill, in: shape)
-            .overlay { if fill != PlugTokens.Color.sunk { shape.strokeBorder(PlugTokens.Color.ruleControl, lineWidth: PlugShape.rule) } }
+            .overlay { if fill != PlugTokens.Color.sunk { shape.strokeBorder(PlugTokens.Color.rule200, lineWidth: PlugShape.rule) } }
     }
 }
 

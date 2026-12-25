@@ -31,17 +31,16 @@ struct WelcomeView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if page == .welcome {
                         header
-                        Spacer(minLength: 20)
-                        Text("Ask for a service or\nask about a place nearby.")
+                        Spacer(minLength: PlugTokens.Space.s4 + PlugTokens.Space.s1)
+                        Text("Ask for a service or ask about a place nearby.")
                             .plugText(.display)
-                            .lineSpacing(3)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: 390)
-                            .padding(.horizontal, 24)
+                            .padding(.horizontal, PlugTokens.Space.s6)
                             .frame(maxWidth: .infinity)
                             .accessibilityAddTraits(.isHeader)
-                        Spacer(minLength: 24)
+                        Spacer(minLength: PlugTokens.Space.s6)
                     } else {
                         navigation
                     }
@@ -54,9 +53,9 @@ struct WelcomeView: View {
                         if page != .welcome { Spacer(minLength: PlugTokens.Space.s4) }
                         ConsentNotice(environment: environment)
                     }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, PlugTokens.Space.s6)
                     .padding(.top, page == .welcome ? 0 : PlugTokens.Space.s8)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, PlugTokens.Space.s2)
                     .frame(maxWidth: AuthLayout.contentWidth)
                     .frame(maxWidth: .infinity)
                 }
@@ -87,7 +86,7 @@ struct WelcomeView: View {
         VStack(spacing: 0) {
             HStack {
                 Button { page = .welcome; model.startOver() } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 17, weight: .medium))
+                    Image(systemName: "chevron.left").font(.body.weight(.medium))
                         .frame(width: PlugTokens.minTouchTarget, height: PlugTokens.minTouchTarget)
                         .contentShape(Rectangle())
                 }
@@ -125,10 +124,10 @@ struct WelcomeView: View {
     }
 
     private var header: some View {
-        VStack(spacing: 12) {
-            PlugLogotype(size: 54).padding(.vertical, 34)
+        VStack(spacing: PlugTokens.Space.s3) {
+            PlugLogotype(size: 54).padding(.vertical, PlugTokens.Space.s8)
         }
-        .padding(.top, 20)
+        .padding(.top, PlugTokens.Space.s4 + PlugTokens.Space.s1)
         .frame(maxWidth: .infinity)
         .background(PlugTokens.Color.sunk)
     }
@@ -140,6 +139,8 @@ struct WelcomeView: View {
             selectedPage
         case .working(let step):
             ProgressView(title(for: step))
+                .plugText(.bodySmall)
+                .foregroundStyle(PlugTokens.Color.ink600)
                 .frame(maxWidth: .infinity, minHeight: PlugTokens.Layout.stateMinHeight)
                 .accessibilityLabel(title(for: step))
         case .awaitingCode(let challengeID, let expiresAt, let attemptsRemaining):
@@ -150,36 +151,40 @@ struct WelcomeView: View {
         case .consentRequired:
             consentUpdate
         case .signedIn:
-            StateMessage(title: "You are signed in.", detail: "Your requests will stay with this account.",
+            StateMessage(title: "You’re signed in", detail: "Your requests stay with this account.",
                          systemImage: "checkmark")
         case .failed(let message, let canRetry):
-            StateMessage(title: "That did not work", detail: message, systemImage: "exclamationmark.triangle")
+            StateMessage(title: "Couldn’t sign you in", detail: message, systemImage: "exclamationmark.triangle")
             if canRetry { retryButton }
             backToMethods
         case .offline(let retryPreserved):
-            StateMessage(title: "You are offline",
+            StateMessage(title: "You’re offline",
                          detail: retryPreserved
-                            ? "Nothing was lost. We will pick up where you left off once you are back online."
+                            ? "Nothing was lost. We’ll pick up where you left off when you’re back online."
                             : "Reconnect and try again.",
                          systemImage: "wifi.slash")
             retryButton
         case .rateLimited(let retryAfterSeconds):
+            let minutes = max(1, retryAfterSeconds / 60)
             StateMessage(title: "Too many attempts",
-                         detail: "Wait about \(max(1, retryAfterSeconds / 60)) minutes, then try again.",
+                         detail: "Wait about \(minutes) \(minutes == 1 ? "minute" : "minutes"), then try again.",
                          systemImage: "clock")
             startOverButton("Start over")
         case .unavailable(let message):
             // The message names the paths that still work, so this is not a dead end.
             StateMessage(title: "Sign-in is unavailable",
-                         detail: page == .phone ? "Text-message sign-in is unavailable. Choose another method." : message,
+                         detail: page == .phone ? "Text-message sign-in isn’t available right now. Choose another method below." : message,
                          systemImage: "message")
             selectedPage
         case .accountExists, .accountNotFound:
-            StateMessage(title: "Check your account", detail: "Try another sign-in method.", systemImage: "person.crop.circle")
+            StateMessage(title: "Check your account", detail: "Try another sign-in method below.", systemImage: "person.crop.circle")
             backToMethods
         case .accountLinkConflict(let message):
             StateMessage(title: "That account already exists", detail: message, systemImage: "person.badge.key")
             Text("Your guest activity will stay separate if you switch accounts.")
+                .plugText(.bodySmall)
+                .foregroundStyle(PlugTokens.Color.ink600)
+                .fixedSize(horizontal: false, vertical: true)
             Button("Use existing account") {
                 existingOnly = true
                 page = .welcome
@@ -200,15 +205,22 @@ struct WelcomeView: View {
     private var selectedPage: some View {
         switch page {
         case .welcome:
-            VStack(spacing: 12) {
+            VStack(spacing: PlugTokens.Space.s3) {
                 if existingOnly {
-                    Text("Choose the method linked to your existing account.").plugText(.body)
-                    Button("Cancel") { existingOnly = false }.buttonStyle(.plain)
+                    VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
+                        Text("Choose the method linked to your existing account.")
+                            .plugText(.bodySmall)
+                            .foregroundStyle(PlugTokens.Color.ink600)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button("Cancel") { existingOnly = false }
+                            .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 providerChoices
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 18) { secondaryActions }
-                    VStack { secondaryActions }
+                    HStack(alignment: .firstTextBaseline, spacing: PlugTokens.Space.s4) { secondaryActions }
+                    VStack(spacing: PlugTokens.Space.s2) { secondaryActions }
                 }
                 .buttonStyle(.plain)
                 .font(.subheadline.weight(.medium))
@@ -216,14 +228,17 @@ struct WelcomeView: View {
             }
         case .email:
             Text("Continue with email").plugText(.title)
-            Text("Use an email linked to a Google Account. Google will verify it before you continue.")
+            Text("Use an email linked to a Google account. Google will verify it before you continue.")
+                .plugText(.body)
+                .foregroundStyle(PlugTokens.Color.ink600)
+                .fixedSize(horizontal: false, vertical: true)
             PlugTextField(title: "Email address", text: $email)
                 .keyboardType(.emailAddress).textContentType(.emailAddress)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
             Button("Verify with Google") { Task { await handleGoogle() } }
                 .buttonStyle(AuthActionStyle(primary: true))
                 .disabled(!validEmail)
-            Text("Uses your Google Account")
+            Text("Uses your Google account")
                 .plugText(.caption)
                 .foregroundStyle(PlugTokens.Color.ink600)
             backToMethods
@@ -231,8 +246,8 @@ struct WelcomeView: View {
             if phoneEnabled {
                 phoneEntry
             } else {
-                StateMessage(title: "Phone sign-in is not available yet",
-                             detail: "Text-message verification is being set up. You can use Google now, or continue as a guest from the welcome page.",
+                StateMessage(title: "Phone sign-in isn’t available yet",
+                             detail: "Text-message verification is being set up. You can use Google now, or continue as a guest from the welcome screen.",
                              systemImage: "message")
             }
             backToMethods
@@ -244,25 +259,38 @@ struct WelcomeView: View {
             backToMethods
         case .phoneRecovery:
             Text("Get a new sign-in code").plugText(.title)
-            Text("Phone accounts do not use a password. Verify the same number with a new text message. If you lost that number, contact your mobile provider to recover it first.")
+            Text("Phone accounts don’t use a password. Verify the same number with a new text message. If you lost access to that number, contact your mobile provider first.")
+                .plugText(.body)
+                .foregroundStyle(PlugTokens.Color.ink600)
+                .fixedSize(horizontal: false, vertical: true)
             if phoneEnabled {
                 PlugPrimaryButton(title: "Continue with phone") { page = .phone }
             } else {
-                Text("Text message sign-in is currently unavailable.").foregroundStyle(PlugTokens.Color.ink600)
+                Text("Text-message sign-in isn’t available right now.").plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
             }
             backToMethods
         case .googleRecovery:
             Text("Recover your Google account").plugText(.title)
-            Text("Your password is managed by Google. Recover it with Google, then return and choose Continue with Google.")
+            Text("Your password is managed by Google. Recover it there, then come back and choose Continue with Google.")
+                .plugText(.body)
+                .foregroundStyle(PlugTokens.Color.ink600)
+                .fixedSize(horizontal: false, vertical: true)
             if let url = URL(string: "https://accounts.google.com/signin/recovery") {
                 Link("Open Google account recovery", destination: url)
+                    .foregroundStyle(PlugTokens.Color.brandGreen)
+                    .frame(minHeight: PlugTokens.minTouchTarget, alignment: .leading)
             }
             backToMethods
         case .appleRecovery:
             Text("Recover your Apple Account").plugText(.title)
-            Text("Your password is managed by Apple. Recover it with Apple, then return and sign in with Apple.")
+            Text("Your password is managed by Apple. Recover it there, then come back and sign in with Apple.")
+                .plugText(.body)
+                .foregroundStyle(PlugTokens.Color.ink600)
+                .fixedSize(horizontal: false, vertical: true)
             if let url = URL(string: "https://iforgot.apple.com") {
                 Link("Open Apple account recovery", destination: url)
+                    .foregroundStyle(PlugTokens.Color.brandGreen)
+                    .frame(minHeight: PlugTokens.minTouchTarget, alignment: .leading)
             }
             backToMethods
         }
@@ -270,30 +298,37 @@ struct WelcomeView: View {
 
     @ViewBuilder private var secondaryActions: some View {
         Button { Task { await model.continueAsGuest() } } label: {
-            Text("Continue as guest").frame(minHeight: 44).contentShape(Rectangle())
+            Text("Continue as guest")
+                .frame(minHeight: PlugTokens.minTouchTarget)
+                .contentShape(Rectangle())
         }
+        .padding(.bottom, lastMethod == "guest" ? PlugTokens.Space.s2 : 0)
         .overlay(alignment: .bottom) {
-            if lastMethod == "guest" { lastBadge.offset(y: 10).allowsHitTesting(false) }
+            if lastMethod == "guest" { lastBadge.offset(y: 6).allowsHitTesting(false) }
         }
         Button { page = .recovery } label: {
-            Text("Trouble signing in?").frame(minHeight: 44).contentShape(Rectangle())
+            Text("Trouble signing in?")
+                .frame(minHeight: PlugTokens.minTouchTarget)
+                .contentShape(Rectangle())
         }
     }
 
     private var backToMethods: some View {
         Button("Other sign-in methods") { page = .welcome; model.startOver() }
-            .buttonStyle(PlugButtonStyle(kind: .tertiary))
+            .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
     }
 
     private func methodLabel<Icon: View>(_ title: String, @ViewBuilder icon: () -> Icon) -> some View {
-        HStack(spacing: 12) {
-            icon().frame(width: methodIconSize, height: methodIconSize).accessibilityHidden(true)
-            ZStack(alignment: .leading) {
-                Text("Continue with Google").hidden()
-                Text(title)
-            }
+        HStack(spacing: PlugTokens.Space.s3) {
+            icon()
+                .frame(width: methodIconSize, height: methodIconSize)
+                .accessibilityHidden(true)
+            Text(title)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
         }
-        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var providerChoices: some View {
@@ -390,13 +425,14 @@ struct WelcomeView: View {
     }
 
     private var phoneEntry: some View {
-        VStack(alignment: .leading, spacing: PlugSpacing.small) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
             Text("Continue with phone").plugText(.title)
             PlugTextField(title: "Phone number, including country code", text: $phoneNumber)
                 .textContentType(.telephoneNumber)
                 .keyboardType(.phonePad)
-            Text("Include + and your country code, such as +1 312 555 0123 or +234 803 123 4567. We will text you a six-digit code; no password is needed.")
+            Text("Include + and your country code, such as +1 312 555 0123 or +234 803 123 4567. We’ll text you a six-digit code — no password needed.")
                 .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+                .fixedSize(horizontal: false, vertical: true)
             PlugPrimaryButton(title: "Send me a code") {
                 Task { await model.sendCode(to: phoneNumber.trimmingCharacters(in: .whitespaces)) }
             }
@@ -416,9 +452,8 @@ struct WelcomeView: View {
     private var consentUpdate: some View {
         VStack(alignment: .leading, spacing: PlugSpacing.medium) {
             StateMessage(title: "Our Terms have been updated",
-                         detail: "Please review them before you continue.",
+                         detail: "Take a moment to review the notices below before continuing.",
                          systemImage: "doc.text")
-            Text("Review the notices below before continuing.").foregroundStyle(PlugTokens.Color.ink600)
             PlugPrimaryButton(title: "I agree") {
                 Task { await model.acceptConsent() }
             }
@@ -462,12 +497,12 @@ struct WelcomeView: View {
 
     private func title(for step: AuthenticationState.SignInStep) -> String {
         switch step {
-        case .google: return "Signing you in with Google"
-        case .apple: return "Signing you in with Apple"
-        case .guest: return "Setting up a guest account"
-        case .sendingCode: return "Sending your code"
-        case .checkingCode: return "Checking your code"
-        case .restoring: return "Checking your session"
+        case .google: return "Signing you in with Google…"
+        case .apple: return "Signing you in with Apple…"
+        case .guest: return "Setting up your guest account…"
+        case .sendingCode: return "Sending your code…"
+        case .checkingCode: return "Checking your code…"
+        case .restoring: return "Checking your session…"
         }
     }
 }
@@ -484,7 +519,7 @@ struct StateMessage: View {
         // by its exact words; the symbol is decorative.
         VStack(alignment: .leading, spacing: PlugSpacing.small) {
             HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
-                Image(systemName: systemImage).font(.system(size: 17, weight: .regular))
+                Image(systemName: systemImage).font(.body)
                     .foregroundStyle(PlugTokens.Color.ink600)
                     .accessibilityHidden(true)
                 Text(title)
@@ -504,10 +539,12 @@ struct StateMessage: View {
 
 private extension View {
     var lastBadge: some View {
-        Text("Last used").font(.caption2.weight(.medium))
+        let shape = RoundedRectangle(cornerRadius: PlugTokens.Radius.badge, style: .continuous)
+        return Text("Last used").plugText(.caption).fontWeight(.medium)
             .foregroundStyle(PlugTokens.Color.ink600)
-            .padding(.horizontal, 8).padding(.vertical, 2)
-            .background(PlugTokens.Color.sunk, in: Capsule())
+            .padding(.horizontal, PlugTokens.Space.s2).padding(.vertical, 2)
+            .background(PlugTokens.Color.card, in: shape)
+            .overlay(shape.strokeBorder(PlugTokens.Color.rule200, lineWidth: PlugShape.rule))
     }
 
     func lastUsed(_ active: Bool) -> some View {

@@ -37,7 +37,9 @@ export function AcceptForm() {
         <span className="field-label">Repeat the password</span>
         <input className="field-input" type="password" name="password_repeat" autoComplete="new-password" minLength={12} maxLength={64} required />
       </label>
-      <button type="submit" className="button button-primary" disabled={pending}>Create my staff account</button>
+      <button type="submit" className="button button-primary" disabled={pending} aria-busy={pending || undefined}>
+        {pending ? "Creating account…" : "Create my staff account"}
+      </button>
     </form>
   );
 }

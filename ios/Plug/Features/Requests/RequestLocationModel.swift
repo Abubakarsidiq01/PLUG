@@ -16,18 +16,24 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
     @Published var address = "" {
         didSet {
             if !applyingResolvedAddress && address != oldValue {
-                generation = UUID(); location = nil; fixedAt = nil; label = nil; isWorking = false; geocoder.cancelGeocode()
+                generation = UUID(); location = nil; fixedAt = nil; label = nil; areaName = nil; isWorking = false; geocoder.cancelGeocode()
             }
         }
     }
     private var applyingResolvedAddress = false
     @Published private(set) var location: RequestLocation?
+    /// Increments on every valid device/resolved fix so waiters wake even at identical coarse coordinates.
+    @Published private(set) var fixSequence = 0
     @Published private(set) var label: String?
+    /// Reverse-geocoded city/state (e.g. "Ruston, LA") for the current device GPS fix.
+    @Published private(set) var areaName: String?
     @Published private(set) var errorMessage: String?
     /// True when the error is that location access is off, so screens pick their copy by case.
     @Published private(set) var accessOff = false
     @Published private(set) var isWorking = false
     @Published private(set) var savedPlaces: [SavedPlace] = []
+    /// True while the area follows device GPS automatically; false once the user picks a manual address.
+    @Published private(set) var followsDeviceLocation = true
     /// When the current device fix was taken; nil for a typed address, which does not go stale.
     private(set) var fixedAt: Date?
     static let maxFixAge: TimeInterval = 10 * 60
@@ -36,23 +42,33 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
     private let geocoder = CLGeocoder()
     private var generation = UUID()
     private var deviceGeneration: UUID?
+    private var locationTimeout: Task<Void, Never>?
+    private var lastGeocodedLocation: CLLocation?
+    private var isFollowing = false
 
     override init() {
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        manager.distanceFilter = 500
         if let data = UserDefaults.standard.data(forKey: Self.savedPlacesKey),
            let decoded = try? JSONDecoder().decode([SavedPlace].self, from: data) {
             savedPlaces = decoded
         }
     }
 
-    func setResolvedLocation(label: String, latitude: Double, longitude: Double, addressText: String? = nil) {
+    func setResolvedLocation(label: String, latitude: Double, longitude: Double,
+                             addressText: String? = nil, areaName: String? = nil) {
         let resolved = RequestLocation(latitude: latitude, longitude: longitude, precision: .coarse)
         guard resolved.isValid else { return }
         generation = UUID()
         deviceGeneration = nil
+        locationTimeout?.cancel()
+        locationTimeout = nil
+        stopFollowingUpdates()
+        followsDeviceLocation = false
         geocoder.cancelGeocode()
+        lastGeocodedLocation = nil
         isWorking = false
         if let addressText {
             applyingResolvedAddress = true
@@ -60,7 +76,9 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
             applyingResolvedAddress = false
         }
         location = resolved
+        fixSequence += 1
         fixedAt = nil
+        self.areaName = (areaName?.isEmpty == false) ? areaName : nil
         errorMessage = nil
         accessOff = false
         self.label = label
@@ -107,9 +125,15 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
         }
         generation = UUID()
         let current = generation
+        locationTimeout?.cancel()
+        locationTimeout = nil
+        stopFollowingUpdates()
+        followsDeviceLocation = false
         geocoder.cancelGeocode()
+        lastGeocodedLocation = nil
         deviceGeneration = nil
         location = nil
+        areaName = nil
         errorMessage = nil
         isWorking = true
         do {
@@ -121,8 +145,10 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
                 return
             }
             location = RequestLocation(latitude: coordinate.latitude, longitude: coordinate.longitude, precision: .coarse)
+            fixSequence += 1
             accessOff = false
             fixedAt = nil
+            areaName = [match.locality, match.administrativeArea].compactMap { $0 }.joined(separator: ", ")
             label = [match.name, match.locality, match.administrativeArea].compactMap { $0 }.joined(separator: ", ")
         } catch {
             guard generation == current else { return }
@@ -140,47 +166,161 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
 
     func useDeviceLocation() {
         generation = UUID()
-        deviceGeneration = generation
+        let current = generation
+        deviceGeneration = current
+        followsDeviceLocation = true
+        locationTimeout?.cancel()
+        locationTimeout = nil
         geocoder.cancelGeocode()
-        location = nil
         errorMessage = nil
         accessOff = false
-        isWorking = true
+
         switch manager.authorizationStatus {
-        case .notDetermined: manager.requestWhenInUseAuthorization()
-        case .authorizedAlways, .authorizedWhenInUse: manager.requestLocation()
-        default: denied()
+        case .notDetermined:
+            location = nil
+            areaName = nil
+            isWorking = true
+            manager.requestWhenInUseAuthorization()
+            scheduleLocationTimeout(for: current)
+        case .authorizedAlways, .authorizedWhenInUse:
+            // If CoreLocation already has a recent valid fix, deliver it immediately without
+            // clearing state or risking a stalled requestLocation() callback.
+            if let existing = manager.location,
+               existing.horizontalAccuracy >= 0,
+               abs(existing.timestamp.timeIntervalSinceNow) < Self.maxFixAge {
+                applyDeviceFix(existing, explicit: true)
+                startFollowingUpdates()
+                return
+            }
+            location = nil
+            areaName = nil
+            isWorking = true
+            // Restarting startUpdatingLocation() always triggers a fresh callback and never
+            // hits CoreLocation's "Ignoring requestLocation due to ongoing location" drop.
+            stopFollowingUpdates()
+            startFollowingUpdates()
+            scheduleLocationTimeout(for: current)
+        default:
+            denied()
         }
     }
-    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        guard deviceGeneration == generation else { return }
+
+    /// Quietly keeps the displayed area in sync with the device while the app is open,
+    /// without prompting for permission if the user has not already granted it.
+    func startFollowingIfAuthorized() {
+        guard followsDeviceLocation else { return }
         switch manager.authorizationStatus {
-        case .authorizedAlways, .authorizedWhenInUse: manager.requestLocation()
-        case .denied, .restricted: denied()
+        case .authorizedAlways, .authorizedWhenInUse:
+            startFollowingUpdates()
+        default:
+            break
+        }
+    }
+
+    func pauseFollowing() {
+        locationTimeout?.cancel()
+        locationTimeout = nil
+        stopFollowingUpdates()
+    }
+
+    private func scheduleLocationTimeout(for token: UUID) {
+        locationTimeout?.cancel()
+        locationTimeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            guard let self, !Task.isCancelled, self.deviceGeneration == token else { return }
+            self.deviceGeneration = nil
+            self.isWorking = false
+            self.errorMessage = "Couldn’t get your location right now. Enter an address below to continue."
+        }
+    }
+
+    private func startFollowingUpdates() {
+        guard !isFollowing else { return }
+        isFollowing = true
+        manager.startUpdatingLocation()
+    }
+
+    private func stopFollowingUpdates() {
+        guard isFollowing else { return }
+        isFollowing = false
+        manager.stopUpdatingLocation()
+    }
+
+    private func applyDeviceFix(_ fix: CLLocation, explicit: Bool) {
+        if explicit {
+            deviceGeneration = nil
+            locationTimeout?.cancel()
+            locationTimeout = nil
+            isWorking = false
+        }
+        let movedFar = lastGeocodedLocation.map { fix.distance(from: $0) >= 350 } ?? true
+        location = RequestLocation(latitude: fix.coordinate.latitude, longitude: fix.coordinate.longitude, precision: .coarse)
+        fixSequence += 1
+        fixedAt = fix.timestamp
+        label = "Current approximate location"
+        errorMessage = nil
+        accessOff = false
+        guard movedFar || areaName == nil else { return }
+        lastGeocodedLocation = fix
+        let current = generation
+        geocoder.cancelGeocode()
+        Task { [weak self] in
+            guard let self else { return }
+            if let placemark = try? await self.geocoder.reverseGeocodeLocation(fix).first,
+               self.generation == current {
+                let city = [placemark.locality, placemark.administrativeArea]
+                    .compactMap { $0 }
+                    .joined(separator: ", ")
+                if !city.isEmpty {
+                    self.areaName = city
+                }
+            }
+        }
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        switch manager.authorizationStatus {
+        case .authorizedAlways, .authorizedWhenInUse:
+            if deviceGeneration == generation {
+                stopFollowingUpdates()
+                startFollowingUpdates()
+            } else if followsDeviceLocation {
+                startFollowingUpdates()
+            }
+        case .denied, .restricted:
+            stopFollowingUpdates()
+            if deviceGeneration == generation { denied() }
         default: break
         }
     }
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard deviceGeneration == generation else { return }
-        deviceGeneration = nil
-        isWorking = false
+        let isExplicitRequest = (deviceGeneration == generation)
+        guard isExplicitRequest || (followsDeviceLocation && isFollowing) else { return }
         guard let fix = locations.last, fix.horizontalAccuracy >= 0,
-              abs(fix.timestamp.timeIntervalSinceNow) < 120 else {
-            errorMessage = "A current location is unavailable. Enter an address below."
+              abs(fix.timestamp.timeIntervalSinceNow) < Self.maxFixAge else {
+            if isExplicitRequest {
+                deviceGeneration = nil
+                locationTimeout?.cancel()
+                locationTimeout = nil
+                isWorking = false
+                errorMessage = "A current location is unavailable. Enter an address below."
+            }
             return
         }
-        location = RequestLocation(latitude: fix.coordinate.latitude, longitude: fix.coordinate.longitude, precision: .coarse)
-        fixedAt = fix.timestamp
-        label = "Current approximate location"
+        applyDeviceFix(fix, explicit: isExplicitRequest)
     }
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         guard deviceGeneration == generation else { return }
         deviceGeneration = nil
+        locationTimeout?.cancel()
+        locationTimeout = nil
         isWorking = false
         errorMessage = "Location is unavailable. Enter an address below to continue."
     }
     private func denied() {
         deviceGeneration = nil
+        locationTimeout?.cancel()
+        locationTimeout = nil
         isWorking = false
         accessOff = true
         errorMessage = "Location access is off. You can still search by entering an address below."
@@ -241,13 +381,17 @@ final class AddressAutocompleteModel: NSObject, ObservableObject, MKLocalSearchC
                 return false
             }
             let display = Self.formattedLabel(from: completion, placemark: item.placemark)
+            let cityState = [item.placemark.locality, item.placemark.administrativeArea]
+                .compactMap { $0 }
+                .joined(separator: ", ")
             suppressNextQuery = true
             suggestions = []
             completer.cancel()
             location.setResolvedLocation(label: display,
                                          latitude: coordinate.latitude,
                                          longitude: coordinate.longitude,
-                                         addressText: display)
+                                         addressText: display,
+                                         areaName: cityState.isEmpty ? nil : cityState)
             return true
         } catch {
             errorMessage = "Couldn’t look up that address right now. Try again."
@@ -338,6 +482,8 @@ struct AddressAutocompleteField: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .multilineTextAlignment(.leading)
+                        .accessibilityElement(children: .combine)
                         .disabled(disabled || autocomplete.resolving)
                         .accessibilityIdentifier("address-suggestion-\(index)")
                         if index < autocomplete.suggestions.count - 1 {
@@ -347,7 +493,7 @@ struct AddressAutocompleteField: View {
                 }
                 .background(PlugTokens.Color.card, in: RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous)
-                    .strokeBorder(PlugTokens.Color.rule300, lineWidth: PlugShape.rule))
+                    .strokeBorder(PlugTokens.Color.rule200, lineWidth: PlugShape.rule))
                 .accessibilityIdentifier("address-suggestions")
             }
         }

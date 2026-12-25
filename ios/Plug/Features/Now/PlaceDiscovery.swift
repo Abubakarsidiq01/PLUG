@@ -92,7 +92,7 @@ struct PlaceDirectory: View {
             if !places.isEmpty {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Places now").font(.system(.title, design: .serif, weight: .bold))
+                        Text("Places now").plugText(.title)
                             .accessibilityAddTraits(.isHeader)
                         Label("Live Scouts", systemImage: "person.2.wave.2")
                             .plugText(.caption)
@@ -100,7 +100,7 @@ struct PlaceDirectory: View {
                     }
                     Spacer()
                     Button(action: search) {
-                        Text("See all").font(.headline).frame(minHeight: 44)
+                        Text("See all").plugText(.bodySmall).fontWeight(.semibold).frame(minHeight: PlugTokens.minTouchTarget)
                     }
                     .foregroundStyle(PlugTokens.Color.brandGreen)
                 }
@@ -124,7 +124,7 @@ struct PlaceDirectory: View {
             }
             if !nearby.isEmpty {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Nearby in Maps").font(.system(.title2, design: .serif, weight: .bold))
+                    Text("Nearby in Maps").plugText(.title2)
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
                     Text("Apple Maps").plugText(.caption).foregroundStyle(PlugTokens.Color.ink600)
@@ -160,9 +160,9 @@ struct PlaceDirectory: View {
 
     private var browseAllRow: some View {
         Button(action: search) {
-            HStack(alignment: .center, spacing: 14) {
+            HStack(alignment: .center, spacing: PlugTokens.Space.s4) {
                 SymbolTile(name: "mappin.and.ellipse", size: 52)
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
                     Text("Browse all places").plugText(.title2)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("Pick a place, choose what to check, and ask people nearby.")
@@ -171,13 +171,13 @@ struct PlaceDirectory: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.footnote.weight(.medium))
                     .foregroundStyle(PlugTokens.Color.brandGreen)
                     .accessibilityHidden(true)
             }
             .multilineTextAlignment(.leading)
             .foregroundStyle(PlugTokens.Color.ink900)
-            .padding(.vertical, 12)
+            .padding(.vertical, PlugTokens.Space.s3)
             .contentShape(Rectangle())
         }
         .buttonStyle(PlugPressStyle())
@@ -194,7 +194,7 @@ struct PlaceDirectory: View {
                 HStack(alignment: .center, spacing: 8) {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(name)
-                            .font(.system(.title3, design: .serif, weight: .bold))
+                            .plugText(.title3)
                             .fixedSize(horizontal: false, vertical: true)
                         Text(detail.isEmpty ? "Tap to check" : detail)
                             .font(.subheadline)
@@ -275,11 +275,12 @@ private struct HourlyChart: View {
                 ForEach(0..<24, id: \.self) { index in
                     let height = level(index).map { CGFloat($0 + 1) * 76 / CGFloat(topic.options.count) } ?? 0
                     let focus = index == (selected ?? current)
-                    VStack(spacing: 4) {
-                        RoundedRectangle(cornerRadius: 3)
+                    VStack(spacing: PlugTokens.Space.s1) {
+                        RoundedRectangle(cornerRadius: PlugTokens.Radius.badge / 2, style: .continuous)
                             .fill(PlugTokens.Color.brandGreen.opacity(focus ? 1 : 0.38))
                             .frame(height: height)
-                        Capsule().fill(index == current ? PlugTokens.Color.brandGreen : PlugTokens.Color.rule300)
+                        RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                            .fill(index == current ? PlugTokens.Color.brandGreen : PlugTokens.Color.rule300)
                             .frame(height: 3)
                     }
                 }
@@ -375,7 +376,7 @@ struct VisitWatch: View {
             if topic.hasHistory {
                 PlugDivider()
                 Text(topic == .busy ? "Typical crowd by hour" : "Typical wait by hour")
-                    .font(.system(.title3, design: .serif, weight: .bold))
+                    .plugText(.title2)
                 if let levels, !levels.isEmpty {
                     TimelineView(.everyMinute) { context in
                         HourlyChart(levels: levels, topic: topic, now: context.date)

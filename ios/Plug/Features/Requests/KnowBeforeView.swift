@@ -206,7 +206,7 @@ struct KnowBeforeSheet: View {
                 await search.load(near: near, only: kind)
             }
         }
-        .tint(PlugTokens.Color.ink900)
+        .tint(PlugTokens.Color.brandGreen)
         .knowBeforePresentation()
         .onAppear { if query.isEmpty { query = initialQuery } }
     }
@@ -242,6 +242,7 @@ struct KnowBeforeSheet: View {
             ZStack(alignment: .leading) {
                 if query.isEmpty {
                     Text("Search a place, or type its name").plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
+                        .fixedSize(horizontal: false, vertical: true)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
                 TextField("", text: $query)
@@ -268,7 +269,8 @@ struct KnowBeforeSheet: View {
         }
         .padding(.leading, PlugTokens.Space.s4)
         .frame(minHeight: PlugShape.buttonHeight)
-        .background(PlugTokens.Color.sunk, in: shape)
+        .background(PlugTokens.Color.card, in: shape)
+        .overlay(shape.strokeBorder(PlugTokens.Color.ruleControl, lineWidth: PlugShape.rule))
     }
 
     /// The plain fallback: the name exactly as typed, for when Apple Maps has no match.
@@ -415,7 +417,7 @@ struct KnowBeforeQuestion: View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
             VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
                 SymbolTile(name: PlaceKind.resolve(mapItem?.name ?? place, category: PlaceSearch.name(mapItem?.pointOfInterestCategory)).rawValue, size: 56)
-                Text(place).font(.system(.largeTitle, design: .serif, weight: .bold))
+                Text(place).plugText(.display)
                 Text("What do you want to know?").plugText(.title3)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
@@ -505,7 +507,7 @@ struct ExampleAskSheet: View {
             .knowBeforePage()
             .knowBeforeChrome(title) { dismiss() }
         }
-        .tint(PlugTokens.Color.ink900)
+        .tint(PlugTokens.Color.brandGreen)
         .knowBeforePresentation()
         .sensoryFeedback(.selection, trigger: text) { old, new in asks.contains(new) && old != new }
     }
@@ -591,6 +593,7 @@ private struct AskTextBox: View {
             ZStack(alignment: .topLeading) {
                 if text.isEmpty {
                     Text(placeholder).plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
+                        .fixedSize(horizontal: false, vertical: true)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
                 TextField("", text: $text, axis: .vertical)
@@ -605,7 +608,9 @@ private struct AskTextBox: View {
                     }
             }
             .padding(PlugTokens.Space.s4)
-            .background(PlugTokens.Color.sunk, in: shape)
+            .background(PlugTokens.Color.card, in: shape)
+            .overlay(shape.strokeBorder(focus.wrappedValue ? PlugTokens.Color.brandGreen : PlugTokens.Color.ruleControl,
+                                        lineWidth: focus.wrappedValue ? PlugShape.focusRule : PlugShape.rule))
             .overlay(shape.strokeBorder(focus.wrappedValue ? PlugTokens.Color.brandGreen : .clear, lineWidth: PlugShape.focusRule))
             if text.unicodeScalars.count > limit - 60 {
                 caption("\(text.unicodeScalars.count) of \(limit) characters")

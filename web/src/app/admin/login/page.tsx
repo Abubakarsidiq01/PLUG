@@ -12,9 +12,9 @@ const messages: Record<string, string> = {
   check: "Enter your email and password.",
   code: "That code is not right. Check the email and try again.",
   expired: "That sign-in ran out. Start again.",
-  limited: "Too many attempts. Wait 15 minutes, then try again.",
+  limited: "Too many attempts. Wait 15 minutes and try again.",
   unavailable: "Staff sign-in is not available right now, because the server cannot send email.",
-  server: "The PLUG server did not answer. Try again.",
+  server: "The PLUG server didn’t respond. Please try again.",
 };
 
 function Closed() {
@@ -22,11 +22,12 @@ function Closed() {
     <main className="notice-page">
       <div className="container">
         <div className="card notice-card">
+          <p className="overline">Admin</p>
           <h1 className="title1">Admin access is not available yet</h1>
           <p>
-            This console is reserved for authorized PLUG staff. Admin sign-in will
-            require server verification and multi-factor authentication before access
-            is enabled. Guest and member accounts cannot open the console.
+            This console is only for authorized PLUG staff. Sign-in requires server
+            verification and multi-factor authentication before access is turned on.
+            Guest and member accounts don’t have access.
           </p>
           <p className="notice-actions"><Link href="/" className="text-link">Back to home</Link></p>
         </div>
@@ -48,10 +49,11 @@ export default async function AdminLogin({ searchParams }: PageProps<"/admin/log
   return (
     <main className="notice-page">
       <div className="container">
-        <div className="card notice-card">
+        <div className="card notice-card notice-card-narrow">
+          <p className="overline">Admin</p>
           <h1 className="title1">{codeStep ? "Enter your code" : "Staff sign in"}</h1>
-          {accepted === "1" && !message ? <p role="status">Your staff account is ready. Sign in below.</p> : null}
-          {signedOut === "1" && !message ? <p role="status">You are signed out.</p> : null}
+          {accepted === "1" && !message ? <p className="form-status" role="status">Your staff account is ready. Sign in below.</p> : null}
+          {signedOut === "1" && !message ? <p className="form-status" role="status">You are signed out.</p> : null}
           {message ? (
             <p className="form-error" role="alert">
               {message}
@@ -60,7 +62,7 @@ export default async function AdminLogin({ searchParams }: PageProps<"/admin/log
           ) : null}
           {codeStep ? (
             <>
-              <p>If the email and password were right, a six-digit code is on its way to your inbox. It works for 10 minutes.</p>
+              <p>If that email and password matched, a six-digit code is headed to your inbox. It expires in 10 minutes.</p>
               <form action={verifyLogin} className="form-stack">
                 <label className="field">
                   <span className="field-label">Six-digit code</span>
@@ -68,11 +70,11 @@ export default async function AdminLogin({ searchParams }: PageProps<"/admin/log
                 </label>
                 <SubmitButton className="button button-primary" pendingLabel="Signing in…">Sign in</SubmitButton>
               </form>
-              <p><Link className="text-link" href="/admin/login" prefetch={false}>Start again</Link></p>
+              <p className="notice-link-row"><Link className="text-link" href="/admin/login" prefetch={false}>Start again</Link></p>
             </>
           ) : (
             <>
-              <p>For PLUG staff only. Guest and member accounts cannot open the console.</p>
+              <p>For authorized PLUG staff only. Guest and member accounts can’t open the console.</p>
               <form action={startLogin} className="form-stack">
                 <label className="field">
                   <span className="field-label">Email</span>

@@ -14,6 +14,12 @@ const messages = {
   saved: "Decision recorded.",
 };
 
+const refreshTarget = {
+  rating: { href: "/admin/ratings", label: "Refresh ratings" },
+  report: { href: "/admin/reports", label: "Refresh open reports" },
+  recovery: { href: "/admin/recovery", label: "Refresh stalled requests" },
+} as const;
+
 export function ReviewDecision({ caseId, revision, kind = "rating" }: {
   caseId: string; revision: number; kind?: "rating" | "report" | "recovery";
 }) {
@@ -26,18 +32,24 @@ export function ReviewDecision({ caseId, revision, kind = "rating" }: {
   const [receipt, setReceipt] = useState<Receipt>();
   const retry = useRef("");
   const reset = () => { retry.current = ""; setStatus(undefined); setSent(false); };
-  if (receipt) return (
-    <div className="card form-stack" style={{ overflowWrap: "anywhere" }}>
-      <p role="status">{recovery ? "Routing retry recorded." : "Decision recorded."}</p>
-      <p>{receipt.before} → {receipt.after} · {receipt.actor_id}</p>
-      <p>{receipt.reason}</p>
-      <p className="inspector-note">{receipt.event_id} · {new Date(receipt.recorded_at).toUTCString()}</p>
-      <p className="inspector-note">Trace {receipt.trace}</p>
-      {recovery ? <Link href="/admin/recovery" prefetch={false}>Refresh stalled requests</Link> : <Link href="/admin/reports" prefetch={false}>Refresh open reports</Link>}
-    </div>
-  );
+  const isError = status !== undefined && status !== "sent" && status !== "saved";
+
+  if (receipt) {
+    const refresh = refreshTarget[kind];
+    return (
+      <div className="form-stack receipt-panel">
+        <p className="form-status" role="status">{recovery ? "Routing retry recorded." : "Decision recorded."}</p>
+        <p>{receipt.before} → {receipt.after} · {receipt.actor_id}</p>
+        <p>{receipt.reason}</p>
+        <p className="queue-meta">{receipt.event_id} · {new Date(receipt.recorded_at).toUTCString()}</p>
+        <p className="queue-meta">Trace {receipt.trace}</p>
+        <p><Link className="text-link" href={refresh.href} prefetch={false}>{refresh.label}</Link></p>
+      </div>
+    );
+  }
+
   return (
-    <form className="card form-stack staff-invite" onSubmit={async event => {
+    <form className="form-stack decision-form" onSubmit={async event => {
       event.preventDefault();
       if (busy) return;
       const data = new FormData(event.currentTarget);
@@ -52,25 +64,39 @@ export function ReviewDecision({ caseId, revision, kind = "rating" }: {
       } catch { setStatus("failed"); }
       finally { setBusy(false); }
     }}>
-      {recovery ? <label>
-        <input required type="checkbox" name="outcome" value="retry_routing" onChange={reset} disabled={busy} />
-        Retry routing for this request
-      </label> : <fieldset className="role-choice">
-        <legend>Decision about the {kind}</legend>
-        <label><input required type="radio" name="outcome" value={report ? "substantiated" : "uphold"} onChange={reset} disabled={busy} /> {report ? "Substantiate report" : "Uphold and count"}</label>
-        <label><input required type="radio" name="outcome" value={report ? "dismissed" : "overturn"} onChange={reset} disabled={busy} /> {report ? "Dismiss report" : "Overturn and exclude"}</label>
-      </fieldset>}
-      <label className="field">Reason for the audit record
+      {recovery ? (
+        <label className="checkbox-row">
+          <input required type="checkbox" name="outcome" value="retry_routing" onChange={reset} disabled={busy} />
+          <span>Retry routing for this request</span>
+        </label>
+      ) : (
+        <fieldset className="role-choice">
+          <legend className="field-label">Decision about the {kind}</legend>
+          <label><input required type="radio" name="outcome" value={report ? "substantiated" : "uphold"} onChange={reset} disabled={busy} /> <span>{report ? "Substantiate report" : "Uphold and count"}</span></label>
+          <label><input required type="radio" name="outcome" value={report ? "dismissed" : "overturn"} onChange={reset} disabled={busy} /> <span>{report ? "Dismiss report" : "Overturn and exclude"}</span></label>
+        </fieldset>
+      )}
+      <label className="field">
+        <span className="field-label">Reason for the audit record</span>
         <textarea required className="field-input" name="reason" maxLength={500} onChange={reset} disabled={busy} />
       </label>
-      {sent && <label className="field">Approval token
-        <input className="field-input" type="password" autoComplete="one-time-code" name="proof" required disabled={busy} />
-      </label>}
-      {status && <p role="status">{messages[status]}</p>}
-      <button type="submit" className="button button-primary" disabled={busy || status === "saved" || status === "stale"}>
-        {busy ? "Checking…" : sent ? (recovery ? "Retry routing" : "Record decision") : "Email approval token"}
-      </button>
-      {sent && <button type="button" className="button button-secondary" disabled={busy} onClick={reset}>Start over</button>}
+      {sent && (
+        <label className="field">
+          <span className="field-label">Approval token</span>
+          <input className="field-input" type="password" autoComplete="one-time-code" name="proof" required disabled={busy} />
+        </label>
+      )}
+      {status && (
+        <p className={isError ? "form-error" : "form-status"} role="status">
+          {messages[status]}
+        </p>
+      )}
+      <div className="inline-actions">
+        <button type="submit" className="button button-primary" disabled={busy || status === "saved" || status === "stale"}>
+          {busy ? "Checking…" : sent ? (recovery ? "Retry routing" : "Record decision") : "Email approval token"}
+        </button>
+        {sent && <button type="button" className="button button-secondary" disabled={busy} onClick={reset}>Start over</button>}
+      </div>
     </form>
   );
 }
