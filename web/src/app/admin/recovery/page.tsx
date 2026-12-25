@@ -9,6 +9,12 @@ import { ReviewDecision } from "../ratings/review-decision";
 
 export const metadata = { title: { absolute: "Request recovery — PLUG" } };
 
+const timeFormat = new Intl.DateTimeFormat("en-US", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "UTC",
+});
+
 export default async function RecoveryQueue({ searchParams }: PageProps<"/admin/recovery">) {
   await connection();
   if (process.env.PLUG_REQUEST_RECOVERY_ENABLED !== "true") notFound();
@@ -30,16 +36,19 @@ export default async function RecoveryQueue({ searchParams }: PageProps<"/admin/
         </div>
       </div>
       <div className="container inspector-body">
-        {!queue.ok ? <p role="alert">{queue.status === 403 ? "An owner account is required." : "The queue is unavailable."}</p>
-          : !queue.data.length ? <p>No stalled requests are eligible for a retry.</p>
-          : queue.data.map(item => (
-            <section className="inspector-section" key={item.request_id + item.revision}>
-              <h2 className="title2" style={{ overflowWrap: "anywhere" }}>{item.request_id}</h2>
-              <p>Submitted · Last updated <time dateTime={item.updated_at}>{new Date(item.updated_at).toUTCString()}</time></p>
-              <p>Retry before <time dateTime={item.retry_before}>{new Date(item.retry_before).toUTCString()}</time></p>
-              <ReviewDecision kind="recovery" caseId={item.request_id} revision={item.revision} />
-            </section>
-          ))}
+        {!queue.ok ? (
+          <p className="form-error" role="alert">{queue.status === 403 ? "An owner account is required." : "The queue is unavailable."}</p>
+        ) : !queue.data.length ? (
+          <p className="card inspector-empty">No stalled requests are eligible for a retry.</p>
+        ) : queue.data.map(item => (
+          <section className="card queue-card" key={item.request_id + item.revision}>
+            <h2 className="title2">Stalled request</h2>
+            <p className="queue-meta"><code>{item.request_id}</code></p>
+            <p className="queue-meta">Submitted · Last updated <time dateTime={item.updated_at}>{timeFormat.format(new Date(item.updated_at))} UTC</time></p>
+            <p className="queue-meta">Retry before <time dateTime={item.retry_before}>{timeFormat.format(new Date(item.retry_before))} UTC</time></p>
+            <ReviewDecision kind="recovery" caseId={item.request_id} revision={item.revision} />
+          </section>
+        ))}
       </div>
     </main>
   );

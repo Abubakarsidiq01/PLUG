@@ -9,6 +9,17 @@ import { ReviewDecision } from "../ratings/review-decision";
 
 export const metadata = { title: { absolute: "Safety reports — PLUG" } };
 
+const timeFormat = new Intl.DateTimeFormat("en-US", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "UTC",
+});
+
+function formatLabel(value: string) {
+  const words = value.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 export default async function ReportsQueue({ searchParams }: PageProps<"/admin/reports">) {
   await connection();
   if (process.env.PLUG_ACCOUNT_SAFETY_ENABLED !== "true") notFound();
@@ -30,16 +41,18 @@ export default async function ReportsQueue({ searchParams }: PageProps<"/admin/r
         </div>
       </div>
       <div className="container inspector-body">
-        {!queue.ok ? <p role="alert">{queue.status === 403 ? "An owner account is required." : "The queue is unavailable."}</p>
-          : !queue.data.length ? <p>No reports need review.</p>
-          : queue.data.map(item => (
-            <section className="inspector-section" key={item.case_id + item.revision}>
-              <h2 className="title2">{item.category} · {item.subject.replace("_", " ")}</h2>
-              <p className="inspector-note">Case {item.case_id} · <time dateTime={item.submitted_at}>{new Date(item.submitted_at).toUTCString()}</time></p>
-              <p style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{item.detail || "No details supplied."}</p>
-              <ReviewDecision kind="report" caseId={item.case_id} revision={item.revision} />
-            </section>
-          ))}
+        {!queue.ok ? (
+          <p className="form-error" role="alert">{queue.status === 403 ? "An owner account is required." : "The queue is unavailable."}</p>
+        ) : !queue.data.length ? (
+          <p className="card inspector-empty">No reports need review.</p>
+        ) : queue.data.map(item => (
+          <section className="card queue-card" key={item.case_id + item.revision}>
+            <h2 className="title2">{formatLabel(item.category)} · {formatLabel(item.subject)}</h2>
+            <p className="queue-meta">Case {item.case_id} · <time dateTime={item.submitted_at}>{timeFormat.format(new Date(item.submitted_at))} UTC</time></p>
+            <p className="queue-body-text">{item.detail || "No details supplied."}</p>
+            <ReviewDecision kind="report" caseId={item.case_id} revision={item.revision} />
+          </section>
+        ))}
       </div>
     </main>
   );

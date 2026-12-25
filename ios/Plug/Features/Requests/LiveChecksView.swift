@@ -187,12 +187,12 @@ struct LiveChecksView: View {
                 if let selection {
                     HStack(spacing: 14) {
                         SymbolTile(name: PlaceKind.resolve(selection.place.name).rawValue, size: 56)
-                        Text(selection.place.name).font(.system(.largeTitle, design: .serif, weight: .bold))
+                        Text(selection.place.name).plugText(.display)
                             .accessibilityAddTraits(.isHeader)
                     }
                     PlugDivider()
                 } else {
-                    Text("Now").font(.system(.largeTitle, design: .serif, weight: .bold))
+                    Text("Now").plugText(.hero)
                         .accessibilityAddTraits(.isHeader)
                 }
                 if !notice.isEmpty { Text(notice).plugText(.body).accessibilityIdentifier("live-notice") }
@@ -219,17 +219,28 @@ struct LiveChecksView: View {
                     .buttonStyle(PlugButtonStyle(kind: .outline))
                     .accessibilityIdentifier("open-scout")
                 } else if loaded && selection == nil {
-                    Text("Scouts are verified members who earn credits for answering quick crowd and wait-time checks nearby. Sign in to join as a Scout.")
+                    Text("Scouts are signed-in members who answer quick crowd and wait-time checks nearby. Sign in to join as a Scout.")
                         .plugText(.bodySmall)
                         .foregroundStyle(PlugTokens.Color.ink600)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if working { ProgressView().accessibilityLabel("Updating") }
             }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(PlugTokens.Space.s6)
             .disabled(working)
         }
         .background(PlugTokens.Color.paper)
+        .overlay(alignment: .top) {
+            if selection == nil {
+                GeometryReader { proxy in
+                    PlugTokens.Color.paper
+                        .frame(height: proxy.safeAreaInsets.top)
+                        .offset(y: -proxy.safeAreaInsets.top)
+                }
+                .allowsHitTesting(false)
+            }
+        }
+        .toolbar(selection == nil ? .hidden : .visible, for: .navigationBar)
         .navigationTitle("Now").navigationBarTitleDisplayMode(.inline)
         .task {
             if !loaded || (selection == nil && UserDefaults.standard.string(forKey: recoveryKey) != check?.checkId) {
@@ -279,12 +290,17 @@ struct LiveChecksView: View {
                         choseTopic = true
                         Task { await run { result = try await service.nowResult(place, topic: option) } }
                     } label: {
+                        let shape = RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous)
                         Label(option.label, systemImage: option.symbol)
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .plugText(.bodySmall).fontWeight(.semibold)
+                            .frame(maxWidth: .infinity, minHeight: PlugTokens.minTouchTarget + PlugTokens.Space.s1)
                             .foregroundStyle(active ? PlugTokens.Color.paper : PlugTokens.Color.ink900)
-                            .background(active ? PlugTokens.Color.brandGreen : PlugTokens.Color.sunk,
-                                        in: RoundedRectangle(cornerRadius: 12))
+                            .background(active ? PlugTokens.Color.brandGreen : PlugTokens.Color.sunk, in: shape)
+                            .overlay {
+                                if !active {
+                                    shape.strokeBorder(PlugTokens.Color.ruleControl, lineWidth: PlugShape.rule)
+                                }
+                            }
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("check-topic-" + option.rawValue)
@@ -458,15 +474,15 @@ struct LiveChecksView: View {
             let answer = result.currentAnswer(at: now)
             if selection != nil {
                 HStack {
-                    Text(reportTitle).font(.system(.title2, design: .serif, weight: .bold))
+                    Text(reportTitle).plugText(.title2)
                     Spacer()
                     TruthBadge(label: answer?.truthLabel ?? .unknown)
                 }
             }
             if let answer {
                 PlugFlowLayout(spacing: 10) {
-                    Text(answer.value).font(.system(.largeTitle, design: .serif, weight: .bold))
-                        .foregroundStyle(PlugTokens.Color.brandGreen)
+                    Text(answer.value).plugText(.display)
+                        .foregroundStyle(PlugTokens.Color.ink900)
                     if selection == nil { TruthBadge(label: answer.truthLabel) }
                 }
                 if let date = answer.sources.map(\.answeredAt).max(), selection != nil {
@@ -616,10 +632,10 @@ struct ScoutView: View {
                 }
             }
             .disabled(working)
-            .frame(maxWidth: .infinity, alignment: .leading).padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(PlugTokens.Space.s6)
         }
         .background(PlugTokens.Color.paper)
-        .navigationTitle("Now").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Scout").navigationBarTitleDisplayMode(.inline)
         .task(id: phase) {
             guard phase == .active else { return }
             while !Task.isCancelled {
@@ -655,12 +671,17 @@ struct ScoutView: View {
     }
 
     @ViewBuilder private var enrollment: some View {
-        Text("Answer questions about public places within 500 metres. We use your approximate location once to find places. Your availability expires after 10 minutes.").plugText(.body)
-        Text("People see your initials and when you answered.").plugText(.bodySmall)
-        TextField("Your initials", text: $initials).textInputAutocapitalization(.characters)
-            .autocorrectionDisabled().textFieldStyle(.roundedBorder).frame(minHeight: 44)
+        Text("Answer questions about public places within 500 meters. We use your approximate location once to find places. Your availability expires after 10 minutes.")
+            .plugText(.body)
+            .fixedSize(horizontal: false, vertical: true)
+        Text("People see your initials and when you answered.")
+            .plugText(.bodySmall)
+            .fixedSize(horizontal: false, vertical: true)
+        PlugTextField(title: "Your initials", text: $initials,
+                      error: !initials.isEmpty && !validInitials ? "Enter 1 to 3 letters, A to Z." : nil)
+            .textInputAutocapitalization(.characters)
+            .autocorrectionDisabled()
             .accessibilityIdentifier("scout-initials")
-        if !initials.isEmpty && !validInitials { Text("Enter 1 to 3 letters, A to Z.").plugText(.bodySmall) }
         if let fix = location.location, location.fixedAt != nil, !location.isStale() {
             Button("Be a Scout for 10 minutes") {
                 Task { await run {

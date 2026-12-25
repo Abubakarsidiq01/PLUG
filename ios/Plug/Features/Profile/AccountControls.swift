@@ -12,7 +12,10 @@ struct AccountControls: View {
                     Toggle("Request updates", isOn: choices.requestUpdates)
                     Toggle("Provider matches", isOn: choices.providerMatches)
                     Toggle("Scout tasks", isOn: choices.scoutTasks)
-                    Text("These choices apply to your account. Remote alerts are not available in this pilot. Local alerts have a separate mute switch.")
+                    Text("These choices apply to your account. Remote alerts aren’t available in this pilot. Local alerts have a separate mute switch.")
+                        .plugText(.bodySmall)
+                        .foregroundStyle(PlugTokens.Color.ink600)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             NavigationLink("Blocks on this iPhone") {
@@ -23,7 +26,10 @@ struct AccountControls: View {
                     SettingsEditor(title: "Profile visibility", load: { try await service.privacy() },
                                    save: { try await service.privacy($0, key: $1) }) { privacy in
                         Toggle("Show my provider profile", isOn: privacy.profileVisible)
-                        Text("Hiding your profile stops new matches and closes unanswered invitations. Existing bookings remain active.")
+                        Text("Hiding your profile stops new matches and closes unanswered invitations. Existing bookings stay active.")
+                            .plugText(.bodySmall)
+                            .foregroundStyle(PlugTokens.Color.ink600)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -46,17 +52,43 @@ private struct SettingsEditor<Value: Equatable, Fields: View>: View {
     var body: some View {
         Form {
             if let binding = Binding($draft) {
-                fields(binding).disabled(busy)
-                Button("Save changes") { Task { await submit(binding.wrappedValue) } }
-                    .disabled(busy || draft == original)
+                Section {
+                    fields(binding).disabled(busy)
+                    Button("Save changes") { Task { await submit(binding.wrappedValue) } }
+                        .disabled(busy || draft == original)
+                        .foregroundStyle(busy || draft == original ? PlugTokens.Color.ink600 : PlugTokens.Color.brandGreen)
+                        .fontWeight(.medium)
+                }
+                .listRowBackground(PlugTokens.Color.card)
+                .listRowSeparatorTint(PlugTokens.Color.rule200)
             }
-            if busy { ProgressView("Checking settings…") }
+            if busy {
+                ProgressView("Checking settings…")
+                    .plugText(.bodySmall)
+                    .foregroundStyle(PlugTokens.Color.ink600)
+                    .listRowBackground(PlugTokens.Color.card)
+            }
             if let message {
-                Text(message)
-                if draft == nil { Button("Reload settings") { Task { await refresh() } } }
+                Section {
+                    Text(message)
+                        .plugText(.bodySmall)
+                        .foregroundStyle(message == "Changes saved." ? PlugTokens.Color.brandGreen : PlugTokens.Color.alert600)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if draft == nil {
+                        Button("Reload settings") { Task { await refresh() } }
+                            .foregroundStyle(PlugTokens.Color.brandGreen)
+                    }
+                }
+                .listRowBackground(PlugTokens.Color.card)
+                .listRowSeparatorTint(PlugTokens.Color.rule200)
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(PlugTokens.Color.paper)
         .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(PlugTokens.Color.paper, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .task { await refresh() }
     }
 
@@ -149,24 +181,59 @@ private struct LocalBlocks: View {
     var body: some View {
         List {
             Section {
-                if failed { Text("Couldn’t load saved references. Try again after unlocking this iPhone.") }
-                else if entries.isEmpty { Text("No blocks saved on this iPhone.") }
+                if failed {
+                    Text("Couldn’t load saved references. Try again after unlocking this iPhone.")
+                        .plugText(.bodySmall)
+                        .foregroundStyle(PlugTokens.Color.alert600)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if entries.isEmpty {
+                    Text("No blocks saved on this iPhone.")
+                        .plugText(.bodySmall)
+                        .foregroundStyle(PlugTokens.Color.ink600)
+                }
                 ForEach(entries.keys.sorted { (entries[$0] ?? .distantPast) > (entries[$1] ?? .distantPast) }, id: \.self) { ref in
                     Button {
                         selected = Selection(id: ref)
                     } label: {
-                        VStack(alignment: .leading) {
-                            Text(ref.hasPrefix("off_") ? "Provider" : "Requester")
-                            if let date = entries[ref] { Text(date.formatted()) }
-                            Text("Reference ending in " + String(ref.suffix(6))).font(.caption)
+                        HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
+                            VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
+                                Text(ref.hasPrefix("off_") ? "Provider" : "Requester")
+                                    .plugText(.body).fontWeight(.medium)
+                                    .foregroundStyle(PlugTokens.Color.ink900)
+                                if let date = entries[ref] {
+                                    Text(date.formatted(date: .abbreviated, time: .shortened))
+                                        .plugText(.bodySmall)
+                                        .foregroundStyle(PlugTokens.Color.ink600)
+                                }
+                                Text("Reference ending in " + String(ref.suffix(6)))
+                                    .plugText(.caption).monospaced()
+                                    .foregroundStyle(PlugTokens.Color.ink600)
+                            }
+                            Spacer(minLength: PlugTokens.Space.s2)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: PlugTokens.TypeSize.label, weight: .medium))
+                                .foregroundStyle(PlugTokens.Color.ink600)
+                                .accessibilityHidden(true)
                         }
+                        .padding(.vertical, PlugTokens.Space.s1)
+                        .frame(minHeight: PlugTokens.minTouchTarget, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
             } footer: {
                 Text("This list covers blocks saved on this iPhone. Open an entry to check its current status.")
+                    .foregroundStyle(PlugTokens.Color.ink600)
             }
+            .listRowBackground(PlugTokens.Color.card)
+            .listRowSeparatorTint(PlugTokens.Color.rule200)
         }
+        .scrollContentBackground(.hidden)
+        .background(PlugTokens.Color.paper)
         .navigationTitle("Blocks on this iPhone")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(PlugTokens.Color.paper, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .onAppear(perform: reload)
         .sheet(item: $selected, onDismiss: reload) { selection in
             InteractionSafety(service: service, reference: selection.id)
@@ -203,8 +270,13 @@ private struct InteractionSafety: View {
             Form {
                 Section("Report this interaction") {
                     if let receipt {
-                        Text("Report received")
-                        Text(receipt.caseId).textSelection(.enabled)
+                        Label { Text("Report received") } icon: { DrawnCheck(size: 18, circled: true) }
+                            .plugText(.title3)
+                            .foregroundStyle(PlugTokens.Color.brandGreen)
+                        Text(receipt.caseId)
+                            .plugText(.bodySmall).monospaced()
+                            .foregroundStyle(PlugTokens.Color.ink600)
+                            .textSelection(.enabled)
                     } else {
                         Picker("Reason", selection: $category) {
                             ForEach(["unsafe", "harassment", "fraud", "privacy", "other"], id: \.self) {
@@ -212,26 +284,53 @@ private struct InteractionSafety: View {
                             }
                         }
                         TextField("Details (optional)", text: $detail, axis: .vertical)
+                            .plugText(.body)
                         Text("\(detail.unicodeScalars.count) of 500 characters")
+                            .plugText(.caption).monospacedDigit()
+                            .foregroundStyle(detail.unicodeScalars.count > 500 ? PlugTokens.Color.alert600 : PlugTokens.Color.ink600)
                         Button("Send report") { Task { await report() } }
+                            .fontWeight(.medium)
+                            .foregroundStyle(detail.unicodeScalars.count > 500 ? PlugTokens.Color.ink600 : PlugTokens.Color.brandGreen)
                             .disabled(detail.unicodeScalars.count > 500)
                     }
                 }
+                .listRowBackground(PlugTokens.Color.card)
+                .listRowSeparatorTint(PlugTokens.Color.rule200)
                 Section {
                     if let block {
                         Button(block.blocked ? "Unblock" : "Block", role: .destructive) { confirm = true }
                     } else {
                         Button("Check block status") { Task { await refresh() } }
+                            .foregroundStyle(PlugTokens.Color.brandGreen)
                     }
                 } footer: {
-                    Text("Blocking stops future matches and pending invitations. Confirmed bookings remain active. Reporting is separate.")
+                    Text("Blocking stops future matches and pending invitations. Confirmed bookings stay active. Reporting is separate.")
+                        .foregroundStyle(PlugTokens.Color.ink600)
                 }
-                if let message { Text(message) }
-                if busy { ProgressView() }
+                .listRowBackground(PlugTokens.Color.card)
+                .listRowSeparatorTint(PlugTokens.Color.rule200)
+                if let message {
+                    Section {
+                        Text(message)
+                            .plugText(.bodySmall)
+                            .foregroundStyle(message == "Blocked." || message.hasPrefix("Unblocked.")
+                                             ? PlugTokens.Color.brandGreen : PlugTokens.Color.alert600)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .listRowBackground(PlugTokens.Color.card)
+                }
+                if busy {
+                    ProgressView()
+                        .listRowBackground(PlugTokens.Color.card)
+                }
             }
+            .scrollContentBackground(.hidden)
+            .background(PlugTokens.Color.paper)
             .disabled(busy)
             .navigationTitle("Report or block")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(PlugTokens.Color.paper, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar { Button("Done") { dismiss() }.disabled(busy) }
             .interactiveDismissDisabled(busy)
             .task { await refresh() }
@@ -246,6 +345,9 @@ private struct InteractionSafety: View {
                 Button("Cancel", role: .cancel) {}
             }
         }
+        .tint(PlugTokens.Color.brandGreen)
+        .presentationBackground(PlugTokens.Color.paper)
+        .presentationCornerRadius(PlugShape.sheet)
     }
 
     private func refresh() async {

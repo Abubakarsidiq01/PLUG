@@ -73,10 +73,10 @@ export function SiteFooter() {
         <div className="footer-about">
           <p className="footer-name">PLUG</p>
           <p>
-            Private test in the United States. {" "}
+            Invite-only private test in the US.{" "}
             <a href={`mailto:${CONTACT_EMAIL}`} className="text-link">{CONTACT_EMAIL}</a>
           </p>
-          <p className="footer-fine">© {year} PLUG. Test software; features may change or stop.</p>
+          <p className="footer-fine">© {year} PLUG. Early test software — features may change or pause.</p>
         </div>
         <nav aria-label="Information" className="footer-nav">
           {footerGroups.map((group) => (
