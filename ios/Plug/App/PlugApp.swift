@@ -293,8 +293,9 @@ struct RootView: View {
 }
 
 enum PlugNavigationBar {
-    /// Bar height (48 pt items, hairline, top padding) plus a gap.
-    static let reserved: CGFloat = PlugTokens.Layout.tabReserve
+    /// Bar height (48 pt items, hairline, top padding) plus a gap. The token alone left the last
+    /// control of a long page under the taller bar, so it carries one more step of space.
+    static let reserved: CGFloat = PlugTokens.Layout.tabReserve + PlugTokens.Space.s6
 }
 
 private extension View {
