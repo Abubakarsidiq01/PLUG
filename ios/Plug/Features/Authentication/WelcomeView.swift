@@ -19,7 +19,6 @@ struct WelcomeView: View {
     private var validEmail: Bool {
         emailHint.wholeMatch(of: #/[^@\s]+@[^@\s]+\.[^@\s]+/#) != nil
     }
-    @State private var appleUnavailable = false
     @State private var googlePending = false
     @State private var nonce = SignInNonce()
     @State private var phoneNumber = ""
@@ -218,17 +217,14 @@ struct WelcomeView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 providerChoices
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: PlugTokens.Space.s4) { secondaryActions }
-                    VStack(spacing: PlugTokens.Space.s2) { secondaryActions }
-                }
+                secondaryActions
                 .buttonStyle(.plain)
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(PlugTokens.Color.brandGreen)
             }
         case .email:
             Text("Continue with email").plugText(.title)
-            Text("Use an email linked to a Google account. Google will verify it before you continue.")
+            Text("This signs you in with a Google account. Enter the email linked to it, and Google will verify it before you continue.")
                 .plugText(.body)
                 .foregroundStyle(PlugTokens.Color.ink600)
                 .fixedSize(horizontal: false, vertical: true)
@@ -238,9 +234,6 @@ struct WelcomeView: View {
             Button("Verify with Google") { Task { await handleGoogle() } }
                 .buttonStyle(AuthActionStyle(primary: true))
                 .disabled(!validEmail)
-            Text("Uses your Google account")
-                .plugText(.caption)
-                .foregroundStyle(PlugTokens.Color.ink600)
             backToMethods
         case .phone:
             if phoneEnabled {
@@ -297,15 +290,6 @@ struct WelcomeView: View {
     }
 
     @ViewBuilder private var secondaryActions: some View {
-        Button { Task { await model.continueAsGuest() } } label: {
-            Text("Continue as guest")
-                .frame(minHeight: PlugTokens.minTouchTarget)
-                .contentShape(Rectangle())
-        }
-        .padding(.bottom, lastMethod == "guest" ? PlugTokens.Space.s2 : 0)
-        .overlay(alignment: .bottom) {
-            if lastMethod == "guest" { lastBadge.offset(y: 6).allowsHitTesting(false) }
-        }
         Button { page = .recovery } label: {
             Text("Trouble signing in?")
                 .frame(minHeight: PlugTokens.minTouchTarget)
@@ -342,23 +326,13 @@ struct WelcomeView: View {
                 .frame(maxWidth: .infinity).frame(height: PlugTokens.Space.s12)
                 .clipShape(RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous))
                 .lastUsed(lastMethod == "apple")
-            } else {
-                Button { appleUnavailable = true } label: {
-                    methodLabel("Continue with Apple") { Image(systemName: "apple.logo").font(.title3) }
-                }
-                .buttonStyle(AuthActionStyle(primary: true))
-                .lastUsed(lastMethod == "apple")
-                .alert("Apple sign-in is unavailable in this build", isPresented: $appleUnavailable) {
-                    Button("Continue with Google") { Task { await handleGoogle() } }
-                    Button("Cancel", role: .cancel) {}
-                }
             }
             Button { Task { await handleGoogle() } } label: {
                 methodLabel("Continue with Google") {
                     if googlePending {
                         ProgressView().controlSize(.small)
                     } else if let icon = Self.googleIcon {
-                        Image(uiImage: icon).resizable().scaledToFit().frame(width: 20, height: 20)
+                        Image(uiImage: icon).resizable().scaledToFit().frame(width: PlugTokens.Layout.icon, height: PlugTokens.Layout.icon)
                     }
                 }
             }
@@ -374,6 +348,11 @@ struct WelcomeView: View {
                 }
                 .lastUsed(lastMethod == "phone")
             }
+            Button { Task { await model.continueAsGuest() } } label: {
+                methodLabel("Continue as guest") { Image(systemName: "person") }
+            }
+            .buttonStyle(PlugButtonStyle(kind: .secondary))
+            .lastUsed(lastMethod == "guest")
         }
     }
 
@@ -430,7 +409,7 @@ struct WelcomeView: View {
             PlugTextField(title: "Phone number, including country code", text: $phoneNumber)
                 .textContentType(.telephoneNumber)
                 .keyboardType(.phonePad)
-            Text("Include + and your country code, such as +1 312 555 0123 or +234 803 123 4567. We’ll text you a six-digit code — no password needed.")
+            Text("Include + and your country code, such as +1 312 555 0123 or +234 803 123 4567. We’ll text you a six-digit code. No password needed.")
                 .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
                 .fixedSize(horizontal: false, vertical: true)
             PlugPrimaryButton(title: "Send me a code") {

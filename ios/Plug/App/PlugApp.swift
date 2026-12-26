@@ -108,15 +108,13 @@ struct RootView: View {
                                                                   userId: session.account.userId),
                                           location: scoutLocation, requestedTask: link.id)
                                     .id(session.account.userId)
-                                    .toolbar { Button("Done") { scoutLink = nil } }
+                                    .modifier(FlatToolbarButton(label: "Close", showsTitle: true) { scoutLink = nil })
                             } else {
-                                Text("Sign in to your Scout account to open this question.")
-                                    .plugText(.body)
-                                    .foregroundStyle(PlugTokens.Color.ink900)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                PlugEmptyState(title: "Sign in to your Scout account to open this question.")
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                                     .padding(PlugTokens.Space.s6)
                                     .background(PlugTokens.Color.paper)
-                                    .toolbar { Button("Done") { scoutLink = nil } }
+                                    .modifier(FlatToolbarButton(label: "Close", showsTitle: true) { scoutLink = nil })
                             }
                         }
                     }
@@ -211,8 +209,10 @@ struct RootView: View {
                         onProviderChange: { provider = $0 })
                 .plugTab("Profile")
         }
-        // One bar over every tab, so the selected key can travel between items.
-        .overlay(alignment: .bottom) { navigationBar.ignoresSafeArea(.keyboard, edges: .bottom) }
+        // One bar under every tab, so the selected key can travel between items. An inset, not an
+        // overlay, so every tab's content ends above the bar.
+        .safeAreaInset(edge: .bottom, spacing: 0) { navigationBar.ignoresSafeArea(.keyboard, edges: .bottom) }
+        .sensoryFeedback(.selection, trigger: selectedTab)
         .tint(PlugColor.brand)
         .task(id: scenePhase == .active && (selectedTab == "Ask" || selectedTab == "Activity")) {
             let active = scenePhase == .active && (selectedTab == "Ask" || selectedTab == "Activity")
@@ -284,11 +284,7 @@ struct RootView: View {
     private func foundationPage(_ title: String, detail: String) -> some View {
         NavigationStack {
             ScrollView {
-                Text(detail)
-                    .plugText(.body)
-                    .foregroundStyle(PlugTokens.Color.ink600)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                PlugEmptyState(title: title, message: detail)
                     .padding(PlugSpacing.large)
             }
             .background(PlugTokens.Color.paper)
@@ -303,14 +299,10 @@ enum PlugNavigationBar {
 }
 
 private extension View {
-    /// One page of the bottom navigation: no system tab bar, and a bottom margin on every scroll
-    /// view in the tab (pushed pages included) so its last control can always scroll clear of the
-    /// bar. A safe-area inset applied here did not reach scroll views inside the tab's navigation
-    /// stack on iOS 26.
+    /// One page of the bottom navigation: no system tab bar. The custom bar is a safe-area inset on
+    /// the TabView, so every scroll view in the tab ends above it.
     func plugTab(_ name: String) -> some View {
         toolbar(.hidden, for: .tabBar)
-            .contentMargins(.bottom, PlugNavigationBar.reserved, for: .scrollContent)
-            .contentMargins(.bottom, PlugNavigationBar.reserved, for: .scrollIndicators)
             .tag(name)
     }
 }
@@ -734,10 +726,10 @@ struct ProfileView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
                     PageTitle(title: "Profile")
-                    HStack(alignment: .center, spacing: PlugTokens.Space.s4) {
+                    HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
                         PlugMark(ink: PlugTokens.Color.paper)
-                            .padding(PlugTokens.Space.s4 + 2)
-                            .frame(width: PlugTokens.Layout.portrait, height: PlugTokens.Layout.portrait)
+                            .padding(PlugTokens.Space.s3)
+                            .frame(width: PlugTokens.Layout.portraitMedium, height: PlugTokens.Layout.portraitMedium)
                             .background(PlugTokens.Color.brandGreen, in: Circle())
                         VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
                             Text("Your corner of PLUG")
@@ -751,8 +743,6 @@ struct ProfileView: View {
                         Text("Account").plugText(.title2).padding(.bottom, PlugTokens.Space.s1)
                         PlugDivider()
                         detailRow("Signed in with", description(of: session.account.type))
-                        PlugDivider()
-                        detailRow("Terms accepted", formattedConsentDate(session.consent.acceptedVersion))
                         PlugDivider()
                     }
                     AppearanceControl()
@@ -784,8 +774,10 @@ struct ProfileView: View {
                         VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
                             Text("Make yourself at home")
                                 .plugText(.title)
-                            Text("Create an account to keep your guest requests. Signing in to an existing account switches "
-                                 + "accounts; guest activity is not merged into that account.")
+                            Text("Save your requests. Sign in so you don’t lose them.")
+                                .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink900)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text("Guest activity is not merged into an existing account.")
                                 .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
                                 .fixedSize(horizontal: false, vertical: true)
                             Button("Create account or sign in") {
@@ -807,6 +799,8 @@ struct ProfileView: View {
                         .plugCard(PlugTokens.Color.sunk)
                     }
                     VStack(spacing: 0) {
+                        PlugDivider()
+                        detailRow("Terms accepted", formattedConsentDate(session.consent.acceptedVersion))
                         PlugDivider()
                         Button { showingSettings = true } label: {
                             HStack(spacing: PlugTokens.Space.s3) {
