@@ -34,6 +34,39 @@ class IntentAdapterTest {
     RequestPayloads.Constraints extract(IntentAdapter adapter, String text) { return adapter.extract(input(text)).constraints(); }
     IntentAdapter.Result ask(IntentAdapter adapter, String text) { return adapter.classify(text, HERE, "America/Chicago"); }
 
+    @Test void breakerSkipsModelFor60sAfterThreeFailuresThenResetsOnSuccess() throws Exception {
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var failing = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var now = new java.util.concurrent.atomic.AtomicReference<>(NOW);
+        Clock moving = new Clock() {
+            @Override public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(java.time.ZoneId zone) { return this; }
+            @Override public Instant instant() { return now.get(); }
+        };
+        IntentAdapter.Provider provider = (text, at, zone, deadline) -> {
+            calls.incrementAndGet();
+            if (failing.get()) throw new java.util.concurrent.TimeoutException();
+            return "{\"ask_type\":\"unclear\",\"skill_tags\":[],\"place_name\":null,\"budget_cents\":null,"
+                    + "\"needed_by\":null,\"max_distance_m\":null,\"service_label\":null,\"restricted\":false}";
+        };
+        try (var adapter = new IntentAdapter(JSON, moving, provider)) {
+            for (int i = 0; i < 3; i++) ask(adapter, "Something nearby");
+            assertThat(calls.get()).isEqualTo(3);
+            ask(adapter, "Something nearby");
+            now.set(NOW.plusSeconds(59));
+            ask(adapter, "Something nearby");
+            assertThat(calls.get()).as("skipped while open").isEqualTo(3);
+            now.set(NOW.plusSeconds(61));
+            failing.set(false);
+            ask(adapter, "Something nearby");
+            assertThat(calls.get()).as("model called again after 60s").isEqualTo(4);
+            failing.set(true);
+            ask(adapter, "Something nearby");
+            ask(adapter, "Something nearby");
+            assertThat(calls.get()).as("success reset the failure count").isEqualTo(6);
+        }
+    }
+
     @Test void everyUntrustedProviderFailureFallsBackWithoutModelReasoning() throws Exception {
         List<String> invalid = List.of("invalid JSON", "null", "{}", "{\"ask_type\":\"guess\"}",
                 "{\"ask_type\":\"service_request\",\"skill_tags\":[],\"reasoning\":\"private model reasoning\"}",
@@ -215,7 +248,7 @@ class IntentAdapterTest {
         try (var adapter=adapter((text,now,zone,deadline)->{Thread.sleep(60000);return null;})) {
             assertThat(extract(adapter, "Barber").category()).isEqualTo("barber");
         }
-        assertThat((System.nanoTime()-started)/1_000_000).isBetween(5000L,8500L);
+        assertThat((System.nanoTime()-started)/1_000_000).isBetween(2500L,5500L);
     }
     @Test void explicitConstraintsWinAndUnknownSkillsAreRefused() {
         try (var adapter=adapter(NONE)) {

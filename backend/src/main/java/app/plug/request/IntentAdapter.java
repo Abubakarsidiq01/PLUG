@@ -35,10 +35,10 @@ import java.util.regex.Pattern;
 public class IntentAdapter implements AutoCloseable {
     @Autowired private ObservationRegistry observations = ObservationRegistry.NOOP;
 
-    private static final int BREAKER_THRESHOLD = 5;
-    private static final long BREAKER_OPEN_NANOS = java.util.concurrent.TimeUnit.SECONDS.toNanos(30);
+    private static final int BREAKER_THRESHOLD = 3;
+    private static final long BREAKER_OPEN_MILLIS = 60_000;
     private final java.util.concurrent.atomic.AtomicInteger consecutiveFailures = new java.util.concurrent.atomic.AtomicInteger();
-    private volatile long breakerOpenUntilNanos;
+    private volatile long breakerOpenUntilMillis;
 
     private final java.util.concurrent.ExecutorService providerPool = new java.util.concurrent.ThreadPoolExecutor(
             0, 8, 30, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.SynchronousQueue<>(),
@@ -113,7 +113,7 @@ public class IntentAdapter implements AutoCloseable {
     private CustomSkills customSkills;
 
     public IntentAdapter(ObjectMapper mapper, Clock clock, Provider provider) {
-        this(mapper, clock, provider, Duration.ofSeconds(6), SkillVocabulary.load());
+        this(mapper, clock, provider, Duration.ofSeconds(3), SkillVocabulary.load());
     }
     public IntentAdapter(ObjectMapper mapper, Clock clock, Provider provider, Duration deadline, SkillVocabulary vocabulary) {
         this.mapper = mapper.copy()
@@ -274,8 +274,7 @@ public class IntentAdapter implements AutoCloseable {
 
     private Extracted provided(String text, ZoneId zone) {
         if (provider == DISABLED) return null;
-        long nowNanos = System.nanoTime();
-        if (nowNanos < breakerOpenUntilNanos) return null;
+        if (clock.millis() < breakerOpenUntilMillis) return null;
         try (var call = ExternalCall.start(observations, ExternalCall.Operation.INTENT)) {
             var result = providerPool.submit(() -> provider.extract(text, clock.instant(), zone, deadline));
             String raw;
@@ -289,7 +288,8 @@ public class IntentAdapter implements AutoCloseable {
             return candidate;
         } catch (Exception ignored) {
             if (consecutiveFailures.incrementAndGet() >= BREAKER_THRESHOLD) {
-                breakerOpenUntilNanos = System.nanoTime() + BREAKER_OPEN_NANOS;
+                breakerOpenUntilMillis = clock.millis() + BREAKER_OPEN_MILLIS;
+                consecutiveFailures.set(0);
             }
             // Provider content, reasoning and exceptions never reach logs or users.
             return null;
