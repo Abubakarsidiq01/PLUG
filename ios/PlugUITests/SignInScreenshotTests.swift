@@ -79,13 +79,10 @@ final class SignInScreenshotTests: XCTestCase {
         let google = app.buttons["googleAuthButton"]
         XCTAssertTrue(google.waitForExistence(timeout: 10))
         XCTAssertEqual(google.label, "Continue with Google")
-        XCTAssertTrue(app.buttons["Continue with Apple"].isHittable)
+        XCTAssertFalse(app.buttons["Continue with Apple"].exists)
         XCTAssertFalse(app.buttons["Continue with phone"].exists)
         XCTAssertFalse(app.textFields["Email address"].exists)
         screenshot("10-combined")
-        app.buttons["Continue with Apple"].tap()
-        XCTAssertTrue(app.alerts["Apple sign-in is unavailable in this build"].waitForExistence(timeout: 5))
-        app.alerts.buttons["Cancel"].tap()
         app.buttons["Continue with email"].tap()
         let field = app.textFields["Email address"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))

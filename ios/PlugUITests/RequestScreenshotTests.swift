@@ -440,7 +440,7 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Is parking easy?"].exists)
         XCTAssertFalse(app.buttons["Stop Live Check"].exists)
         capture("live-branch-review")
-        app.buttons["Done"].tap()
+        app.buttons["Close"].tap()
         XCTAssertTrue(south.waitForExistence(timeout: 10))
     }
 
@@ -455,7 +455,7 @@ final class RequestScreenshotTests: XCTestCase {
         result.tap()
         XCTAssertTrue(app.staticTexts["Checkout wait"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Stop Live Check"].exists)
-        app.buttons["Done"].tap()
+        app.buttons["Close"].tap()
         XCTAssertTrue(app.buttons["ask-submit"].waitForExistence(timeout: 8))
     }
 
@@ -503,7 +503,7 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertTrue(watch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Checkout wait"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["1–5 min"].exists)
-        XCTAssertTrue(app.descendants(matching: .any)["Typical ranges by hour over 28 days"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["Typical ranges by hour"].waitForExistence(timeout: 5))
         capture("place-wait")
         app.buttons["Save place"].tap()
         XCTAssertTrue(app.buttons["Remove saved place"].waitForExistence(timeout: 5))
@@ -513,7 +513,7 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["Stop watching"].waitForExistence(timeout: 5))
         app.buttons["Stop watching"].tap()
         XCTAssertFalse(app.buttons["Stop Live Check"].exists)
-        app.buttons["Done"].tap()
+        app.buttons["Close"].tap()
         app.buttons["navigation-now"].tap()
         XCTAssertTrue(app.buttons["check-topic-open"].waitForExistence(timeout: 10))
     }
@@ -528,14 +528,14 @@ final class RequestScreenshotTests: XCTestCase {
             button.tap()
         }
         XCTAssertTrue(app.buttons["Stop Live Check"].waitForExistence(timeout: 10))
-        app.buttons["Done"].tap()
+        app.buttons["Close"].tap()
         market.tap()
         let parking = app.buttons["check-topic-parking"]
         guard parking.waitForExistence(timeout: 10) else { XCTFail("Stuck on the previous question"); return }
         parking.tap()
         XCTAssertTrue(app.buttons["Set an alert"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Start Live Check"].exists)
-        app.buttons["Done"].tap()
+        app.buttons["Close"].tap()
         app.buttons["navigation-now"].tap()
         let stop = app.buttons["Stop Live Check"]
         XCTAssertTrue(stop.waitForExistence(timeout: 10))
@@ -622,7 +622,7 @@ final class RequestScreenshotTests: XCTestCase {
         enterGuest(app)
         try submit(app, text: "How busy is Walmart? mixed replies")
         XCTAssertTrue(app.staticTexts["No current answer"].waitForExistence(timeout: 25))
-        XCTAssertTrue(app.staticTexts["3 notified · 2 answered"].exists)
+        XCTAssertTrue(app.staticTexts["3 notified, 2 answered"].exists)
         XCTAssertFalse(app.staticTexts["No replies yet"].exists)
         XCTAssertFalse(app.staticTexts["From the web"].exists)
     }
@@ -812,12 +812,12 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["Set an alert"].exists)
         XCTAssertFalse(app.staticTexts["Checkout wait"].exists)
         capture("gym-local")
-        app.buttons["Done"].tap()
+        app.buttons["Close"].tap()
         app.buttons["directory-plc_pilot"].tap()
         app.buttons["check-topic-line"].tap()
         XCTAssertTrue(app.staticTexts["Checkout wait"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Set an alert"].exists)
-        app.buttons["Done"].tap()
+        app.buttons["Close"].tap()
     }
 
     private func localBookingApp(latitude: Double) throws -> XCUIApplication {
@@ -1118,7 +1118,8 @@ final class RequestScreenshotTests: XCTestCase {
         reveal(submit, in: app)
         capture("dispute-reason")
         submit.tap()
-        XCTAssertTrue(app.staticTexts["Under review · Not counted"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Under review"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Not counted"].exists)
         XCTAssertFalse(dispute.exists)
         capture("dispute-held")
     }
@@ -1624,9 +1625,9 @@ final class RequestScreenshotTests: XCTestCase {
         close.tap()
         XCTAssertTrue(app.staticTexts[text].waitForNonExistence(timeout: 10))
     }
-    /// The offer is a sheet over the results; its Done button closes it.
+    /// The offer is a sheet over the results; its Close button closes it.
     private func closeOffer(_ app: XCUIApplication) {
-        let done = app.navigationBars["Offer"].buttons["Done"]
+        let done = app.navigationBars["Offer"].buttons["Close"]
         XCTAssertTrue(done.waitForExistence(timeout: 10))
         done.tap()
         XCTAssertTrue(app.navigationBars["Offer"].waitForNonExistence(timeout: 10))
