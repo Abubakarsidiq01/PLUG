@@ -79,6 +79,7 @@ struct PlaceDirectory: View {
     @State private var directoryFailed = false
     @State private var reportsFailed = false
     @State private var reportRetry = 0
+    @State private var failedIds: Set<String> = []
     private struct ReportsKey: Equatable {
         let placeIds: [String]
         let retry: Int
@@ -99,7 +100,7 @@ struct PlaceDirectory: View {
             ForEach(featured, id: \.placeId) { place in
                 Button { select(LiveSelection(place: place, topic: nil)) } label: {
                     placeRow(name: place.name, detail: place.primaryTopic.label,
-                             answer: answers[place.placeId]?.answer)
+                             answer: answers[place.placeId]?.answer, status: status(for: place.placeId))
                 }.buttonStyle(.plain)
                     .accessibilityIdentifier("directory-" + place.placeId)
                 PlugDivider()
@@ -133,18 +134,52 @@ struct PlaceDirectory: View {
         .task(id: ReportsKey(placeIds: featured.map(\.placeId).sorted(), retry: reportRetry)) {
             guard let service, service.client.environment.liveChecksEnabled else { return }
             reportsFailed = false
+            failedIds = []
             let visible = featured
             answers = answers.filter { id, _ in visible.contains { $0.placeId == id } }
             await FeaturedReports.load(visible) { place in
                 try await service.nowResult(place.placeId, topic: place.primaryTopic)
             } receive: { id, report in
                 answers[id] = report
-                if report == nil { reportsFailed = true }
+                if report == nil { reportsFailed = true; failedIds.insert(id) }
             }
         }
     }
 
-    private func placeRow(name: String, category: String? = nil, detail: String, answer: PlaceAnswer?) -> some View {
+    private enum RowStatus { case none, loading, failed, unknown }
+
+    private func status(for id: String) -> RowStatus {
+        guard service?.client.environment.liveChecksEnabled == true else { return .none }
+        if failedIds.contains(id) { return .failed }
+        guard let result = answers[id] else { return .loading }
+        return result.status == .unknown ? .unknown : .none
+    }
+
+    /// A server value keeps the value style; every other state is visibly not an answer.
+    @ViewBuilder private func trailing(current: PlaceAnswer?, status: RowStatus) -> some View {
+        if let current {
+            Text(current.value).plugText(.title3).foregroundStyle(PlugTokens.Color.brandGreen).fixedSize()
+        } else {
+            switch status {
+            case .loading:
+                Text("Loading").plugText(.title3).redacted(reason: .placeholder).fixedSize()
+                    .accessibilityLabel("Loading")
+            case .failed:
+                Text("Couldn’t load").plugText(.label).foregroundStyle(PlugTokens.Color.ink600).fixedSize()
+            case .unknown:
+                TruthBadge(label: .unknown)
+            case .none:
+                HStack(spacing: PlugTokens.Space.s1) {
+                    Text("Ask").plugText(.label)
+                    Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
+                }
+                .foregroundStyle(PlugTokens.Color.ink600).fixedSize()
+            }
+        }
+    }
+
+    private func placeRow(name: String, category: String? = nil, detail: String, answer: PlaceAnswer?,
+                          status: RowStatus = .none) -> some View {
         HStack(spacing: PlugTokens.Space.s3) {
             SymbolTile(name: PlaceKind.resolve(name, category: category).rawValue, size: 52)
             PlaceAnswerClock(deadline: answer?.expiresAt) { now in
@@ -154,16 +189,17 @@ struct PlaceDirectory: View {
                         Text(name)
                             .plugText(.title3)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text(detail.isEmpty ? "Tap to check" : detail)
-                            .font(.subheadline)
-                            .foregroundStyle(PlugTokens.Color.ink600)
-                            .fixedSize(horizontal: false, vertical: true)
+                        // The fallback states that nothing is known; it is shown only when the server sent no value.
+                        let text = detail.isEmpty && current == nil && status != .loading ? "No recent answer" : detail
+                        if !text.isEmpty {
+                            Text(text)
+                                .plugText(.bodySmall)
+                                .foregroundStyle(PlugTokens.Color.ink600)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(current?.value ?? "Check")
-                        .font(.headline)
-                        .foregroundStyle(PlugTokens.Color.brandGreen)
-                        .fixedSize()
+                    trailing(current: current, status: status)
                 }
             }
         }
@@ -212,6 +248,7 @@ private struct HourlyChart: View {
     let topic: LiveTopic
     let now: Date
     @State private var selected: Int?
+    private static let barMax = PlugTokens.Space.s16 + PlugTokens.Space.s3
 
     // Anchor the UTC buckets to today's device offset, including half-hour time zones.
     private var start: Date {
@@ -231,7 +268,7 @@ private struct HourlyChart: View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
             HStack(alignment: .bottom, spacing: PlugTokens.Space.s1) {
                 ForEach(0..<24, id: \.self) { index in
-                    let height = level(index).map { CGFloat($0 + 1) * 76 / CGFloat(topic.options.count) } ?? 0
+                    let height = level(index).map { CGFloat($0 + 1) * Self.barMax / CGFloat(topic.options.count) } ?? 0
                     let focus = index == (selected ?? current)
                     VStack(spacing: PlugTokens.Space.s1) {
                         RoundedRectangle(cornerRadius: PlugTokens.Radius.badge / 2, style: .continuous)
@@ -243,7 +280,7 @@ private struct HourlyChart: View {
                     }
                 }
             }
-            .frame(height: 84, alignment: .bottom)
+            .frame(height: Self.barMax + PlugTokens.Space.s2, alignment: .bottom) // tallest bar + gap + baseline rule
             .contentShape(Rectangle())
             .overlay {
                 GeometryReader { geo in
@@ -256,8 +293,8 @@ private struct HourlyChart: View {
                 ForEach([0, 6, 12, 18], id: \.self) { index in
                     Text(time(index), format: .dateTime.hour()).frame(maxWidth: .infinity, alignment: .leading)
                 }
-            }.font(.caption).foregroundStyle(PlugTokens.Color.ink600)
-            Text((selected == nil ? "Now, " : "") + summary(selected ?? current)).font(.subheadline.bold())
+            }.plugText(.caption).foregroundStyle(PlugTokens.Color.ink600)
+            Text((selected == nil ? "Now, " : "") + summary(selected ?? current)).plugText(.title3)
             caption("Typical ranges in your time zone. Tap a bar for details. Gaps mean too few reports.")
         }
         .accessibilityElement(children: .ignore)

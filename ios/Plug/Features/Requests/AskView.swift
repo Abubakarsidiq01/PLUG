@@ -1849,7 +1849,7 @@ private struct AskingPulse: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var out = false
     var body: some View {
-        Circle().fill(PlugTokens.Color.brandGreen).frame(width: 8, height: 8)
+        Circle().fill(PlugTokens.Color.brandGreen).frame(width: PlugTokens.Space.s2, height: PlugTokens.Space.s2)
             .background {
                 Circle().stroke(PlugTokens.Color.brandGreen, lineWidth: 1)
                     .scaleEffect(out ? 2.6 : 1).opacity(out ? 0 : 0.7)
@@ -1925,7 +1925,7 @@ private struct SearchAreaMap: View {
                     .foregroundStyle(PlugTokens.Color.brandGreen.opacity(0.06))
                     .stroke(PlugTokens.Color.brandGreen.opacity(0.5), lineWidth: 1)
                 Annotation("Search center", coordinate: centre) {
-                    Circle().fill(PlugTokens.Color.ink900).frame(width: 14, height: 14)
+                    Circle().fill(PlugTokens.Color.ink900).frame(width: PlugTokens.Space.s3, height: PlugTokens.Space.s3)
                         .overlay(Circle().stroke(PlugTokens.Color.paper, lineWidth: 2))
                 }.annotationTitles(.hidden)
                 ForEach(offers) { offer in
@@ -2289,6 +2289,8 @@ struct BookingOutcomeCard: View {
 
 /// Side-by-side comparison for up to 3 offers, keeping missing values explicit.
 private struct OfferComparisonSheet: View {
+    // No token is 210pt; Layout.index minus s8 (208) keeps two columns visible on narrow phones.
+    fileprivate static let columnWidth = PlugTokens.Layout.index - PlugTokens.Space.s8
     let offers: [ServiceOffer]
     let budgetCents: Int?
     let onSelect: (ServiceOffer) -> Void
@@ -2373,7 +2375,7 @@ private struct OfferComparisonSheet: View {
                 .buttonStyle(PlugButtonStyle(kind: .outline))
         }
         .padding(PlugTokens.Space.s4)
-        .frame(width: 210, alignment: .leading)
+        .frame(width: Self.columnWidth, alignment: .leading)
         .background(PlugTokens.Color.card, in: shape)
         .overlay(shape.strokeBorder(PlugTokens.Color.rule300, lineWidth: PlugShape.rule))
     }

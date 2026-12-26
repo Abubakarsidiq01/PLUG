@@ -193,7 +193,7 @@ struct RootView: View {
                     selectedTab = "Ask"
                 }
                 .id("now-" + session.account.userId)
-                .plugTab("Now")
+                .plugTab("Places")
             }
             if environment.requestsEnabled, let provider {
                 InboxView(service: requests, profile: provider, onChange: { self.provider = $0 },
@@ -239,7 +239,7 @@ struct RootView: View {
             PlugDivider()
             HStack(spacing: 0) {
                 navigationItem("Ask", symbol: "house")
-                if environment.liveChecksEnabled { navigationItem("Now", symbol: "mappin.circle") }
+                if environment.liveChecksEnabled { navigationItem("Places", symbol: "mappin.circle") }
                 navigationItem("Activity", symbol: "list.bullet.rectangle")
                 if environment.requestsEnabled, provider != nil {
                     navigationItem("Inbox", symbol: "tray")
@@ -253,25 +253,25 @@ struct RootView: View {
 
     private func navigationItem(_ title: String, symbol: String) -> some View {
         let selected = selectedTab == title
-        // The tab tag and the navigation-now identifier stay "Now"; people read "Places".
-        let label = title == "Ask" ? "Home" : title == "Now" ? "Places" : title
+        let label = title == "Ask" ? "Home" : title
         return Button { select(title) } label: {
             VStack(spacing: 0) {
                 Rectangle()
                     .fill(selected ? PlugTokens.Color.brandGreen : Color.clear)
-                    .frame(height: 2)
+                    .frame(height: PlugShape.focusRule)
                     .padding(.horizontal, PlugTokens.Space.s3)
-                VStack(spacing: 3) {
+                VStack(spacing: PlugTokens.Space.s1) {
                     Image(systemName: selected ? symbol + ".fill" : symbol)
                         .font(.system(size: tabGlyph, weight: selected ? .medium : .regular))
                         .frame(height: tabGlyph + PlugTokens.Space.s1)
                     Text(label)
-                        .font(.system(size: PlugTokens.TypeSize.caption, weight: selected ? .semibold : .medium))
+                        .plugText(.caption)
+                        .fontWeight(selected ? .semibold : .medium)
                 }
-                .padding(.top, PlugTokens.Space.s1 + 2)
+                .padding(.top, PlugTokens.Space.s2)
                 .padding(.bottom, PlugTokens.Space.s1)
             }
-            .frame(maxWidth: .infinity, minHeight: PlugShape.buttonHeight - 4)
+            .frame(maxWidth: .infinity, minHeight: PlugShape.buttonHeight - PlugTokens.Space.s1)
             // ink.400 is under 4.5:1 on cream, so unselected labels use ink.600.
             .foregroundStyle(selected ? PlugTokens.Color.brandGreen : PlugTokens.Color.ink600)
             .contentShape(Rectangle())
@@ -280,7 +280,7 @@ struct RootView: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityShowsLargeContentViewer { Label(label, systemImage: symbol) }
         .accessibilityLabel(label)
-        .accessibilityIdentifier("navigation-" + title.lowercased())
+        .accessibilityIdentifier(title == "Places" ? "navigation-now" : "navigation-" + title.lowercased())
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 

@@ -528,7 +528,7 @@ private extension View {
 
     func lastUsed(_ active: Bool) -> some View {
         overlay(alignment: .topTrailing) {
-            if active { lastBadge.padding(.trailing, 14).offset(y: -10).allowsHitTesting(false) }
+            if active { lastBadge.padding(.trailing, PlugTokens.Space.s3).offset(y: -PlugTokens.Space.s2).allowsHitTesting(false) }
         }
     }
 }

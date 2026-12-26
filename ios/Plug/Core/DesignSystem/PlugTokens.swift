@@ -312,7 +312,7 @@ struct PlugButtonBody: View {
             .foregroundStyle(labelColor)
             .background(fillColor(pressed), in: shape)
             .overlay {
-                if kind != .primary {
+                if kind != .primary || !enabled {
                     shape.strokeBorder(borderColor, lineWidth: PlugShape.rule)
                 }
             }
@@ -342,7 +342,7 @@ struct PlugButtonBody: View {
     }
 
     private var borderColor: Color {
-        guard enabled else { return PlugTokens.Color.rule300 }
+        guard enabled else { return PlugTokens.Color.ruleControl }
         return kind == .destructive ? PlugTokens.Color.alert600 : PlugTokens.Color.ink900
     }
 }
