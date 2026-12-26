@@ -10,8 +10,9 @@ import UniformTypeIdentifiers
 struct AskView: View {
     @ObservedObject var model: RequestModel
     let provider: ProviderProfile?
-    @StateObject private var location = RequestLocationModel()
     @StateObject private var workLocation = RequestLocationModel()
+    @State private var offeringService = false
+    @StateObject private var location = RequestLocationModel()
     @StateObject private var voice = VoiceDictation()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -19,10 +20,8 @@ struct AskView: View {
     @FocusState private var textFocused: Bool
     @State private var locatingDraft: String?
     @State private var showValidation = false
-    @State private var offeringService = false
     @State private var comparingOffers = false
     @State private var offerOrder = OfferOrder.soonest
-    @State private var placeQuery = ""
     @State private var showArea = false
     @State private var browseNearby = false
     @StateObject private var nearbySearch = PlaceSearch()
@@ -38,13 +37,11 @@ struct AskView: View {
     private enum OfferOrder: String, CaseIterable { case soonest = "Soonest first", suggested = "For you", price = "Lowest price", distance = "Closest" }
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var clearGlyph: CGFloat = PlugTokens.Layout.iconSmall
-    @ScaledMetric(relativeTo: .body) private var thumbnailSize: CGFloat = 60
-    /// Thumbnails grow with the text a little, never past 88pt.
-    private var thumbnail: CGFloat { min(thumbnailSize, 88) }
     /// The answer is a pushed page, so the system back button and edge swipe both return home.
     @State private var path: [Page] = []
     private enum Page: Hashable { case answer }
     let service: RequestServing
+
     var isGuest: Bool = false
     let onProviderChange: (ProviderProfile) -> Void
 
@@ -53,9 +50,9 @@ struct AskView: View {
         self.model = model
         self.showingBooking = showingBooking
         self.provider = provider
-        self.service = service
         self.isGuest = isGuest
         self.onProviderChange = onProviderChange
+        self.service = service
     }
     /// The one disclosure left from the preview: shown only where example (seed) offers appear.
     static let exampleNote = "Example offers can't be booked."
@@ -65,11 +62,10 @@ struct AskView: View {
     @State private var sheet: AskSheet?
     @State private var pendingAsk: String?
     private enum AskSheet: Identifiable {
-        case nearby(NearbyPlace), knowBefore, examples(title: String, asks: [String])
+        case nearby(NearbyPlace), examples(title: String, asks: [String])
         var id: String {
             switch self {
             case .nearby(let place): return "nearby-\(place.name)-\(place.street ?? "")"
-            case .knowBefore: return "know-before"
             case .examples(let title, _): return title
             }
         }
@@ -84,6 +80,11 @@ struct AskView: View {
             } else {
                 askNavigation
             }
+        }
+        .task(id: model.pendingSubmit) {
+            guard model.pendingSubmit, !showingBooking else { return }
+            model.pendingSubmit = false
+            ask()
         }
         .alert(cancellation?.status == .confirmed ? "Cancel this booking?" : "Withdraw this request?",
                isPresented: Binding(get: { cancellation != nil }, set: { if !$0 { cancellation = nil } }),
@@ -136,6 +137,13 @@ struct AskView: View {
                 if id != nil { locatingDraft = nil }
             }
             .onChange(of: voice.transcript) { _, words in if !words.isEmpty { model.text = words } }
+            .sheet(isPresented: $offeringService) {
+                ProviderOnboardingView(service: service, location: workLocation, current: provider, isGuest: isGuest) { profile in
+                    offeringService = false
+                    onProviderChange(profile)
+                    toast = "Your provider profile is saved."
+                }
+            }
             .sheet(item: $sheet, onDismiss: sendPendingAsk) { shown in
                 switch shown {
                 case .nearby(let place):
@@ -145,18 +153,8 @@ struct AskView: View {
                             sheet = nil
                         }.modifier(FlatToolbarButton(label: "Close", showsTitle: true, placement: .topBarLeading) { sheet = nil })
                     }
-                case .knowBefore:
-                    KnowBeforeSheet(location: location, liveService: service as? RequestService,
-                                    initialQuery: placeQuery) { pendingAsk = $0 }
                 case .examples(let title, let asks):
                     ExampleAskSheet(title: title, asks: asks) { pendingAsk = $0 }
-                }
-            }
-            .sheet(isPresented: $offeringService) {
-                ProviderOnboardingView(service: service, location: workLocation, current: provider, isGuest: isGuest) { profile in
-                    offeringService = false
-                    onProviderChange(profile)
-                    toast = "Your provider profile is saved."
                 }
             }
         }
@@ -189,14 +187,7 @@ struct AskView: View {
             }
         }
         .sheet(isPresented: $showArea) {
-            SearchAreaSheet(
-                location: location,
-                browseNearby: $browseNearby,
-                onBrowsePlaces: {
-                    showArea = false
-                    openPlaces()
-                }
-            )
+            SearchAreaSheet(location: location, browseNearby: $browseNearby)
         }
         .onChange(of: showArea) { _, open in
             if open { locatingDraft = nil }
@@ -397,29 +388,9 @@ struct AskView: View {
                     let query = model.text.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !query.isEmpty {
                         let matches = LiveSelection.matches(query, in: directory)
-                        if (matches.isEmpty && PlaceKind.resolve(query) != .place) || !matches.isEmpty {
+                        if !matches.isEmpty {
                             let panel = RoundedRectangle(cornerRadius: PlugShape.tile, style: .continuous)
                             VStack(alignment: .leading, spacing: 0) {
-                                if matches.isEmpty && PlaceKind.resolve(query) != .place {
-                                    Button { openPlaces(query) } label: {
-                                        HStack(spacing: PlugTokens.Space.s3) {
-                                            SymbolTile(name: PlaceKind.resolve(query).rawValue, size: 38)
-                                            Text("Check this place")
-                                                .plugText(.body).fontWeight(.medium)
-                                                .foregroundStyle(PlugTokens.Color.ink900)
-                                            Spacer()
-                                            Image(systemName: "chevron.right")
-                                                .font(.footnote.weight(.medium))
-                                                .foregroundStyle(PlugTokens.Color.brandGreen)
-                                                .accessibilityHidden(true)
-                                        }
-                                        .padding(.horizontal, PlugTokens.Space.s3)
-                                        .padding(.vertical, PlugTokens.Space.s2)
-                                        .frame(minHeight: PlugTokens.minTouchTarget)
-                                        .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                }
                                 ForEach(Array(matches.prefix(3).enumerated()), id: \.element.id) { index, match in
                                     let item = match.place
                                     if index > 0 { PlugDivider().padding(.horizontal, PlugTokens.Space.s3) }
@@ -486,14 +457,7 @@ struct AskView: View {
         }
     }
 
-    private func openPlaces(_ query: String = "") {
-        voice.stop()
-        textFocused = false
-        placeQuery = KnowBefore.limited(query, to: KnowBefore.maxPlace)
-        sheet = .knowBefore
-    }
-
-    /// The examples while nothing is being asked; offering a service is always here.
+    /// The examples and places while nothing is being asked.
     private var discovery: some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s8) {
             if !stillAsking {
@@ -518,36 +482,17 @@ struct AskView: View {
                                nearby: browseNearby && location.location != nil && !location.isStale() && !nearbySearch.isSearching
                                     ? Array(nearbySearch.places.prefix(3)) : [],
                                openNearby: { sheet = .nearby($0) },
-                               search: { openPlaces() }, select: { liveSelection = $0 }, places: $directory, saved: $savedPlaces)
+                               select: { liveSelection = $0 }, places: $directory, saved: $savedPlaces)
             }
-            if provider == nil {
-                VStack(spacing: 0) {
-                    PlugDivider()
-                    featureRow(art: "briefcase.fill", title: "Offer a service",
-                               line: "Add your skills, hours and how far you travel.", id: "offer-service",
-                               label: "Offer a service") {
-                        offeringService = true
-                    }
-                    PlugDivider()
-                }
-            } else {
-                Button { offeringService = true } label: {
-                    HStack(spacing: PlugTokens.Space.s2) {
-                        Image(systemName: "briefcase.fill")
-                            .foregroundStyle(PlugTokens.Color.brandGreen)
-                        Text("Your services")
-                            .plugText(.bodySmall).fontWeight(.medium)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(PlugTokens.Color.brandGreen)
-                    }
-                    .padding(.horizontal, PlugTokens.Space.s4)
-                    .frame(minHeight: PlugTokens.minTouchTarget)
-                    .background(PlugTokens.Color.sunk, in: RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous))
-                }
-                .buttonStyle(PlugPressStyle())
-                .disabled(model.isWorking)
+            // The one provider entry on Home; Profile has the other.
+            VStack(spacing: 0) {
+                PlugDivider()
+                PlugRow(title: provider == nil ? "Offer your services" : "Your services",
+                        subtitle: "Get requests from people nearby and send offers.", showsChevron: true,
+                        action: { offeringService = true }, leading: { SymbolTile(name: "briefcase.fill") })
+                    .disabled(model.isWorking)
+                    .accessibilityIdentifier("offer-service")
+                PlugDivider()
             }
         }
         .foregroundStyle(PlugTokens.Color.ink900)
@@ -559,8 +504,7 @@ struct AskView: View {
             guard !model.isWorking else { return }
             tileTaps += 1
             voice.stop()
-            if category.2.isEmpty { openPlaces() }
-            else { sheet = .examples(title: category.0, asks: category.2) }
+            sheet = .examples(title: category.0, asks: category.2)
         }
         // The label sits outside the button and repeats its name, so the accessibility audit
         // reads the text against the cream, not against the art above it.
@@ -584,41 +528,6 @@ struct AskView: View {
                 .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity)
-    }
-
-    /// A compact row: a small illustration tile, a serif title, one line, and a chevron. The
-    /// tile sits beside the button, so the audit reads the words against the cream.
-    private func featureRow(art: String, title: String, line: String, id: String,
-                            label: String? = nil, hint: String = "",
-                            action: @escaping () -> Void) -> some View {
-        HStack(alignment: .center, spacing: PlugTokens.Space.s4) {
-            SymbolTile(name: art, size: thumbnail)
-                .onTapGesture { if !model.isWorking { action() } }
-            Button(action: action) {
-                HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
-                    VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
-                        Text(title).plugText(.title2)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(line).plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.right").font(.footnote.weight(.medium))
-                        .foregroundStyle(PlugTokens.Color.brandGreen)
-                        .accessibilityHidden(true)
-                }
-                .multilineTextAlignment(.leading)
-                .foregroundStyle(PlugTokens.Color.ink900)
-                .frame(minHeight: thumbnail)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PlugPressStyle())
-            .disabled(model.isWorking)
-            .accessibilityLabel(label ?? title)
-            .accessibilityIdentifier(id)
-            .accessibilityHint(hint)
-        }
-        .padding(.vertical, PlugTokens.Space.s4)
     }
 
     /// A sheet's ask goes out once the sheet has gone, through the same path as the home field:
@@ -646,41 +555,12 @@ struct AskView: View {
 
     /// Shown after swiping back from a request that is still asking people.
     private var resumeCard: some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-            Text(model.statusTitle)
-                .plugText(.label).foregroundStyle(PlugTokens.Color.ink600)
-            Text(model.askedText).plugText(.title).foregroundStyle(PlugTokens.Color.ink900)
-                .fixedSize(horizontal: false, vertical: true)
-            if let progress = model.request?.progress {
-                PeopleProgress(contacted: progress.contacted, replied: progress.replied)
-            }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: PlugTokens.Space.s4) {
-                    resumeAction.fixedSize(horizontal: true, vertical: false)
-                    stopAction.fixedSize(horizontal: true, vertical: false)
-                }
-                VStack(alignment: .leading, spacing: PlugTokens.Space.s2) { resumeAction; stopAction }
-            }
-        }
-        .plugCard()
-    }
-
-    private var resumeAction: some View {
-        Button { path = [.answer] } label: {
-            Text("Open this ask")
-        }
-        .buttonStyle(PlugButtonStyle(kind: .secondary, fullWidth: false))
-        .accessibilityIdentifier("ask-resume")
-    }
-
-    @ViewBuilder private var stopAction: some View {
-        if let request = model.request, request.status.canCancel {
-            cancelButton(request)
-                .buttonStyle(PlugPressStyle())
-                .plugText(.action)
-                .foregroundStyle(PlugTokens.Color.alert600)
-                .frame(minHeight: PlugTokens.minTouchTarget)
-                .accessibilityIdentifier("ask-stop")
+        VStack(spacing: 0) {
+            PlugDivider()
+            PlugRow(title: "Your ask is running", subtitle: model.askedText, showsChevron: true, action: { path = [.answer] })
+                .lineLimit(1)
+                .accessibilityIdentifier("ask-resume")
+            PlugDivider()
         }
     }
 
@@ -1324,13 +1204,13 @@ struct AskView: View {
             let message = place.liveContext?.places.count == 0 ? "Add a neighborhood or landmark to identify the branch."
                 : (place.liveContext?.places.count ?? 0) > 1 ? "Choose a branch to see current answers."
                 : expired ? "The last answer expired. Ask again for a fresh check."
-                : place.liveContext != nil && canInvite ? "You can invite Scouts nearby to check."
+                : place.liveContext != nil && canInvite ? "You can ask people nearby to check."
                 : place.liveContext != nil ? "Try checking this place again later."
                 : place.progress.answered > 0 ? "The replies didn’t establish a current answer."
-                : noScoutsNearby ? "No active Scouts were nearby to check this place right now."
+                : noScoutsNearby ? "No one nearby was available to check this place right now."
                 : "No one nearby could check this time."
             let ambiguous = place.liveContext.map { $0.places.count != 1 } ?? false
-            let fallback = hasReplies || place.liveContext != nil ? "No current answer" : noScoutsNearby ? "No active Scouts nearby" : "No replies yet"
+            let fallback = hasReplies || place.liveContext != nil ? "No current answer" : noScoutsNearby ? "No one nearby to ask right now" : "No replies yet"
             PlugNotice(title: ambiguous ? "Which location?" : expired ? "Answer expired" : fallback,
                        unknown: true, subject: place.placeName, message: message,
                        detail: place.liveContext != nil ? "No one has been contacted for this ask."
@@ -1341,7 +1221,7 @@ struct AskView: View {
         if let context = place.liveContext, let live = service as? RequestService,
            live.client.environment.liveChecksEnabled {
             ForEach(context.places, id: \.placeId) { branch in
-                Button(context.places.count == 1 ? "Review Live Check" : branch.name) {
+                Button(context.places.count == 1 ? "See what people there said" : branch.name) {
                     liveSelection = LiveSelection(place: branch, topic: context.topic)
                 }
                 .buttonStyle(PlugButtonStyle(kind: context.places.count == 1 ? .primary : .outline))
@@ -2660,7 +2540,6 @@ private struct JobRatingForm: View {
 private struct SearchAreaSheet: View {
     @ObservedObject var location: RequestLocationModel
     @Binding var browseNearby: Bool
-    let onBrowsePlaces: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var placeName = ""
     @State private var savedNotice: String?
@@ -2688,14 +2567,6 @@ private struct SearchAreaSheet: View {
                         caption(location.followsDeviceLocation
                                 ? "Updates automatically as you move while the app is open. Sent only when you ask."
                                 : "Tap above to follow your current location again.")
-
-                        if browseNearby {
-                            Button("Show PLUG directory") {
-                                browseNearby = false
-                                dismiss()
-                            }
-                            .buttonStyle(PlugButtonStyle(kind: .outline))
-                        }
                     }
 
                     PlugDivider()
@@ -2778,20 +2649,6 @@ private struct SearchAreaSheet: View {
                             }
                         }
                     }
-
-                    PlugDivider()
-
-                    Button {
-                        onBrowsePlaces()
-                    } label: {
-                        HStack {
-                            Label("Browse places in Now", systemImage: "mappin.and.ellipse")
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-                        }
-                    }
-                    .buttonStyle(PlugButtonStyle(kind: .outline))
-                    .accessibilityIdentifier("area-browse-places")
                 }
                 .foregroundStyle(PlugTokens.Color.ink900)
                 .padding(PlugTokens.Space.s6)

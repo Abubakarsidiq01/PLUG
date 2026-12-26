@@ -110,7 +110,7 @@ struct RootView: View {
                                     .id(session.account.userId)
                                     .modifier(FlatToolbarButton(label: "Close", showsTitle: true) { scoutLink = nil })
                             } else {
-                                PlugEmptyState(title: "Sign in to your Scout account to open this question.")
+                                PlugEmptyState(title: "Sign in to open this question.")
                                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                                     .padding(PlugTokens.Space.s6)
                                     .background(PlugTokens.Color.paper)
@@ -186,8 +186,11 @@ struct RootView: View {
             }
             .plugTab("Ask")
             if environment.liveChecksEnabled {
-                NavigationStack {
-                    LiveChecksView(service: requests, location: scoutLocation)
+                KnowBeforeSheet(location: scoutLocation, liveService: requests) { question in
+                    // The Ask screen sends it through its own ask(): location prompt and text errors included.
+                    requestModel.text = question
+                    requestModel.pendingSubmit = true
+                    selectedTab = "Ask"
                 }
                 .id("now-" + session.account.userId)
                 .plugTab("Now")
@@ -250,7 +253,8 @@ struct RootView: View {
 
     private func navigationItem(_ title: String, symbol: String) -> some View {
         let selected = selectedTab == title
-        let label = title == "Ask" ? "Home" : title
+        // The tab tag and the navigation-now identifier stay "Now"; people read "Places".
+        let label = title == "Ask" ? "Home" : title == "Now" ? "Places" : title
         return Button { select(title) } label: {
             VStack(spacing: 0) {
                 Rectangle()

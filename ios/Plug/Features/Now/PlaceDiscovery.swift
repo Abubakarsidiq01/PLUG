@@ -72,7 +72,6 @@ struct PlaceDirectory: View {
     let service: RequestService?
     let nearby: [NearbyPlace]
     let openNearby: (NearbyPlace) -> Void
-    let search: () -> Void
     let select: (LiveSelection) -> Void
     @Binding var places: [LivePlace]
     @State private var answers: [String: NowResult] = [:]
@@ -90,21 +89,9 @@ struct PlaceDirectory: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !places.isEmpty {
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
-                        Text("Places now").plugText(.title)
-                            .accessibilityAddTraits(.isHeader)
-                        Label("Live Scouts", systemImage: "person.2.wave.2")
-                            .plugText(.caption)
-                            .foregroundStyle(PlugTokens.Color.brandGreen)
-                    }
-                    Spacer()
-                    Button(action: search) {
-                        Text("See all").plugText(.bodySmall).fontWeight(.semibold).frame(minHeight: PlugTokens.minTouchTarget)
-                    }
-                    .foregroundStyle(PlugTokens.Color.brandGreen)
-                }
-                .padding(.bottom, PlugTokens.Space.s1)
+                Text("Places now").plugText(.title)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.bottom, PlugTokens.Space.s1)
             }
             if loading && places.isEmpty && (service?.client.environment.liveChecksEnabled == true) {
                 ProgressView().padding(.vertical)
@@ -140,7 +127,6 @@ struct PlaceDirectory: View {
                     PlugDivider()
                 }
             }
-            browseAllRow
         }
         // Search still uses the directory when nearby results are also shown.
         .task(id: reload) { await loadDirectory() }
@@ -156,34 +142,6 @@ struct PlaceDirectory: View {
                 if report == nil { reportsFailed = true }
             }
         }
-    }
-
-    private var browseAllRow: some View {
-        Button(action: search) {
-            HStack(alignment: .center, spacing: PlugTokens.Space.s4) {
-                SymbolTile(name: "mappin.and.ellipse", size: 52)
-                VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
-                    Text("Browse all places").plugText(.title2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("Pick a place, choose what to check, and ask people nearby.")
-                        .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(PlugTokens.Color.brandGreen)
-                    .accessibilityHidden(true)
-            }
-            .multilineTextAlignment(.leading)
-            .foregroundStyle(PlugTokens.Color.ink900)
-            .padding(.vertical, PlugTokens.Space.s3)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PlugPressStyle())
-        .accessibilityLabel("Browse all places")
-        .accessibilityIdentifier("ask-example-place")
-        .accessibilityHint("Opens a place search. Nothing is sent until you ask.")
     }
 
     private func placeRow(name: String, category: String? = nil, detail: String, answer: PlaceAnswer?) -> some View {
@@ -311,7 +269,7 @@ private struct HourlyChart: View {
     }
 }
 
-/// Matches the discrete ranges Scouts can actually report. A shorter wait also
+/// Matches the discrete ranges people nearby can actually report. A shorter wait also
 /// satisfies a maximum, but crowd, parking and opening states are exact.
 struct WatchGoal: Identifiable, Equatable {
     let topic: LiveTopic
@@ -387,7 +345,7 @@ struct VisitWatch: View {
                 } else if levels == nil {
                     ProgressView()
                 } else {
-                    caption("Not enough history yet. Each hour needs reports from several Scouts over several days.")
+                    caption("Not enough history yet. Each hour needs reports from several people nearby over several days.")
                 }
             }
             if let goal, let deadline {
@@ -409,7 +367,7 @@ struct VisitWatch: View {
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("\(name), \(topic.label). Only recent or confirmed Scout reports trigger alerts.")
+                    Text("\(name), \(topic.label). Only recent or confirmed reports from people nearby trigger alerts.")
                 }
             }
             caption(message ?? "Checks every minute for a short while. Leaving this screen or changing the question ends the alert.")

@@ -137,33 +137,25 @@ struct KnowBeforeSheet: View {
     @State private var directory: [LivePlace] = []
     @State private var directoryFailed = false
     @State private var selectedItem: MKMapItem?
+    @State private var member = false
+    @State private var memberKnown = false
     let onSend: (String) -> Void
     @StateObject private var search = PlaceSearch()
     @State private var query = ""
     @State private var place: String?
     @State private var kind: MKPointOfInterestCategory?
     @ScaledMetric(relativeTo: .body) private var glyph: CGFloat = 14
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
-                    Text("Check a place").plugText(.display)
+                    Text("Places").plugText(.display)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     Text(KnowBeforeCopy.howItWorks).plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
                         .fixedSize(horizontal: false, vertical: true)
-                }
-                if let liveService, liveService.client.environment.liveChecksEnabled {
-                    NavigationLink {
-                        LiveChecksView(service: liveService, location: location)
-                    } label: {
-                        Label("Live Checks & Scout", systemImage: "person.2.wave.2")
-                            .frame(minHeight: 44)
-                    }
-                    .accessibilityIdentifier("open-live-checks")
                 }
                 searchField
                 if let liveService, liveService.client.environment.liveChecksEnabled, !matches.isEmpty {
@@ -173,7 +165,7 @@ struct KnowBeforeSheet: View {
                             let item = match.place
                             NavigationLink {
                                 LiveChecksView(service: liveService, location: location,
-                                               selection: match, onOther: { onSend($0); dismiss() })
+                                               selection: match, onOther: onSend, resumesRunningCheck: true)
                             } label: {
                                 HStack {
                                     SymbolTile(name: PlaceKind.resolve(item.name).rawValue)
@@ -191,24 +183,65 @@ struct KnowBeforeSheet: View {
                 }
                 if !trimmedQuery.isEmpty { typedPlace }
                 if trimmedQuery.isEmpty || !nearbyMatches.isEmpty { nearby }
+                if let liveService, liveService.client.environment.liveChecksEnabled { answerNearby(liveService) }
             }
             .knowBeforePage()
-            .knowBeforeChrome("Now") { dismiss() }
+            .overlay(alignment: .top) {
+                GeometryReader { proxy in
+                    PlugTokens.Color.paper
+                        .frame(height: proxy.safeAreaInsets.top)
+                        .offset(y: -proxy.safeAreaInsets.top)
+                }
+                .allowsHitTesting(false)
+            }
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $place) { chosen in
                 KnowBeforeQuestion(place: chosen, mapItem: selectedItem) { question in
+                    place = nil
                     onSend(question)
-                    dismiss()
                 }
             }
             .task { await loadDirectory() }
+            .task { member = await liveService?.sessions.current()?.account.isGuest == false; memberKnown = true }
             .task(id: searchKey) {
                 // Only browse nearby points of interest. Free text stays in PLUG.
                 await search.load(near: near, only: kind)
             }
         }
         .tint(PlugTokens.Color.brandGreen)
-        .knowBeforePresentation()
         .onAppear { if query.isEmpty { query = initialQuery } }
+    }
+
+    /// The one way into answering other people's questions. Signed-in members open it; a guest is
+    /// told in one sentence what signing in unlocks.
+    @ViewBuilder private func answerNearby(_ service: RequestService) -> some View {
+        if member {
+            NavigationLink {
+                ScoutView(service: service, location: location)
+            } label: {
+                HStack(spacing: PlugTokens.Space.s3) {
+                    SymbolTile(name: "location.circle")
+                    VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
+                        Text("Answer questions nearby").plugText(.title3)
+                        Text("Help people near you with quick crowd and wait-time checks.")
+                            .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    chevron
+                }
+                .multilineTextAlignment(.leading)
+                .padding(.vertical, PlugTokens.Space.s3)
+                .frame(minHeight: PlugTokens.minTouchTarget)
+                .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("open-scout")
+        } else if memberKnown {
+            Text("Sign in to answer questions from people nearby.")
+                .plugText(.bodySmall)
+                .foregroundStyle(PlugTokens.Color.ink600)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
