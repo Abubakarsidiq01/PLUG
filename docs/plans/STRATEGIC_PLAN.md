@@ -28,16 +28,16 @@ Acceptance for every row: design gate (manual section 16.8) PASS on the after sc
 
 | Id | Lane | Effort | Tier | Task | Files | Status | Owner approval |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| U1 | ios | M | sonnet | Add shared PlugRow, PlugSection, PlugEmptyState and PlugLoadingRows. Fold StateMessage into PlugNotice. Replace off-scale spacing literals with the nearest Space token. | ios/Plug/Core/DesignSystem/PlugTokens.swift; WelcomeView.swift:512 | in progress | no |
-| U2 | ios | S | sonnet | Ask home: the primary button is always visible and is disabled with a stated reason. The placeholder reads as a request, not a search. | AskView.swift ~229-466 | todo | no |
-| U3 | ios | M | sonnet | Offer rows: price leads, at most 2 meta lines. Remove middle-dot chains everywhere. | AskView.swift ~1189-1313 and 700-703, 1192, 1245, 1279, 1313; LiveChecksView 380; PlaceDiscovery 138, 269, 302, 411, 451; InboxView 1138, 1142 | todo | no |
-| U4 | ios | S | sonnet | Offer detail: button reads "Request this provider" with the line "Nothing is booked until they confirm". Sheet Done buttons become FlatToolbarButton "Close". | AskView.swift ~1557-1700; PlugApp.swift 111, 119 | todo | no |
-| U5 | ios | S | sonnet | Welcome: hide the Apple button when disabled. Show guest as a visible secondary button. Label the email option honestly as Google. Remove the em dash. | WelcomeView.swift 346-354, 243, 229-244, 433 | todo | no |
-| U6 | ios | S | sonnet | Provider inbox: Decline becomes a tertiary action. Use the shared empty state. Remove the "future update" text. Make the accepting status readable. | InboxView.swift 697, 255, 215 | todo | no |
-| U7 | ios | S | sonnet | Haptics on tab change, primary actions and rating. Remove client-hardcoded rule numbers from copy. CodeEntryView 68 ("30 seconds") stays and is listed for a server field. | PlugApp.swift ~215-282; InboxView 1109; PlaceDiscovery 303, 389, 406, 414; AskView 2412 | todo | no |
-| U8 | - | - | - | Tab bar keeps overlay + contentMargins reserve (tabReserve + 24); a safeAreaInset on the TabView does not reach scroll views inside a tab's NavigationStack on iOS 26. | - | in progress | - |
-| U9 | - | - | - | Navigation simplification: Home is one front door (area chip, one box, Ask button, up to 3 place suggestions while typing, category tiles, Places now with 3 rows); removed duplicates "Check this place", "See all", "Browse all places", "Offer a service" on Home, area-sheet browse links; Now tab renamed Places and is the single place hub with an "Answer questions nearby" row; nested "Live Checks & Scout" menu deleted; running ask is one slim row; finished asks only in Activity; provider entry only in Profile. | - | in progress | - |
-| U10 | - | - | - | Plain words: Live Check -> "Ask people there"; Scout -> "Answer questions nearby"; dropped the always-on "Live Scouts" label (fake proof). | - | in progress | - |
+| U1 | ios | M | sonnet | Add shared PlugRow, PlugSection, PlugEmptyState and PlugLoadingRows. Fold StateMessage into PlugNotice. Replace off-scale spacing literals with the nearest Space token. | ios/Plug/Core/DesignSystem/PlugTokens.swift; WelcomeView.swift:512 | done | no |
+| U2 | ios | S | sonnet | Ask home: the primary button is always visible and is disabled with a stated reason. The placeholder reads as a request, not a search. | AskView.swift ~229-466 | done | no |
+| U3 | ios | M | sonnet | Offer rows: price leads, at most 2 meta lines. Remove middle-dot chains everywhere. | AskView.swift ~1189-1313 and 700-703, 1192, 1245, 1279, 1313; LiveChecksView 380; PlaceDiscovery 138, 269, 302, 411, 451; InboxView 1138, 1142 | done | no |
+| U4 | ios | S | sonnet | Offer detail: button reads "Request this provider" with the line "Nothing is booked until they confirm". Sheet Done buttons become FlatToolbarButton "Close". | AskView.swift ~1557-1700; PlugApp.swift 111, 119 | done | no |
+| U5 | ios | S | sonnet | Welcome: hide the Apple button when disabled. Show guest as a visible secondary button. Label the email option honestly as Google. Remove the em dash. | WelcomeView.swift 346-354, 243, 229-244, 433 | done | no |
+| U6 | ios | S | sonnet | Provider inbox: Decline becomes a tertiary action. Use the shared empty state. Remove the "future update" text. Make the accepting status readable. | InboxView.swift 697, 255, 215 | done | no |
+| U7 | ios | S | sonnet | Haptics on tab change, primary actions and rating. Remove client-hardcoded rule numbers from copy. CodeEntryView 68 ("30 seconds") stays and is listed for a server field. | PlugApp.swift ~215-282; InboxView 1109; PlaceDiscovery 303, 389, 406, 414; AskView 2412 | done | no |
+| U8 | ios | S | sonnet | Tab bar keeps overlay + contentMargins reserve (tabReserve + 24); a safeAreaInset on the TabView does not reach scroll views inside a tab's NavigationStack on iOS 26. | - | done | no |
+| U9 | ios | L | sonnet | Navigation simplification: Home is one front door (area chip, one box, Ask button, up to 3 place suggestions while typing, category tiles, Places now with 3 rows); removed duplicates "Check this place", "See all", "Browse all places", "Offer a service" on Home, area-sheet browse links; Now tab renamed Places and is the single place hub with an "Answer questions nearby" row; nested "Live Checks & Scout" menu deleted; running ask is one slim row; finished asks only in Activity; provider entry only in Profile. | - | done | no |
+| U10 | ios | S | sonnet | Plain words: Live Check -> "Ask people there"; Scout -> "Answer questions nearby"; dropped the always-on "Live Scouts" label (fake proof). | - | done | no |
 
 Notes:
 
@@ -94,7 +94,7 @@ Status is "todo" for every row. Tier is shown in the row.
 | B16 | testing | S | haiku | UI tests split in tiers: a smoke set of about 8 core flows under 10 minutes for every change; full screenshot suite only before a PR on 2-3 parallel simulators; largest-text duplicates in a separate accessibility run; each run uninstalls the app first so Live Check state (UserDefaults recoveryKey) cannot leak between tests. Today the full suite takes 65-70 minutes on one simulator. | no |
 | B17 | ios | S | sonnet | LiveChecksView no-selection branch (place picker, compare picker) is unreachable after U9; remove it and make selection non-optional. | no |
 | B18 | ios+backend | M | sonnet | Remaining pre-existing UI failures: reveal helper RequestScreenshotTests.swift:1704 snaps back to top (suspect inbox 15s followChanges poll or iOS 26 scroll-indicator zone at x=0.98); testProviderDisputesRatingAndSeesHold query timeout :1100; testProviderInboxStatesEvidence :1174. | no |
-| B19 | product+backend | M | opus | Multi-region readiness for US and Canada: miles/km by locale, USD/CAD display from server, English plus Quebec French strings, CCPA and PIPEDA privacy notices and deletion, per-country SMS rules (US 10DLC, Canada CRTC), time zones. Contract PR first for any new field. | yes |
+| B19 | product+backend | M | opus | US multi-state readiness: time zones, state privacy laws (CCPA and similar), US SMS rules (10DLC), miles. Canada and global are out of scope for now (owner, 2026-12-26). | yes |
 
 Review notes that need no task:
 
@@ -165,7 +165,7 @@ Risk: cold start on both sides. Requesters find no providers and providers find 
 
 Mitigations:
 
-- Target the United States and Canada first, then global. Launch city by city in dense zones. The first test zone can be a campus; Grambling is only an example first zone.
+- Target the United States first; Canada and global later. Launch city by city in dense zones. The first test zone can be a campus; Grambling is only an example first zone.
 - Show a geofence notice outside the launch zone.
 - The owner hand-onboards 20-30 providers first.
 - Seed place evidence for 10-20 places.
@@ -188,7 +188,7 @@ Mitigations:
 11. B13, B14.
 12. B17, B18.
 13. W1, W3 (contract PRs).
-14. B19 before the first Canadian city.
+14. B19 before the second US city.
 15. A2 items alongside.
 
 Rows that need owner approval stop at the approval step. Move to the next row and return when approval arrives.
