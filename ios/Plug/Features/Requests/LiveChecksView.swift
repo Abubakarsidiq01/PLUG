@@ -183,9 +183,9 @@ struct LiveChecksView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: PlugShape.cardPadding) {
                 if let selection {
-                    HStack(spacing: 14) {
+                    HStack(spacing: PlugTokens.Space.s3) {
                         SymbolTile(name: PlaceKind.resolve(selection.place.name).rawValue, size: 56)
                         Text(selection.place.name).plugText(.display)
                             .accessibilityAddTraits(.isHeader)
@@ -311,8 +311,10 @@ struct LiveChecksView: View {
                 NavigationLink {
                     KnowBeforeQuestion(place: selectedName, mapItem: nil, customOnly: true, onSend: onOther)
                 } label: {
-                    Label("Ask something else", systemImage: "text.bubble").frame(minHeight: 44)
-                }.accessibilityIdentifier("check-other")
+                    Label("Ask something else", systemImage: "text.bubble")
+                }
+                .buttonStyle(PlugButtonStyle(kind: .outline))
+                .accessibilityIdentifier("check-other")
             }
         }
     }
@@ -377,7 +379,8 @@ struct LiveChecksView: View {
         if let check, asking {
             if result == nil { Text("Waiting for replies").plugText(.title3) }
             VStack(alignment: .leading, spacing: 8) {
-                Text("\(check.progress.notified) invited · \(check.progress.answered) answered")
+                Text("\(check.progress.notified) invited")
+                Text("\(check.progress.answered) answered")
                 Text("Closes at \(check.expiresAt, style: .time)").plugText(.bodySmall)
             }
             Button("Refresh") { Task { await run { try await refresh(check.checkId) } } }
@@ -391,6 +394,7 @@ struct LiveChecksView: View {
                     startKey = UUID().uuidString
                 } }
             }.buttonStyle(PlugButtonStyle(kind: .secondary))
+                .plugTapFeedback(trigger: startKey)
         } else {
             if selection == nil || result == nil {
                 Button(alternative == nil ? (result == nil ? "See current answer" : "Refresh answer") : "Compare now") {
@@ -445,12 +449,14 @@ struct LiveChecksView: View {
                         startKey = UUID().uuidString
                     } }
                 }.buttonStyle(PlugButtonStyle(kind: selection == nil ? .primary : .outline))
+                    .plugTapFeedback(trigger: startKey)
                     .accessibilityIdentifier("Start Live Check")
                 caption("Invite up to 5 nearby Scouts for 5 minutes. Up to 4 checks per hour.")
                 if selection != nil {
                     Button { Task { await run { result = try await service.nowResult(place, topic: topic) } } } label: {
-                        Label("Refresh answer", systemImage: "arrow.clockwise").frame(minHeight: 44)
+                        Label("Refresh answer", systemImage: "arrow.clockwise")
                     }
+                    .buttonStyle(PlugButtonStyle(kind: .secondary))
                 }
             }
         }
@@ -487,7 +493,7 @@ struct LiveChecksView: View {
                 }
                 if let date = answer.sources.map(\.answeredAt).max(), selection != nil {
                     let count = answer.sources.count
-                    Text("\(count) \(count == 1 ? "Scout" : "Scouts") · \(date.formatted(.relative(presentation: .numeric)))")
+                    Text("\(count) \(count == 1 ? "Scout" : "Scouts"), \(date.formatted(.relative(presentation: .numeric)))")
                         .foregroundStyle(PlugTokens.Color.ink600)
                     DisclosureGroup("Report details") {
                         Text(answer.summary)

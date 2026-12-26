@@ -154,26 +154,6 @@ final class InboxModel: ObservableObject {
     }
 }
 
-private struct InboxLoadingRows: View {
-    let message: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-            Text(message).plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
-            ForEach(0..<2, id: \.self) { _ in
-                VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-                    RoundedRectangle(cornerRadius: PlugTokens.Radius.badge, style: .continuous)
-                        .frame(maxWidth: PlugTokens.Space.s6 * 5)
-                    RoundedRectangle(cornerRadius: PlugTokens.Radius.badge, style: .continuous)
-                }
-                .frame(height: PlugTokens.Space.s6 + PlugTokens.Space.s3)
-                .foregroundStyle(PlugTokens.Color.sunk)
-                .accessibilityHidden(true)
-            }
-        }
-    }
-}
-
 /// The provider's Inbox (manual v4 §2.3). It shows only when this account has a provider
 /// profile. While the server's inbox is off it says so plainly instead of showing invented requests.
 struct InboxView: View {
@@ -223,7 +203,7 @@ struct InboxView: View {
                         PageTitle(title: "Inbox")
                         Label(profile.accepting ? "Receiving requests" : "Paused",
                               systemImage: profile.accepting ? "tray.and.arrow.down" : "pause.circle")
-                            .plugText(.bodySmall).fontWeight(.semibold)
+                            .plugText(.body)
                             .foregroundStyle(profile.accepting ? PlugTokens.Color.brandGreen : PlugTokens.Color.ink600)
                     }
                     if alertsStatus == .denied {
@@ -249,13 +229,13 @@ struct InboxView: View {
                     }
                     switch inbox.availability {
                     case .available where !inbox.items.isEmpty: list
-                    case .available: emptyState(title: "No requests here yet", line: emptyLine)
+                    case .available: emptyState(title: "No requests yet", line: emptyLine)
                     case .unavailable:
-                        emptyState(title: "No requests here yet",
-                                   line: "Your skills and hours are saved. Receiving and replying to requests here is coming in a future update.")
+                        emptyState(title: "No requests yet",
+                                   line: "Your skills and hours are saved.")
                     case .unknown:
                         if inbox.errorMessage == nil {
-                            InboxLoadingRows(message: "Checking your inbox")
+                            PlugLoadingRows(label: "Checking your inbox")
                         }
                     }
                     #if DEBUG
@@ -318,21 +298,14 @@ struct InboxView: View {
 
     private var emptyLine: String {
         let cap = inbox.notificationsPerHour.map { " " + capLine($0) } ?? ""
-        if !profile.accepting { return "Turn on matching requests in your service settings to receive new work." }
-        return "When someone nearby asks for what you offer, the request shows up here with the time you have to reply.\(cap)"
+        if !profile.accepting { return "Turn on matching in your service settings to get new work." }
+        return "Requests from people nearby show up here.\(cap)"
     }
 
     private func emptyState(title: String, line: String) -> some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-            SymbolTile(name: profile.accepting ? "tray" : "pause.circle", size: 52)
-            Text(title).plugText(.title)
-            Text(line).plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .foregroundStyle(PlugTokens.Color.ink900)
-        .plugCard()
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("inbox-empty")
+        PlugEmptyState(systemImage: profile.accepting ? "tray" : "pause.circle", title: title, message: line)
+            .foregroundStyle(PlugTokens.Color.ink900)
+            .accessibilityIdentifier("inbox-empty")
     }
 
     /// Items that need an answer first, then the rest, each in the server's order.
@@ -526,7 +499,7 @@ struct InboxItemView: View {
                         SafetyLink(service: client, reference: item.matchId)
                     }
                 } else if model.availability == .unknown || model.isWorking {
-                    InboxLoadingRows(message: "Checking your inbox")
+                    PlugLoadingRows()
                 } else {
                     PlugNotice(title: "Not in your inbox", message: "This request is no longer in your inbox. Go back and refresh.")
                 }
@@ -694,8 +667,9 @@ struct InboxItemView: View {
 
     private func declineSection(_ item: InboxItem) -> some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
+            PlugDivider().padding(.bottom, PlugTokens.Space.s4)
             Button("Decline this request") { declining = true }
-                .buttonStyle(PlugButtonStyle(kind: .outline))
+                .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
                 .disabled(model.isWorking)
                 .accessibilityIdentifier("inbox-decline")
             caption("Declining is free and never counts against you. Not replying does.")
@@ -1106,7 +1080,7 @@ private struct ProviderRatingsView: View {
                                 scoreRow(key.replacingOccurrences(of: "_", with: " ").capitalized, skill)
                             }
                         }
-                        Text("Your preview uses approved ratings. Scores appear after 3 completed jobs overall and 5 per skill.")
+                        Text("Your preview uses approved ratings. Ratings show after you complete a few jobs.")
                             .plugText(.caption).foregroundStyle(PlugTokens.Color.ink600)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -1135,11 +1109,15 @@ private struct ProviderRatingsView: View {
                                             .disabled(loading)
                                             .buttonStyle(PlugButtonStyle(kind: .outline))
                                     } else {
-                                        Text("Review complete · Rating upheld")
+                                        Text("Review complete")
+                                            .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+                                        Text("Rating upheld")
                                             .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
                                     }
                                 } else {
-                                    Text(item.status == .held ? "Under review · Not counted" : "Overturned · Not counted")
+                                    Text(item.status == .held ? "Under review" : "Overturned")
+                                        .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+                                    Text("Not counted")
                                         .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
                                 }
                             }
@@ -1155,7 +1133,7 @@ private struct ProviderRatingsView: View {
                         .disabled(loading)
                         .accessibilityIdentifier("older-reviews")
                     }
-                } else { InboxLoadingRows(message: "Loading ratings…") }
+                } else { PlugLoadingRows(label: "Loading ratings…") }
             }
             .foregroundStyle(PlugTokens.Color.ink900)
             .frame(maxWidth: PlugTokens.Layout.measure, alignment: .leading).frame(maxWidth: .infinity)

@@ -91,7 +91,7 @@ struct PlaceDirectory: View {
         VStack(alignment: .leading, spacing: 0) {
             if !places.isEmpty {
                 HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
                         Text("Places now").plugText(.title)
                             .accessibilityAddTraits(.isHeader)
                         Label("Live Scouts", systemImage: "person.2.wave.2")
@@ -135,7 +135,7 @@ struct PlaceDirectory: View {
                     Button { openNearby(place) } label: {
                         placeRow(name: place.name, category: place.category,
                                  detail: [place.metres.map { distance(Int($0)) }, place.category]
-                                    .compactMap { $0 }.joined(separator: " · "), answer: nil)
+                                    .compactMap { $0 }.joined(separator: ", "), answer: nil)
                     }.buttonStyle(.plain)
                     PlugDivider()
                 }
@@ -187,12 +187,12 @@ struct PlaceDirectory: View {
     }
 
     private func placeRow(name: String, category: String? = nil, detail: String, answer: PlaceAnswer?) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: PlugTokens.Space.s3) {
             SymbolTile(name: PlaceKind.resolve(name, category: category).rawValue, size: 52)
             PlaceAnswerClock(deadline: answer?.expiresAt) { now in
                 let current = answer?.current(at: now)
-                HStack(alignment: .center, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .center, spacing: PlugTokens.Space.s2) {
+                    VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
                         Text(name)
                             .plugText(.title3)
                             .fixedSize(horizontal: false, vertical: true)
@@ -209,7 +209,7 @@ struct PlaceDirectory: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, PlugTokens.Space.s3)
         .contentShape(Rectangle()).multilineTextAlignment(.leading)
     }
 
@@ -266,12 +266,12 @@ private struct HourlyChart: View {
     private var current: Int { (Int(floor(now.timeIntervalSince(start) / 3600)) + 24) % 24 }
     private func summary(_ index: Int) -> String {
         let value = level(index).map { topic.options[$0].1 } ?? "No reports"
-        return time(index).formatted(date: .omitted, time: .shortened) + " · " + value
+        return time(index).formatted(date: .omitted, time: .shortened) + ", " + value
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .bottom, spacing: 3) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
+            HStack(alignment: .bottom, spacing: PlugTokens.Space.s1) {
                 ForEach(0..<24, id: \.self) { index in
                     let height = level(index).map { CGFloat($0 + 1) * 76 / CGFloat(topic.options.count) } ?? 0
                     let focus = index == (selected ?? current)
@@ -279,9 +279,9 @@ private struct HourlyChart: View {
                         RoundedRectangle(cornerRadius: PlugTokens.Radius.badge / 2, style: .continuous)
                             .fill(PlugTokens.Color.brandGreen.opacity(focus ? 1 : 0.38))
                             .frame(height: height)
-                        RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                        RoundedRectangle(cornerRadius: PlugTokens.Radius.badge / 2, style: .continuous)
                             .fill(index == current ? PlugTokens.Color.brandGreen : PlugTokens.Color.rule300)
-                            .frame(height: 3)
+                            .frame(height: PlugTokens.Space.s1)
                     }
                 }
             }
@@ -299,11 +299,11 @@ private struct HourlyChart: View {
                     Text(time(index), format: .dateTime.hour()).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }.font(.caption).foregroundStyle(PlugTokens.Color.ink600)
-            Text((selected == nil ? "Now · " : "") + summary(selected ?? current)).font(.subheadline.bold())
-            caption("Typical ranges over 28 days in your time zone. Tap a bar for details. Gaps mean too few reports.")
+            Text((selected == nil ? "Now, " : "") + summary(selected ?? current)).font(.subheadline.bold())
+            caption("Typical ranges in your time zone. Tap a bar for details. Gaps mean too few reports.")
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Typical ranges by hour over 28 days")
+        .accessibilityLabel("Typical ranges by hour")
         .accessibilityValue(summary(selected ?? current))
         .accessibilityAdjustableAction { direction in
             selected = ((selected ?? current) + (direction == .increment ? 1 : 23)) % 24
@@ -382,11 +382,12 @@ struct VisitWatch: View {
                         HourlyChart(levels: levels, topic: topic, now: context.date)
                     }
                 } else if failed {
-                    Button("Retry hourly reports") { retry += 1 }.frame(minHeight: 44)
+                    Button("Retry hourly reports") { retry += 1 }
+                        .buttonStyle(PlugButtonStyle(kind: .secondary, fullWidth: false))
                 } else if levels == nil {
                     ProgressView()
                 } else {
-                    caption("Not enough history yet. Each hour needs reports from at least 3 Scouts across 3 days.")
+                    caption("Not enough history yet. Each hour needs reports from several Scouts over several days.")
                 }
             }
             if let goal, let deadline {
@@ -408,10 +409,10 @@ struct VisitWatch: View {
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("\(name) · \(topic.label). Only recent or confirmed Scout reports trigger alerts.")
+                    Text("\(name), \(topic.label). Only recent or confirmed Scout reports trigger alerts.")
                 }
             }
-            caption(message ?? "Checks every minute for 15 minutes. Leaving this screen or changing the question ends the alert.")
+            caption(message ?? "Checks every minute for a short while. Leaving this screen or changing the question ends the alert.")
         }
         .task(id: retry) {
             guard topic.hasHistory else { return }
@@ -448,7 +449,7 @@ struct VisitWatch: View {
         .alert("Report for \(name)", isPresented: Binding(get: { matched != nil }, set: { if !$0 { matched = nil } })) {
             Button("OK") { matched = nil }
         } message: {
-            if let matched { Text("\(topic.label) · \(matched.value) · \(matched.truthLabel.title)") }
+            if let matched { Text("\(topic.label), \(matched.value), \(matched.truthLabel.title)") }
         }
     }
 
