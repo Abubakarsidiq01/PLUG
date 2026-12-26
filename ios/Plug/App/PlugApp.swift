@@ -209,9 +209,8 @@ struct RootView: View {
                         onProviderChange: { provider = $0 })
                 .plugTab("Profile")
         }
-        // One bar under every tab, so the selected key can travel between items. An inset, not an
-        // overlay, so every tab's content ends above the bar.
-        .safeAreaInset(edge: .bottom, spacing: 0) { navigationBar.ignoresSafeArea(.keyboard, edges: .bottom) }
+        // One bar over every tab, so the selected key can travel between items.
+        .overlay(alignment: .bottom) { navigationBar.ignoresSafeArea(.keyboard, edges: .bottom) }
         .sensoryFeedback(.selection, trigger: selectedTab)
         .tint(PlugColor.brand)
         .task(id: scenePhase == .active && (selectedTab == "Ask" || selectedTab == "Activity")) {
@@ -299,10 +298,14 @@ enum PlugNavigationBar {
 }
 
 private extension View {
-    /// One page of the bottom navigation: no system tab bar. The custom bar is a safe-area inset on
-    /// the TabView, so every scroll view in the tab ends above it.
+    /// One page of the bottom navigation: no system tab bar, and a bottom margin on every scroll
+    /// view in the tab (pushed pages included) so its last control can always scroll clear of the
+    /// bar. A safe-area inset on the TabView does not reach scroll views inside the tab's
+    /// navigation stack on iOS 26 (checked: scroll views stay full height under the bar).
     func plugTab(_ name: String) -> some View {
         toolbar(.hidden, for: .tabBar)
+            .contentMargins(.bottom, PlugNavigationBar.reserved, for: .scrollContent)
+            .contentMargins(.bottom, PlugNavigationBar.reserved, for: .scrollIndicators)
             .tag(name)
     }
 }
