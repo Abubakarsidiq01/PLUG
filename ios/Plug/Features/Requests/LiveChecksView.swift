@@ -172,8 +172,26 @@ struct LiveChecksView: View {
     @State private var startKey = UUID().uuidString
     @State private var working = false
     @State private var notice = ""
+    /// True when `notice` is an error (shown as an alert with Try again), false for plain status.
+    @State private var failed = false
     @State private var loaded = false
     @State private var pollingPaused = false
+
+    private func retry() {
+        if !loaded { Task { await load() } }
+        else if let id = check?.checkId, asking { Task { await run { try await refresh(id) } } }
+        else { notice = ""; failed = false }
+    }
+
+    private static func message(for error: APIError) -> String {
+        switch error.code {
+        case "rate_limited": "Too many tries. Wait, then try again."
+        case "unauthenticated": "Your session ended. Sign in again to continue."
+        case "forbidden": "You can’t do this right now."
+        case "not_found": "That check is no longer available."
+        default: "Couldn’t complete that. Please try again."
+        }
+    }
 
     // Only the opaque check reference survives dismissal. Reauthorize every read.
     private var recoveryKey: String {
@@ -193,13 +211,19 @@ struct LiveChecksView: View {
                     }
                     PlugDivider()
                 }
-                if !notice.isEmpty { Text(notice).plugText(.body).accessibilityIdentifier("live-notice") }
-                if !loaded {
-                    if !working && !notice.isEmpty {
-                        Button("Try again") { Task { await load() } }.buttonStyle(PlugButtonStyle(kind: .outline))
+                if !notice.isEmpty {
+                    if failed {
+                        PlugNotice(message: notice, tone: .alert, actionTitle: "Try again", actionDisabled: working) { retry() }
+                            .accessibilityIdentifier("live-notice")
+                    } else {
+                        Text(notice).plugText(.body).accessibilityIdentifier("live-notice")
                     }
+                }
+                if !loaded {
+                    if notice.isEmpty { PlugLoadingRows(count: 2, label: "Loading places") }
                 } else if places.isEmpty {
-                    Text("No places are approved for asking people there yet. You can still ask a regular place question.")
+                    PlugEmptyState(title: "No places to ask about yet",
+                                   message: "People can’t be asked at any place near you yet. You can still ask a regular place question.")
                 } else {
                     if !asking {
                         if selection == nil { placePicker }
@@ -213,7 +237,7 @@ struct LiveChecksView: View {
             .disabled(working)
         }
         .background(PlugTokens.Color.paper)
-        .navigationTitle(selection?.place.name ?? "Places").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(selection == nil ? "Places" : "").navigationBarTitleDisplayMode(.inline)
         .task {
             if !loaded || (selection == nil && UserDefaults.standard.string(forKey: recoveryKey) != check?.checkId) {
                 reset()
@@ -240,7 +264,8 @@ struct LiveChecksView: View {
                     guard !Task.isCancelled, asking, check?.checkId == id else { return }
                     if working { continue }
                     pollingPaused = true
-                    notice = "Couldn’t update this check. Tap Refresh to retry."
+                    failed = true
+                    notice = "Couldn’t update this check."
                     // Wait for a manual retry after errors, including rate limits.
                     return
                 }
@@ -249,10 +274,10 @@ struct LiveChecksView: View {
     }
 
     private var topicChooser: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
             Text("What would you like to check?").plugText(.title3)
             let columns = typeSize.isAccessibilitySize ? 1 : 2
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: columns), spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: columns), spacing: PlugTokens.Space.s2) {
                 ForEach(LiveTopic.allCases, id: \.self) { option in
                     let active = choseTopic && topic == option
                     Button {
@@ -349,14 +374,29 @@ struct LiveChecksView: View {
             }.id(place + "." + topic.rawValue)
         }
         if let check, asking {
-            if result == nil { Text("Waiting for replies").plugText(.title3) }
-            VStack(alignment: .leading, spacing: 8) {
-                Text("\(check.progress.notified) invited")
-                Text("\(check.progress.answered) answered")
-                Text("Closes at \(check.expiresAt, style: .time)").plugText(.bodySmall)
+            if check.progress.notified == 0 {
+                PlugNotice(message: "Nobody nearby could be invited. Stop asking and try again later.")
+            } else {
+                Text("Waiting for replies").plugText(.title3)
             }
-            Button("Refresh") { Task { await run { try await refresh(check.checkId) } } }
-                .buttonStyle(PlugButtonStyle(kind: .outline))
+            PlaceAnswerClock(deadline: check.expiresAt) { now in
+                let closed = check.expiresAt <= now
+                VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
+                    Text("\(check.progress.notified) invited · \(check.progress.answered) answered").plugText(.body)
+                    if closed { Text("Closed").plugText(.bodySmall) }
+                    else { Text("Closes at \(check.expiresAt, style: .time)").plugText(.bodySmall) }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(check.progress.notified) invited, \(check.progress.answered) answered, "
+                    + (closed ? "closed" : "closes at \(check.expiresAt.formatted(date: .omitted, time: .shortened))"))
+                .onChange(of: closed) { _, now in
+                    if now && !working { Task { await run { try await refresh(check.checkId) } } }
+                }
+            }
+            if check.progress.notified > 0 {
+                Button("Refresh") { Task { await run { try await refresh(check.checkId) } } }
+                    .buttonStyle(PlugButtonStyle(kind: .outline))
+            }
             Button("Stop asking") {
                 Task { await run {
                     self.check = try await service.loadCheck(check.checkId, stopKey: UUID().uuidString)
@@ -408,7 +448,7 @@ struct LiveChecksView: View {
                         }
                         notice = "Open that place in Places to manage it."
                     } }
-                }.frame(minHeight: 44)
+                }.buttonStyle(PlugButtonStyle(kind: .outline))
             } else if result != nil {
                 if alternative != nil { Text("Ask people at \(selectedName)").plugText(.label) }
                 Button("Ask people there") {
@@ -424,7 +464,7 @@ struct LiveChecksView: View {
                 }.buttonStyle(PlugButtonStyle(kind: selection == nil ? .primary : .outline))
                     .plugTapFeedback(trigger: startKey)
                     .accessibilityIdentifier("Start Live Check")
-                caption("Invite up to 5 people nearby for 5 minutes. Up to 4 checks per hour.")
+                caption("Invite people nearby to answer. Up to 4 checks per hour.")
                 if selection != nil {
                     Button { Task { await run { result = try await service.nowResult(place, topic: topic) } } } label: {
                         Label("Refresh answer", systemImage: "arrow.clockwise")
@@ -459,15 +499,15 @@ struct LiveChecksView: View {
                 }
             }
             if let answer {
-                PlugFlowLayout(spacing: 10) {
+                PlugFlowLayout(spacing: PlugTokens.Space.s3) {
                     Text(answer.value).plugText(.display)
                         .foregroundStyle(PlugTokens.Color.ink900)
                     if selection == nil { TruthBadge(label: answer.truthLabel) }
                 }
                 if let date = answer.sources.map(\.answeredAt).max(), selection != nil {
                     let count = answer.sources.count
-                    Text("\(count) \(count == 1 ? "person" : "people"),\(date.formatted(.relative(presentation: .numeric)))")
-                        .foregroundStyle(PlugTokens.Color.ink600)
+                    Text("\(count) \(count == 1 ? "person" : "people") · \(date.formatted(.relative(presentation: .numeric)))")
+                        .plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
                     DisclosureGroup("Report details") {
                         Text(answer.summary)
                         PlaceSources(answer: answer)
@@ -477,8 +517,8 @@ struct LiveChecksView: View {
                     PlaceSources(answer: answer)
                 }
             } else {
-                VStack(alignment: .leading, spacing: 6) {
-                    if asking || selection == nil { Text(asking ? "Waiting for replies" : "Unknown").plugText(.title3) }
+                VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
+                    if !asking && selection == nil { Text("Unknown").plugText(.title3) }
                     if !asking { Text("No current answer from people nearby.").plugText(.bodySmall) }
                 }
                 if !asking, let web = result.webAnswer, web.canDisplay(at: now) { WebAnswerCard(answer: web) }
@@ -493,6 +533,7 @@ struct LiveChecksView: View {
         result = nil
         check = nil
         notice = ""
+        failed = false
         startKey = UUID().uuidString
     }
 
@@ -560,14 +601,16 @@ struct LiveChecksView: View {
     private func run(_ work: () async throws -> Void) async {
         guard !working else { return }
         notice = ""
+        failed = false
         working = true
         defer { working = false }
         do { try await work() }
         catch let error as APIError {
+            failed = true
             if let wait = error.retryAfterSeconds, wait <= 86400 {
                 notice = "Try again in \(max(1, (wait + 59) / 60)) min."
-            } else { notice = error.message }
-        } catch { notice = "Couldn’t connect. Please try again." }
+            } else { notice = Self.message(for: error) }
+        } catch { failed = true; notice = "Couldn’t connect. Please try again." }
     }
 }
 
@@ -581,6 +624,7 @@ struct ScoutView: View {
     @State private var replyKeys: [String: String] = [:]
     @State private var working = false
     @State private var notice = ""
+    @State private var failed = false
     @State private var revision = 0
     @State private var availableUntil: Date?
     @State private var loaded = false
@@ -590,10 +634,16 @@ struct ScoutView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
                 Text("Answer questions nearby").plugText(.display).accessibilityAddTraits(.isHeader)
                 if !notice.isEmpty {
-                    Text(notice).plugText(.body).accessibilityIdentifier("scout-notice")
+                    if failed {
+                        PlugNotice(message: notice, tone: .alert, actionTitle: "Try again", actionDisabled: working) {
+                            Task { await refresh() }
+                        }.accessibilityIdentifier("scout-notice")
+                    } else {
+                        Text(notice).plugText(.body).accessibilityIdentifier("scout-notice")
+                    }
                 }
                 if working { ProgressView().accessibilityLabel("Updating") }
                 PlaceAnswerClock(deadline: availableUntil) { now in
@@ -602,8 +652,7 @@ struct ScoutView: View {
                     } else if loaded {
                         enrollment
                     } else if !notice.isEmpty {
-                        Button("Try again") { Task { await refresh() } }
-                            .buttonStyle(PlugButtonStyle(kind: .outline))
+                        EmptyView()
                     } else {
                         ProgressView().accessibilityLabel("Checking availability")
                     }
@@ -635,8 +684,10 @@ struct ScoutView: View {
             }
             .transition(.plugRemoval(reduceMotion: reduceMotion))
         }
-        Button("Refresh questions") { Task { await refresh() } }
-            .buttonStyle(PlugButtonStyle(kind: .outline))
+        if !failed {
+            Button("Refresh questions") { Task { await refresh() } }
+                .buttonStyle(PlugButtonStyle(kind: .outline))
+        }
         Button("Stop answering") {
             Task { await run {
                 try await service.scoutPreference(.init())
@@ -649,7 +700,7 @@ struct ScoutView: View {
     }
 
     @ViewBuilder private var enrollment: some View {
-        Text("Answer questions about public places within 500 meters. We use your approximate location once to find places. Your availability expires on its own.")
+        Text("Answer questions about public places near you. We use your approximate location once to find places. Your availability expires on its own.")
             .plugText(.body)
             .fixedSize(horizontal: false, vertical: true)
         Text("People see your initials and when you answered.")
@@ -664,30 +715,32 @@ struct ScoutView: View {
             Button("Answer questions nearby for a while") {
                 Task { await run {
                     guard !location.isStale() else { notice = "Refresh your location first."; return }
-                    let start = Date.now
                     try await service.scoutPreference(.init(initials: initials.uppercased(), location: fix))
-                    availableUntil = start.addingTimeInterval(600)
+                    availableUntil = try await service.scoutAvailability()
                     tasks = try await service.scoutTasks()
                 } }
             }.buttonStyle(PlugButtonStyle(kind: .primary)).disabled(!validInitials)
         } else {
             Button("Use my location") { location.useDeviceLocation() }
                 .buttonStyle(PlugButtonStyle(kind: .outline)).disabled(location.isWorking)
-            if let error = location.errorMessage { Text(error) }
+            if let error = location.errorMessage { PlugNotice(message: error, tone: .alert) }
         }
     }
 
     private func question(_ task: ScoutTask) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
             Text(task.placeName).plugText(.label)
             Text(task.topic.title).plugText(.title3)
             Text("Closes at \(task.expiresAt, style: .time)").plugText(.bodySmall)
             ForEach(task.topic.options, id: \.0) { option in
                 Button(option.1) { submit(task, option.0) }.buttonStyle(PlugButtonStyle(kind: .outline))
+                    .accessibilityHint("Answers “\(task.topic.title)” for \(task.placeName)")
             }
             Button("Skip") { submit(task, "skip") }.buttonStyle(PlugButtonStyle(kind: .secondary))
+                .accessibilityHint("Skips the question about \(task.placeName)")
             PlugDivider()
         }
+        .accessibilityElement(children: .contain)
     }
 
     private func refresh() async {
@@ -704,9 +757,9 @@ struct ScoutView: View {
             } else { tasks = fresh }
             availableUntil = end
             loaded = true
-            if notice == "Couldn’t refresh questions." { notice = "" }
+            if failed { notice = ""; failed = false }
         } catch {
-            if current == revision && !Task.isCancelled { notice = "Couldn’t refresh questions." }
+            if current == revision && !Task.isCancelled { failed = true; notice = "Couldn’t refresh questions." }
         }
     }
 
@@ -715,10 +768,19 @@ struct ScoutView: View {
         revision += 1
         working = true
         notice = ""
+        failed = false
         defer { working = false }
         do { try await work() }
-        catch let error as APIError { notice = error.message }
-        catch { notice = "Couldn’t connect. Please try again." }
+        catch let error as APIError {
+            failed = true
+            switch error.code {
+            case "rate_limited": notice = "Too many tries. Wait, then try again."
+            case "unauthenticated": notice = "Your session ended. Sign in again to continue."
+            case "forbidden": notice = "You can’t do this right now."
+            case "not_found": notice = "That question is no longer available."
+            default: notice = "Couldn’t complete that. Please try again."
+            }
+        } catch { failed = true; notice = "Couldn’t connect. Please try again." }
     }
 
     private func submit(_ task: ScoutTask, _ option: String) {

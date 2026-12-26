@@ -1107,11 +1107,9 @@ struct AskView: View {
                     .plugText(.title2)
                 if model.offers.count > 1 {
                     if !typeSize.isAccessibilitySize { Spacer() }
-                    if model.offers.count >= 2 {
-                        Button("Compare offers") { comparingOffers = true }
-                            .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
-                            .accessibilityIdentifier("offers-compare")
-                    }
+                    Button("Compare offers") { comparingOffers = true }
+                        .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
+                        .accessibilityIdentifier("offers-compare")
                     Menu {
                         Picker("Sort offers", selection: $offerOrder) {
                             ForEach(OfferOrder.allCases, id: \.self) { order in Text(order.rawValue).tag(order) }
@@ -1139,15 +1137,24 @@ struct AskView: View {
     private func offerRow(_ offer: ServiceOffer) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
             : AnyLayout(HStackLayout(spacing: PlugTokens.Space.s3))
-        return Button { selectedOffer = offer } label: {
+        return PlaceAnswerClock(deadline: offer.expiresAt) { now in
+        let expired = offer.expiresAt <= now
+        // Expired rows use ink600 (no opacity) so contrast stays at or above 4.5:1.
+        let main = expired ? PlugTokens.Color.ink600 : PlugTokens.Color.ink900
+        Button { selectedOffer = offer } label: {
             layout {
                 BusinessPortrait(name: offer.businessName, photo: offer.business?.photoBase64, size: 52)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(offer.businessName).plugText(.title3)
-                        .foregroundStyle(PlugTokens.Color.ink900)
+                        .foregroundStyle(main)
                         .fixedSize(horizontal: false, vertical: true)
+                    if expired {
+                        Text("Expired").plugText(.label)
+                            .foregroundStyle(PlugTokens.Color.alert600)
+                            .accessibilityIdentifier("offer-row-expired")
+                    }
                     Text("\(moment(offer.availableAt)), \(distance(offer.distanceM))")
-                        .font(.subheadline).foregroundStyle(PlugTokens.Color.ink900)
+                        .font(.subheadline).foregroundStyle(main)
                     if let line = scoreText(offer.providerScore) {
                         Text(line).font(.caption).foregroundStyle(PlugTokens.Color.ink600)
                     }
@@ -1162,7 +1169,7 @@ struct AskView: View {
                 HStack(spacing: 4) {
                     Text(money(offer.priceCents, offer.currency))
                         .plugText(.title2).monospacedDigit()
-                        .foregroundStyle(PlugTokens.Color.brandGreen)
+                        .foregroundStyle(expired ? PlugTokens.Color.ink600 : PlugTokens.Color.brandGreen)
                     Image(systemName: "chevron.right")
                         .foregroundStyle(PlugTokens.Color.ink600)
                         .frame(minWidth: 24, minHeight: 44)
@@ -1175,6 +1182,7 @@ struct AskView: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("offer-row")
         .accessibilityHint("Shows offer details")
+        }
     }
 
     private func offersTitle(_ request: ServiceRequest) -> String {
@@ -1597,7 +1605,7 @@ private struct OfferDetailView: View {
 
     private var priceText: some View {
         Text(money(offer.priceCents, offer.currency)).plugText(.hero).monospacedDigit()
-            .lineLimit(1).minimumScaleFactor(0.25)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1).minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.25)
     }
 
     private var facts: some View {
@@ -2290,6 +2298,7 @@ struct BookingOutcomeCard: View {
 /// Side-by-side comparison for up to 3 offers, keeping missing values explicit.
 private struct OfferComparisonSheet: View {
     // No token is 210pt; Layout.index minus s8 (208) keeps two columns visible on narrow phones.
+    @Environment(\.dynamicTypeSize) private var typeSize
     fileprivate static let columnWidth = PlugTokens.Layout.index - PlugTokens.Space.s8
     let offers: [ServiceOffer]
     let budgetCents: Int?
@@ -2330,13 +2339,19 @@ private struct OfferComparisonSheet: View {
                             }
                         }
                     }
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: PlugTokens.Space.s3) {
-                            ForEach(compared) { offer in
-                                column(offer)
-                            }
+                    if typeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+                            ForEach(compared) { offer in column(offer) }
                         }
-                        .padding(.bottom, PlugTokens.Space.s2)
+                    } else {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(alignment: .top, spacing: PlugTokens.Space.s3) {
+                                ForEach(compared) { offer in
+                                    column(offer)
+                                }
+                            }
+                            .padding(.bottom, PlugTokens.Space.s2)
+                        }
                     }
                 }
                 .foregroundStyle(PlugTokens.Color.ink900)
@@ -2375,7 +2390,8 @@ private struct OfferComparisonSheet: View {
                 .buttonStyle(PlugButtonStyle(kind: .outline))
         }
         .padding(PlugTokens.Space.s4)
-        .frame(width: Self.columnWidth, alignment: .leading)
+        .frame(width: typeSize.isAccessibilitySize ? nil : Self.columnWidth, alignment: .leading)
+        .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil, alignment: .leading)
         .background(PlugTokens.Color.card, in: shape)
         .overlay(shape.strokeBorder(PlugTokens.Color.rule300, lineWidth: PlugShape.rule))
     }
@@ -2387,10 +2403,11 @@ private struct OfferComparisonSheet: View {
                 .foregroundStyle(alert ? PlugTokens.Color.alert600 : PlugTokens.Color.ink900)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .accessibilityElement(children: .combine)
     }
 
     private func budgetDelta(_ offer: ServiceOffer) -> String {
-        guard let budgetCents else { return "Not shared" }
+        guard let budgetCents else { return "No budget set" }
         let delta = offer.priceCents - budgetCents
         if delta > 0 { return "+\(money(delta, offer.currency)) over" }
         if delta < 0 { return "\(money(-delta, offer.currency)) under" }

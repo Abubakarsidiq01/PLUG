@@ -84,7 +84,7 @@ final class InboxModel: ObservableObject {
         } catch let api as APIError where api.code == "validation_failed" {
             offerAttempt = nil
             switch api.fieldCode {
-            case "over_budget": fieldErrors[.price] = "This server still limits offers to the requested budget."
+            case "over_budget": fieldErrors[.price] = "Your price is above what this request allows."
             case "outside_window": fieldErrors[.start] = "Choose a time from now until they need it, within 7 days."
             case "contact_in_note": fieldErrors[.note] = "Leave out phone numbers, emails, and links. Contact happens after the booking is confirmed."
             default: errorMessage = "Check the price, time, and note, then send again. Nothing was sent."
@@ -231,7 +231,7 @@ struct InboxView: View {
                     case .available where !inbox.items.isEmpty: list
                     case .available: emptyState(title: "No requests yet", line: emptyLine)
                     case .unavailable:
-                        emptyState(title: "No requests yet",
+                        emptyState(title: "Requests aren’t switched on yet",
                                    line: "Your skills and hours are saved.")
                     case .unknown:
                         if inbox.errorMessage == nil {
@@ -443,14 +443,17 @@ private struct Countdown: View {
 
 private struct InboxRow: View {
     let item: InboxItem
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
             VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
-                HStack(alignment: .firstTextBaseline, spacing: PlugTokens.Space.s3) {
+                let titleLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: PlugTokens.Space.s2))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: PlugTokens.Space.s3))
+                titleLayout {
                     // Untrusted display text: a plain String, never markup.
                     Text(verbatim: item.serviceName).plugText(.title3)
                         .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
+                    if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                     StatusTag(item: item)
                 }
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
@@ -487,13 +490,18 @@ struct InboxItemView: View {
     @State private var declining = false
     @State private var releasing = false
     @State private var toast: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
                 if let item = model.item(matchId) {
                     header(item)
-                    if let error = model.errorMessage { PlugNotice(message: error, tone: .alert) }
+                    if let error = model.errorMessage {
+                        PlugNotice(message: error, tone: .alert, actionTitle: "Try again", actionDisabled: model.isWorking) {
+                            Task { await model.load() }
+                        }
+                    }
                     state(item)
                     if RequestService.safetyEnabled, let client = model.service as? RequestService {
                         SafetyLink(service: client, reference: item.matchId)
@@ -538,7 +546,9 @@ struct InboxItemView: View {
 
     private func header(_ item: InboxItem) -> some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-            HStack { Overline("A request near you"); Spacer(minLength: 0); StatusTag(item: item) }
+            let tagLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: PlugTokens.Space.s2))
+                : AnyLayout(HStackLayout())
+            tagLayout { Overline("A request near you"); if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }; StatusTag(item: item) }
             Text(verbatim: item.serviceName).plugText(.display)
                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             if item.status == .open { Countdown(until: item.respondBy, verb: "reply") }
@@ -646,14 +656,20 @@ struct InboxItemView: View {
                 fieldError("Their time has passed, so a start time can’t be offered.")
             }
             noteField(errors[.note])
-            Button(model.isWorking ? "Sending…" : "Send offer") {
-                showErrors = true
-                guard draft.errors(for: item, now: Date()).isEmpty, let body = draft.body() else { return }
-                Task { if await model.send(item, body: body) { toast = "Offer sent" } }
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let ranOut = item.respondBy <= context.date
+                VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+                    if ranOut { PlugNotice(title: "Time to reply ran out", message: "This request no longer takes offers.") }
+                    Button(model.isWorking ? "Sending…" : "Send offer") {
+                        showErrors = true
+                        guard draft.errors(for: item, now: Date()).isEmpty, let body = draft.body() else { return }
+                        Task { if await model.send(item, body: body) { toast = "Offer sent" } }
+                    }
+                    .buttonStyle(PlugButtonStyle(kind: .primary))
+                    .disabled(model.isWorking || latest <= now || ranOut)
+                    .accessibilityIdentifier("offer-send")
+                }
             }
-            .buttonStyle(PlugButtonStyle(kind: .primary))
-            .disabled(model.isWorking || latest <= now)
-            .accessibilityIdentifier("offer-send")
             caption("They see your price, time, and note. Leave out phone numbers, emails, and links. Contact happens after the booking is confirmed.")
         }
         .plugCard()
@@ -691,7 +707,7 @@ struct InboxItemView: View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
             Text(title).plugText(.title2)
             Text(money(offer.priceCents, offer.currency)).plugDisplay(PlugTokens.TypeSize.hero, weight: 500).monospacedDigit()
-                .lineLimit(1).minimumScaleFactor(0.35)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1).minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.35)
             VStack(spacing: 0) {
                 PlugDivider()
                 valueRow("Start", showExpiry ? clock(offer.availableAt) : fullMoment(offer.availableAt),
@@ -841,6 +857,7 @@ struct BookingCoordinationCard: View {
     @State private var messageDraft = ""
     @State private var sending = false
     @State private var sendError: String?
+    @State private var loadFailed = false
     @State private var pendingAttempt: (kind: BookingMessage.Kind, body: String, key: String)?
     @Environment(\.openURL) private var openURL
 
@@ -851,19 +868,26 @@ struct BookingCoordinationCard: View {
                     HStack(alignment: .center, spacing: PlugTokens.Space.s2) {
                         Text("Coordination").plugText(.title3).foregroundStyle(PlugTokens.Color.ink900)
                         Spacer(minLength: 0)
-                        Button {
-                            Task { await loadMessages() }
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: PlugTokens.TypeSize.body, weight: .medium))
-                                .foregroundStyle(PlugTokens.Color.ink600)
-                                .frame(width: PlugTokens.minTouchTarget, height: PlugTokens.minTouchTarget)
-                                .contentShape(Rectangle())
+                        if !loadFailed {
+                            Button {
+                                Task { await loadMessages() }
+                            } label: {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: PlugTokens.TypeSize.body, weight: .medium))
+                                    .foregroundStyle(PlugTokens.Color.ink600)
+                                    .frame(width: PlugTokens.minTouchTarget, height: PlugTokens.minTouchTarget)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Refresh coordination messages")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Refresh coordination messages")
                     }
 
+                    if loadFailed {
+                        PlugNotice(message: "We couldn’t load messages.", tone: .alert, actionTitle: "Try again") {
+                            Task { await loadMessages() }
+                        }
+                    }
                     if !messages.isEmpty {
                         VStack(alignment: .leading, spacing: 0) {
                             PlugDivider()
@@ -1013,8 +1037,10 @@ struct BookingCoordinationCard: View {
         } catch let api as APIError where api.code == "not_found" || api.code == "forbidden" {
             unavailable = true
         } catch {
-            // Degrade quietly when offline or when a fixture server does not expose messages.
+            loadFailed = true
+            return
         }
+        loadFailed = false
     }
 
     @discardableResult
@@ -1037,10 +1063,11 @@ struct BookingCoordinationCard: View {
             return true
         } catch let api as APIError where api.code == "validation_failed" || api.code == "conflict" {
             pendingAttempt = nil
-            sendError = api.message
+            sendError = api.code == "conflict" ? "This booking can’t take messages right now."
+                : "Check your message and try again."
             return false
         } catch {
-            sendError = "Couldn’t send message. Try again."
+            sendError = "Couldn’t send. Try again."
             return false
         }
     }
