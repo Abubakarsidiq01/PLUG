@@ -31,6 +31,8 @@ enum PlugShape {
     static let buttonHeight: CGFloat = 52
     /// Illustration tiles: softer than cards so the art reads as an object, not a panel.
     static let illustration: CGFloat = 12
+    /// Inner padding of cards and notices (20pt).
+    static let cardPadding = PlugTokens.Space.s4 + PlugTokens.Space.s1
 }
 
 // MARK: - Type
@@ -310,7 +312,7 @@ struct PlugButtonBody: View {
             .foregroundStyle(labelColor)
             .background(fillColor(pressed), in: shape)
             .overlay {
-                if kind != .primary {
+                if kind != .primary || !enabled {
                     shape.strokeBorder(borderColor, lineWidth: PlugShape.rule)
                 }
             }
@@ -340,7 +342,7 @@ struct PlugButtonBody: View {
     }
 
     private var borderColor: Color {
-        guard enabled else { return PlugTokens.Color.rule300 }
+        guard enabled else { return PlugTokens.Color.ruleControl }
         return kind == .destructive ? PlugTokens.Color.alert600 : PlugTokens.Color.ink900
     }
 }
@@ -830,7 +832,7 @@ struct PlugNotice: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(PlugTokens.Space.s6 - 4)
+        .padding(PlugShape.cardPadding)
         .background(tone == .alert ? PlugTokens.Color.alert50 : PlugTokens.Color.sunk, in: shape)
         .overlay {
             if tone == .alert {
@@ -905,7 +907,7 @@ struct PlugCardModifier: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: PlugShape.tile, style: .continuous)
         content
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(PlugTokens.Space.s6 - 4)
+            .padding(PlugShape.cardPadding)
             .background(fill, in: shape)
             .overlay { if fill != PlugTokens.Color.sunk { shape.strokeBorder(PlugTokens.Color.rule200, lineWidth: PlugShape.rule) } }
     }
@@ -959,6 +961,137 @@ struct PlugFlowLayout: Layout {
             x += size.width + spacing
             row = max(row, size.height)
         }
+    }
+}
+
+extension View {
+    /// A light selection tick when `trigger` changes; for callers that want tap feedback.
+    func plugTapFeedback<T: Equatable>(trigger: T) -> some View {
+        sensoryFeedback(.selection, trigger: trigger)
+    }
+}
+
+// MARK: - Rows, sections, empty and loading states
+
+/// A list row: optional leading view, title, one optional subtitle, optional trailing view and
+/// chevron. Tappable when `action` is given; plain content otherwise. Put `PlugDivider` between rows.
+struct PlugRow<Leading: View, Trailing: View>: View {
+    let title: String
+    var subtitle: String? = nil
+    var showsChevron = false
+    var action: (() -> Void)? = nil
+    @ViewBuilder var leading: () -> Leading
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        if let action {
+            Button(action: action) { content }.buttonStyle(PlugPressStyle())
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
+        HStack(spacing: PlugTokens.Space.s3) {
+            leading()
+            VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
+                Text(title).plugText(.body).foregroundStyle(PlugTokens.Color.ink900)
+                if let subtitle {
+                    Text(subtitle).plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            trailing()
+            if showsChevron {
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                    .foregroundStyle(PlugTokens.Color.ink400).accessibilityHidden(true)
+            }
+        }
+        .padding(.vertical, PlugTokens.Space.s3)
+        .frame(minHeight: PlugTokens.minTouchTarget)
+        .contentShape(Rectangle())
+    }
+}
+
+extension PlugRow where Leading == EmptyView, Trailing == EmptyView {
+    init(title: String, subtitle: String? = nil, showsChevron: Bool = false, action: (() -> Void)? = nil) {
+        self.init(title: title, subtitle: subtitle, showsChevron: showsChevron, action: action,
+                  leading: { EmptyView() }, trailing: { EmptyView() })
+    }
+}
+
+extension PlugRow where Trailing == EmptyView {
+    init(title: String, subtitle: String? = nil, showsChevron: Bool = false, action: (() -> Void)? = nil,
+         @ViewBuilder leading: @escaping () -> Leading) {
+        self.init(title: title, subtitle: subtitle, showsChevron: showsChevron, action: action,
+                  leading: leading, trailing: { EmptyView() })
+    }
+}
+
+/// An optional Overline header over its rows; spacing between rows is the caller's.
+struct PlugSection<Content: View>: View {
+    var header: String? = nil
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
+            if let header { Overline(header).accessibilityAddTraits(.isHeader) }
+            VStack(spacing: 0, content: content)
+        }
+    }
+}
+
+/// Nothing here yet: left-aligned symbol, title, message and at most one secondary action.
+struct PlugEmptyState: View {
+    var systemImage: String? = nil
+    let title: String
+    var message: String? = nil
+    var actionTitle: String? = nil
+    var action: () -> Void = {}
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+            if let systemImage { SymbolTile(name: systemImage) }
+            Text(title).plugText(.title3).foregroundStyle(PlugTokens.Color.ink900)
+                .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            if let message {
+                Text(message).plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let actionTitle {
+                Button(actionTitle, action: action)
+                    .buttonStyle(PlugButtonStyle(kind: .secondary, fullWidth: false))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// `count` placeholder rows while content loads. Static (no shimmer), so Reduce Motion needs no case.
+struct PlugLoadingRows: View {
+    var count = 3
+    var label: String? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+            if let label {
+                Text(label).plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+            }
+            VStack(spacing: 0) {
+                ForEach(0..<count, id: \.self) { index in
+                    if index > 0 { PlugDivider() }
+                    PlugRow(title: "Loading title", subtitle: "Loading detail")
+                        .redacted(reason: .placeholder)
+                }
+            }
+            // With a label, the visible text is the one spoken element (and a staticText for UI tests).
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Loading")
+            .accessibilityHidden(label != nil)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

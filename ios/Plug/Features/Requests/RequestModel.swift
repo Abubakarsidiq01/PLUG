@@ -18,6 +18,8 @@ final class RequestModel: ObservableObject {
     private var draftRevision = 0
     private var submittedDraftRevision: Int?
     var openAnswer = false
+    /// Set by the Places tab: the Ask screen sends the current text through its own ask() once.
+    @Published var pendingSubmit = false
     struct Summary: Identifiable {
         let id = UUID()
         let title: String

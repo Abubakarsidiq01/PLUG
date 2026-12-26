@@ -45,6 +45,8 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
     private var locationTimeout: Task<Void, Never>?
     private var lastGeocodedLocation: CLLocation?
     private var isFollowing = false
+    private var bestFix: CLLocation?
+    private var refineTask: Task<Void, Never>?
 
     override init() {
         super.init()
@@ -186,7 +188,7 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
             // If CoreLocation already has a recent valid fix, deliver it immediately without
             // clearing state or risking a stalled requestLocation() callback.
             if let existing = manager.location,
-               existing.horizontalAccuracy >= 0,
+               Self.isPrecise(existing),
                abs(existing.timestamp.timeIntervalSinceNow) < Self.maxFixAge {
                 applyDeviceFix(existing, explicit: true)
                 startFollowingUpdates()
@@ -195,6 +197,14 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
             location = nil
             areaName = nil
             isWorking = true
+            bestFix = nil
+            // Tighter settings only while this request refines; applyDeviceFix(explicit:) restores them.
+            manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+            manager.distanceFilter = kCLDistanceFilterNone
+            if manager.accuracyAuthorization == .reducedAccuracy {
+                manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: "AskNearby")
+            }
+            scheduleRefineWindow(for: current)
             // Restarting startUpdatingLocation() always triggers a fresh callback and never
             // hits CoreLocation's "Ignoring requestLocation due to ongoing location" drop.
             stopFollowingUpdates()
@@ -234,6 +244,21 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
         }
     }
 
+    static let preciseAccuracy: CLLocationAccuracy = 200
+    static func isPrecise(_ fix: CLLocation) -> Bool {
+        fix.horizontalAccuracy >= 0 && fix.horizontalAccuracy <= preciseAccuracy
+    }
+
+    /// After ~4 s (inside the 6 s timeout) take the best fix seen so far instead of waiting on a precise one.
+    private func scheduleRefineWindow(for token: UUID) {
+        refineTask?.cancel()
+        refineTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard let self, !Task.isCancelled, self.deviceGeneration == token, let best = self.bestFix else { return }
+            self.applyDeviceFix(best, explicit: true)
+        }
+    }
+
     private func startFollowingUpdates() {
         guard !isFollowing else { return }
         isFollowing = true
@@ -252,12 +277,18 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
             locationTimeout?.cancel()
             locationTimeout = nil
             isWorking = false
+            refineTask?.cancel()
+            refineTask = nil
+            bestFix = nil
+            manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+            manager.distanceFilter = 500
         }
         let movedFar = lastGeocodedLocation.map { fix.distance(from: $0) >= 350 } ?? true
+        let reduced = manager.accuracyAuthorization == .reducedAccuracy
         location = RequestLocation(latitude: fix.coordinate.latitude, longitude: fix.coordinate.longitude, precision: .coarse)
         fixSequence += 1
         fixedAt = fix.timestamp
-        label = "Current approximate location"
+        label = reduced ? "Approximate area (Precise Location is off)" : "Current approximate location"
         errorMessage = nil
         accessOff = false
         guard movedFar || areaName == nil else { return }
@@ -272,7 +303,8 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
                     .compactMap { $0 }
                     .joined(separator: ", ")
                 if !city.isEmpty {
-                    self.areaName = city
+                    // Reduced-accuracy fixes are fuzzed by km, so the city may be a neighbour.
+                    self.areaName = reduced ? "Near \(city)" : city
                 }
             }
         }
@@ -284,6 +316,7 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
             if deviceGeneration == generation {
                 stopFollowingUpdates()
                 startFollowingUpdates()
+                if refineTask == nil { scheduleRefineWindow(for: generation) }
             } else if followsDeviceLocation {
                 startFollowingUpdates()
             }
@@ -305,6 +338,11 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
                 isWorking = false
                 errorMessage = "A current location is unavailable. Enter an address below."
             }
+            return
+        }
+        if isExplicitRequest, !Self.isPrecise(fix) {
+            // Wi-Fi/cell or fuzzed fix: keep the best and wait for a precise one or the refine window.
+            if fix.horizontalAccuracy < (bestFix?.horizontalAccuracy ?? .infinity) { bestFix = fix }
             return
         }
         applyDeviceFix(fix, explicit: isExplicitRequest)

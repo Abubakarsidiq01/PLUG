@@ -36,8 +36,8 @@ public class RequestV2Configuration {
     @Bean
     @org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean(IntentAdapter.Provider.class)
     IntentAdapter.Provider intentProvider(@Value("${plug.requests-v2.anthropic-api-key:}") String apiKey,
-            @Value("${plug.requests-v2.anthropic-model:claude-sonnet-5-5}") String model,
-            @Value("${plug.requests-v2.intent-timeout:6s}") Duration timeout, SkillVocabulary vocabulary) {
+            @Value("${plug.requests-v2.anthropic-model:claude-haiku-5-5}") String model,
+            @Value("${plug.requests-v2.intent-timeout:3s}") Duration timeout, SkillVocabulary vocabulary) {
         if (apiKey.isBlank()) return IntentAdapter.DISABLED;
         return new ClaudeIntentProvider(apiKey, model, timeout, vocabulary);
     }
@@ -47,7 +47,7 @@ public class RequestV2Configuration {
         return new AdminInspection(jdbc, clock.clock(), vocabulary);
     }
     @Bean IntentAdapter intentAdapter(ObjectMapper mapper, RequestClock clock, IntentAdapter.Provider provider,
-            @Value("${plug.requests-v2.intent-timeout:6s}") Duration timeout, SkillVocabulary vocabulary,
+            @Value("${plug.requests-v2.intent-timeout:3s}") Duration timeout, SkillVocabulary vocabulary,
             CustomSkills customSkills) {
         return new IntentAdapter(mapper, clock.clock(), provider, timeout, vocabulary).withCustomSkills(customSkills);
     }

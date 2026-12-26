@@ -86,3 +86,8 @@ to the live request's clock; expectations receive the same shift. This preserves
 the meaning of past/future/boundary cases without changing the canonical parser.
 Provider-fault labels are explicitly reported as backend-only tests: HTTP does
 not expose a test-only switch that could affect production behavior.
+
+## iOS UI test tiers
+
+Smoke tier: `tools/run-ios-smoke.sh <simulator-UDID>` (8 core flows, about 10 minutes). Run it on every UI change.
+Full screenshot suite: only before a PR, on 2-3 parallel simulators. Each run uninstalls the app first so Live Check state cannot leak.

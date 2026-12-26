@@ -108,15 +108,13 @@ struct RootView: View {
                                                                   userId: session.account.userId),
                                           location: scoutLocation, requestedTask: link.id)
                                     .id(session.account.userId)
-                                    .toolbar { Button("Done") { scoutLink = nil } }
+                                    .modifier(FlatToolbarButton(label: "Close", showsTitle: true) { scoutLink = nil })
                             } else {
-                                Text("Sign in to your Scout account to open this question.")
-                                    .plugText(.body)
-                                    .foregroundStyle(PlugTokens.Color.ink900)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                PlugEmptyState(title: "Sign in to open this question.")
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                                     .padding(PlugTokens.Space.s6)
                                     .background(PlugTokens.Color.paper)
-                                    .toolbar { Button("Done") { scoutLink = nil } }
+                                    .modifier(FlatToolbarButton(label: "Close", showsTitle: true) { scoutLink = nil })
                             }
                         }
                     }
@@ -188,11 +186,14 @@ struct RootView: View {
             }
             .plugTab("Ask")
             if environment.liveChecksEnabled {
-                NavigationStack {
-                    LiveChecksView(service: requests, location: scoutLocation)
+                KnowBeforeSheet(location: scoutLocation, liveService: requests) { question in
+                    // The Ask screen sends it through its own ask(): location prompt and text errors included.
+                    requestModel.text = question
+                    requestModel.pendingSubmit = true
+                    selectedTab = "Ask"
                 }
                 .id("now-" + session.account.userId)
-                .plugTab("Now")
+                .plugTab("Places")
             }
             if environment.requestsEnabled, let provider {
                 InboxView(service: requests, profile: provider, onChange: { self.provider = $0 },
@@ -213,6 +214,7 @@ struct RootView: View {
         }
         // One bar over every tab, so the selected key can travel between items.
         .overlay(alignment: .bottom) { navigationBar.ignoresSafeArea(.keyboard, edges: .bottom) }
+        .sensoryFeedback(.selection, trigger: selectedTab)
         .tint(PlugColor.brand)
         .task(id: scenePhase == .active && (selectedTab == "Ask" || selectedTab == "Activity")) {
             let active = scenePhase == .active && (selectedTab == "Ask" || selectedTab == "Activity")
@@ -237,7 +239,7 @@ struct RootView: View {
             PlugDivider()
             HStack(spacing: 0) {
                 navigationItem("Ask", symbol: "house")
-                if environment.liveChecksEnabled { navigationItem("Now", symbol: "mappin.circle") }
+                if environment.liveChecksEnabled { navigationItem("Places", symbol: "mappin.circle") }
                 navigationItem("Activity", symbol: "list.bullet.rectangle")
                 if environment.requestsEnabled, provider != nil {
                     navigationItem("Inbox", symbol: "tray")
@@ -256,19 +258,20 @@ struct RootView: View {
             VStack(spacing: 0) {
                 Rectangle()
                     .fill(selected ? PlugTokens.Color.brandGreen : Color.clear)
-                    .frame(height: 2)
+                    .frame(height: PlugShape.focusRule)
                     .padding(.horizontal, PlugTokens.Space.s3)
-                VStack(spacing: 3) {
+                VStack(spacing: PlugTokens.Space.s1) {
                     Image(systemName: selected ? symbol + ".fill" : symbol)
                         .font(.system(size: tabGlyph, weight: selected ? .medium : .regular))
                         .frame(height: tabGlyph + PlugTokens.Space.s1)
                     Text(label)
-                        .font(.system(size: PlugTokens.TypeSize.caption, weight: selected ? .semibold : .medium))
+                        .plugText(.caption)
+                        .fontWeight(selected ? .semibold : .medium)
                 }
-                .padding(.top, PlugTokens.Space.s1 + 2)
+                .padding(.top, PlugTokens.Space.s2)
                 .padding(.bottom, PlugTokens.Space.s1)
             }
-            .frame(maxWidth: .infinity, minHeight: PlugShape.buttonHeight - 4)
+            .frame(maxWidth: .infinity, minHeight: PlugShape.buttonHeight - PlugTokens.Space.s1)
             // ink.400 is under 4.5:1 on cream, so unselected labels use ink.600.
             .foregroundStyle(selected ? PlugTokens.Color.brandGreen : PlugTokens.Color.ink600)
             .contentShape(Rectangle())
@@ -277,18 +280,14 @@ struct RootView: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityShowsLargeContentViewer { Label(label, systemImage: symbol) }
         .accessibilityLabel(label)
-        .accessibilityIdentifier("navigation-" + title.lowercased())
+        .accessibilityIdentifier(title == "Places" ? "navigation-now" : "navigation-" + title.lowercased())
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func foundationPage(_ title: String, detail: String) -> some View {
         NavigationStack {
             ScrollView {
-                Text(detail)
-                    .plugText(.body)
-                    .foregroundStyle(PlugTokens.Color.ink600)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                PlugEmptyState(title: title, message: detail)
                     .padding(PlugSpacing.large)
             }
             .background(PlugTokens.Color.paper)
@@ -298,15 +297,16 @@ struct RootView: View {
 }
 
 enum PlugNavigationBar {
-    /// Bar height (48 pt items, hairline, top padding) plus a gap.
-    static let reserved: CGFloat = PlugTokens.Layout.tabReserve
+    /// Bar height (48 pt items, hairline, top padding) plus a gap. The token alone left the last
+    /// control of a long page under the taller bar, so it carries one more step of space.
+    static let reserved: CGFloat = PlugTokens.Layout.tabReserve + PlugTokens.Space.s6
 }
 
 private extension View {
     /// One page of the bottom navigation: no system tab bar, and a bottom margin on every scroll
     /// view in the tab (pushed pages included) so its last control can always scroll clear of the
-    /// bar. A safe-area inset applied here did not reach scroll views inside the tab's navigation
-    /// stack on iOS 26.
+    /// bar. A safe-area inset on the TabView does not reach scroll views inside the tab's
+    /// navigation stack on iOS 26 (checked: scroll views stay full height under the bar).
     func plugTab(_ name: String) -> some View {
         toolbar(.hidden, for: .tabBar)
             .contentMargins(.bottom, PlugNavigationBar.reserved, for: .scrollContent)
@@ -734,10 +734,10 @@ struct ProfileView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
                     PageTitle(title: "Profile")
-                    HStack(alignment: .center, spacing: PlugTokens.Space.s4) {
+                    HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
                         PlugMark(ink: PlugTokens.Color.paper)
-                            .padding(PlugTokens.Space.s4 + 2)
-                            .frame(width: PlugTokens.Layout.portrait, height: PlugTokens.Layout.portrait)
+                            .padding(PlugTokens.Space.s3)
+                            .frame(width: PlugTokens.Layout.portraitMedium, height: PlugTokens.Layout.portraitMedium)
                             .background(PlugTokens.Color.brandGreen, in: Circle())
                         VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
                             Text("Your corner of PLUG")
@@ -751,8 +751,6 @@ struct ProfileView: View {
                         Text("Account").plugText(.title2).padding(.bottom, PlugTokens.Space.s1)
                         PlugDivider()
                         detailRow("Signed in with", description(of: session.account.type))
-                        PlugDivider()
-                        detailRow("Terms accepted", formattedConsentDate(session.consent.acceptedVersion))
                         PlugDivider()
                     }
                     AppearanceControl()
@@ -784,8 +782,10 @@ struct ProfileView: View {
                         VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
                             Text("Make yourself at home")
                                 .plugText(.title)
-                            Text("Create an account to keep your guest requests. Signing in to an existing account switches "
-                                 + "accounts; guest activity is not merged into that account.")
+                            Text("Save your requests. Sign in so you don’t lose them.")
+                                .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink900)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text("Guest activity is not merged into an existing account.")
                                 .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
                                 .fixedSize(horizontal: false, vertical: true)
                             Button("Create account or sign in") {
@@ -807,6 +807,8 @@ struct ProfileView: View {
                         .plugCard(PlugTokens.Color.sunk)
                     }
                     VStack(spacing: 0) {
+                        PlugDivider()
+                        detailRow("Terms accepted", formattedConsentDate(session.consent.acceptedVersion))
                         PlugDivider()
                         Button { showingSettings = true } label: {
                             HStack(spacing: PlugTokens.Space.s3) {
