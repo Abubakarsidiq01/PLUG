@@ -31,7 +31,7 @@ if lsof -nP -iTCP:18084 -sTCP:LISTEN >/dev/null 2>&1; then
     echo 'Port 18084 is occupied; stop the old fixture server so current fixtures are served.' >&2
     exit 1
 fi
-python3 ios/PlugUITests/Support/request_fixture_server.py >"$work/fixture-server.log" 2>&1 &
+${PLUG_PYTHON:-python3} ios/PlugUITests/Support/request_fixture_server.py >"$work/fixture-server.log" 2>&1 &
 pids="$!"
 attempt=0
 until curl --fail --silent --max-time 1 http://127.0.0.1:18084/health >/dev/null; do
