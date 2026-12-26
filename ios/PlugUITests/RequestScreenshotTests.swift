@@ -540,10 +540,10 @@ final class RequestScreenshotTests: XCTestCase {
     }
 
     func testComparePlacesWithoutInvitingScouts() throws {
-        try XCTSkipIf(true, "Compare places was removed with the place picker; every Places row opens one place.")
         let app = launch(largest: false, live: true)
         enterGuest(app)
-        for title in ["ask-example-place", "open-live-checks", "check-topic-busy", "compare-place", "East Market", "Compare now"] {
+        app.buttons["navigation-now"].tap()
+        for title in ["open-compare-places", "check-topic-busy", "compare-place", "East Market", "Compare now"] {
             let button = title == "East Market"
                 ? app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
                 : app.buttons[title].firstMatch
@@ -553,7 +553,7 @@ final class RequestScreenshotTests: XCTestCase {
         }
         XCTAssertTrue(app.staticTexts["Quiet"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Unknown"].exists)
-        XCTAssertTrue(app.staticTexts["Live Check for Market Square"].exists)
+        XCTAssertTrue(app.staticTexts["Ask people at Market Square"].exists)
         XCTAssertFalse(app.buttons["Stop Live Check"].exists)
     }
 

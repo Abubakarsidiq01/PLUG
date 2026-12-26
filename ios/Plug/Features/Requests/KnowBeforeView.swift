@@ -183,7 +183,10 @@ struct KnowBeforeSheet: View {
                 }
                 if !trimmedQuery.isEmpty { typedPlace }
                 if trimmedQuery.isEmpty || !nearbyMatches.isEmpty { nearby }
-                if let liveService, liveService.client.environment.liveChecksEnabled { answerNearby(liveService) }
+                if let liveService, liveService.client.environment.liveChecksEnabled {
+                    comparePlaces(liveService)
+                    answerNearby(liveService)
+                }
             }
             .knowBeforePage()
             .overlay(alignment: .top) {
@@ -210,6 +213,30 @@ struct KnowBeforeSheet: View {
         }
         .tint(PlugTokens.Color.brandGreen)
         .onAppear { if query.isEmpty { query = initialQuery } }
+    }
+
+    /// No place chosen: LiveChecksView shows its place picker, which is where Compare places lives.
+    private func comparePlaces(_ service: RequestService) -> some View {
+        NavigationLink {
+            LiveChecksView(service: service, location: location)
+        } label: {
+            HStack(spacing: PlugTokens.Space.s3) {
+                SymbolTile(name: "arrow.left.arrow.right")
+                VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
+                    Text("Compare places").plugText(.title3)
+                    Text("See two places side by side before you go.")
+                        .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                chevron
+            }
+            .multilineTextAlignment(.leading)
+            .padding(.vertical, PlugTokens.Space.s3)
+            .frame(minHeight: PlugTokens.minTouchTarget)
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("open-compare-places")
     }
 
     /// The one way into answering other people's questions. Signed-in members open it; a guest is
