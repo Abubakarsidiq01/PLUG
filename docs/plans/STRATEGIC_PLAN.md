@@ -1,0 +1,171 @@
+# PLUG strategic plan
+
+Written 2026-12-25. Owner: Person One (see docs/OWNERSHIP.md). Source: an iOS audit, a feasibility review and a system-design review. All findings come from code reading, not from running the app.
+
+## 1. How to resume
+
+1. Read PROJECT_STATE.json. The top entry of next_actions is P5.UX1.
+2. Read this file.
+3. Find the first task below whose Status is not "done". Work only on that task.
+4. Every task has these fields: id, lane, effort (S, M, L), model tier, files, acceptance, status, and a "needs owner approval" flag.
+5. Model tiers: haiku is mechanical work. sonnet is normal code. opus is design or hard concurrency.
+6. Update Status in this file and in PROJECT_STATE.json in the same change.
+7. CLAUDE.md rule 3 applies. A new field, endpoint, enum value or error code needs a contract PR in /contracts first.
+8. CLAUDE.md rule 11 applies. Do not push, merge, deploy, run a migration on a shared database, send an SMS or spend money without approval in the current session.
+9. Where "needs owner approval" is yes, stop and ask before that action.
+
+## 2. Where we are (2026-12-25)
+
+- Branch: p5.ux1-one-ios-audit.
+- P5.UX1 is added to PROJECT_STATE.json as the top step. P5.S1 is still open behind it.
+- The phase 2 UI evidence script (tools/run-phase2-ui-evidence.sh) now honours PLUG_PYTHON. If a python3 shim blocks bare python3, run it with PLUG_PYTHON='uv run python'.
+- Before screenshots are at evidence/ui-pass/2026-12-25/before. Capture is in progress.
+- Screens were read from code. No screenshot review has happened yet.
+
+## 3. Track A: iOS look and feel (this pass)
+
+Acceptance for every row: design gate (manual section 16.8) PASS on the after screenshot, iOS unit tests pass, and no data shown on the screen changes.
+
+| Id | Lane | Effort | Tier | Task | Files | Status | Owner approval |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| U1 | ios | M | sonnet | Add shared PlugRow, PlugSection, PlugEmptyState and PlugLoadingRows. Fold StateMessage into PlugNotice. Replace off-scale spacing literals with the nearest Space token. | ios/Plug/Core/DesignSystem/PlugTokens.swift; WelcomeView.swift:512 | in progress | no |
+| U2 | ios | S | sonnet | Ask home: the primary button is always visible and is disabled with a stated reason. The placeholder reads as a request, not a search. | AskView.swift ~229-466 | todo | no |
+| U3 | ios | M | sonnet | Offer rows: price leads, at most 2 meta lines. Remove middle-dot chains everywhere. | AskView.swift ~1189-1313 and 700-703, 1192, 1245, 1279, 1313; LiveChecksView 380; PlaceDiscovery 138, 269, 302, 411, 451; InboxView 1138, 1142 | todo | no |
+| U4 | ios | S | sonnet | Offer detail: button reads "Request this provider" with the line "Nothing is booked until they confirm". Sheet Done buttons become FlatToolbarButton "Close". | AskView.swift ~1557-1700; PlugApp.swift 111, 119 | todo | no |
+| U5 | ios | S | sonnet | Welcome: hide the Apple button when disabled. Show guest as a visible secondary button. Label the email option honestly as Google. Remove the em dash. | WelcomeView.swift 346-354, 243, 229-244, 433 | todo | no |
+| U6 | ios | S | sonnet | Provider inbox: Decline becomes a tertiary action. Use the shared empty state. Remove the "future update" text. Make the accepting status readable. | InboxView.swift 697, 255, 215 | todo | no |
+| U7 | ios | S | sonnet | Haptics on tab change, primary actions and rating. Remove client-hardcoded rule numbers from copy. CodeEntryView 68 ("30 seconds") stays and is listed for a server field. | PlugApp.swift ~215-282; InboxView 1109; PlaceDiscovery 303, 389, 406, 414; AskView 2412 | todo | no |
+
+Notes:
+
+- U1 comes first. U2 to U7 reuse its components.
+- U3 touches the most files. Check that no data value changes, only layout and punctuation.
+
+## 4. Track A2: iOS deferred UX
+
+All rows are todo. Tier is sonnet unless noted. Acceptance is the same as Track A unless the row says more.
+
+| Id | Task | Files | Notes | Owner approval |
+| --- | --- | --- | --- | --- |
+| A2.1 | Guest inline sign-in that resumes the chosen offer. | AskView.swift 1682 | Check the offer survives sign-in. | no |
+| A2.2 | Ask for notification permission in context, on the waiting screen. | Waiting screen | | no |
+| A2.3 | Waiting screen shows notified count and elapsed time. Send a "still looking" push at wave expansion. | RequestService.java:1010; waiting screen | Needs a contract PR first. The wave runs to t+300s. This is the same work as B7. | yes (contract PR) |
+| A2.4 | Provider onboarding as an ordered checklist. | ProviderView.swift 152-470 | | no |
+| A2.5 | Provider offer form: preset price chips and Now, Today or pick time. | InboxView.swift 640-680 | | no |
+| A2.6 | Tappable star row. | AskView.swift 2540-2557 | Conflicts with the star ban in manual section 16.4. Owner decision first. | yes |
+| A2.7 | Profile hero shows account identity. | PlugApp.swift 719-745 | | no |
+| A2.8 | Activity card tap-to-open. | PlugApp.swift 346, 405 | | no |
+| A2.9 | Tab naming: Home versus Ask. | PlugApp.swift 239, 254 | Naming is a product choice. | yes |
+| A2.10 | Tint: espresso, with a brandGreen check for selection. | RootView | | no |
+
+Server fields needed to replace hardcoded numbers in the client. Each needs a contract PR:
+
+- rating thresholds
+- the 28 days window
+- 3 Scouts across 3 days
+- the 15-minute watch window
+- resend interval of 30 seconds
+- compare maximum of 3
+
+## 5. Track B: backend, infra and docs queue
+
+Status is "todo" for every row. Tier is shown in the row.
+
+| Id | Lane | Effort | Tier | Acceptance | Owner approval |
+| --- | --- | --- | --- | --- | --- |
+| B1 | infra | M | sonnet | Backend on one managed host plus managed PostGIS (for example Fly.io or Render with Neon or Supabase, about $25-40 per month). A standing staging URL exists. G1 evidence is captured without a tunnel. | yes (spend, deploy) |
+| B2 | backend | S | sonnet | FixedWindowLimiter.java:14 uses an in-memory HashMap. Back it with a Postgres rate_windows upsert behind the same tryConsume. A database test proves two app contexts share one limit. Users of the limiter: RequestLimitsFilter:28,30, OtpRateLimiter, StaffAccounts:161-187, TwilioWebhookController, ProviderService, SupplierService. | yes (migration) |
+| B3 | backend | S | haiku | ClaudeIntentProvider.java:64-74 defaults to Haiku. It now resolves to claude-sonnet-5-5 through RequestV2Configuration.java:39. Restore the cheap default, add a cache breakpoint on the system block, set maxTokens to 512 or less (now 4000). Intent vector tests pass. Estimate: 5-10x cheaper per ask. | no |
+| B4 | backend | S | sonnet | Intent timeout 3s or less (now 6s, RequestV2Configuration.java:40). A breaker skips the model for 60s after 3 consecutive timeouts. A unit test covers trip and reset. | no |
+| B5 | backend | M | opus | Add requests.next_check_at and a partial index. workOnce (RequestService.java:1005-1017) has 7 OR branches and runs 20 times per tick. Make it claim with ORDER BY next_check_at LIMIT 20 FOR UPDATE SKIP LOCKED. EXPLAIN on 100k seeded rows shows an index scan. | yes (migration) |
+| B6 | infra | S | sonnet | Prometheus on a private management port (application.yml:36-39 exposes only health). dead_lettered count, worker lag and model-fallback counts are visible. Sentry on backend and iOS with PII scrubbing. | no |
+| B7 | ios | M | sonnet | Same as A2.3, the waiting-screen item. Contract PR first. | yes (contract PR) |
+| B8 | ios | L | sonnet | Split AskView.swift (2,796 lines) into files of 600 lines or less. No behaviour change. Unit and screenshot tests unchanged. | no |
+| B9 | ios | M | sonnet | Same split for PlugApp.swift (1,171 lines) and InboxView.swift (1,291 lines). | no |
+| B10 | docs | S | haiku | PROJECT_STATE.json (101 KB) drops under 10 KB. gate_log, latest_validation and decisions move to docs/state/history.json. gate_log is owner-only under CLAUDE.md rule 8, so the owner must approve this move. | yes |
+| B11 | docs | S | haiku | Archive the 8 *-TWO.md phase files, which contradict docs/OWNERSHIP.md. Prune stale open_risks. Add ios/Plug/Features/README.md mapping screens to files. Add per-package READMEs in backend/app/plug. | no |
+| B12 | backend | M | sonnet | Split the request package (60 files) into request/, supply/sms/, livecheck/, reputation/ and admin/. Moves only. `./dev check contractTest` passes. | no |
+| B13 | backend | S | haiku | ReputationWorker.java:22-31 refreshes only providers with new evidence. A unit test covers it. | no |
+| B14 | backend | S | haiku | A scheduled sweep deletes request_idempotency rows past TTL. RequestService.java:834 deletes them lazily today. A test covers it. | yes if the schema changes (migration) |
+| B15 | docs | S | haiku | Launch-zone plan: one geofenced zone, a provider seeding target and a place-evidence seeding list. | no |
+
+Review notes that need no task:
+
+- R5: OutboundSmsWorker (lines 75-120) is sound. Add a dead_lettered alert (part of B6).
+- R8: LiveCheckController.java:171 uses ORDER BY random(). This is fine below about 10k rows.
+- Schedulers are multi-instance safe through SKIP LOCKED. R1 (B2) is the only blocker to running two instances.
+
+## 6. Feasibility verdict
+
+One person can build PLUG. Running it needs a scope cut.
+
+The overbuild is in process:
+
+- a 101 KB state file
+- a 15,000-line manual
+- 16 phase readmes
+- 15 ADRs
+- 5 open gates
+- no production environment
+- zero real users
+
+It is also in surface area: 11 feature flags.
+
+Owner decisions pending. Do not apply any of these without the owner:
+
+- Cut SMS supplier messaging. It carries a 10DLC compliance lane, about $0.011 per segment and about $15-20 per month in brand fees.
+- Cut ratings v2.
+- Cut reputation v2.
+- Cut the web fallback.
+- Cut the web customer app. Keep admin.
+- Keep requests_v2, provider_mode and place_questions with scouts.
+
+Cost drivers at about 1,000 asks per month:
+
+- LLM: about $0.01 per ask on Sonnet without caching (B3 lowers this).
+- SMS: see above.
+- Hosting: about $30.
+- MapKit: free.
+- Redis: not needed.
+- Phone OTP stays off (ADR-007, ADR-008).
+
+All figures are list-price estimates. They are not billing data.
+
+## 7. Product risks and mitigations
+
+Risk: cold start on both sides. Requesters find no providers and providers find no requests. The first asks end Unknown.
+
+Mitigations:
+
+- Launch in one dense zone and show a geofence notice outside it.
+- The owner hand-onboards 20-30 providers first.
+- Seed place evidence for 10-20 places.
+- Show expected wait and notified count on the waiting screen (A2.3).
+- Default accounts to also scout.
+- Measure time to first offer and the Unknown rate. This needs B6.
+
+## 8. Recommended order
+
+1. Track A now (U1 first, then U2 to U7).
+2. B3 and B4, the cheap wins.
+3. B1, which unblocks staging and the gates. Do B15 alongside it.
+4. B2.
+5. B6.
+6. B11.
+7. B10.
+8. B5.
+9. B8 and B9.
+10. B12.
+11. B13.
+12. B14.
+13. Track A2 items.
+
+Rows that need owner approval stop at the approval step. Move to the next row and return when approval arrives.
+
+## 9. Not verified
+
+- EXPLAIN has not been run (B5).
+- Cost estimates are list-price estimates only.
+- Whether iOS retries reuse the same Idempotency-Key is unchecked.
+- Web and admin were not reviewed.
+- Screens were read from code. Screenshots are pending.

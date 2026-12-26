@@ -1,7 +1,7 @@
 {
   "schema_version": "plug-state/1",
   "product": "PLUG",
-  "updated_at": "2026-12-21T01:51:49+00:00",
+  "updated_at": "2026-12-25",
   "updated_by": "person_one (sole owner, iOS first)",
   "completed_phases": [
     "P0",
@@ -9,7 +9,7 @@
     "P2"
   ],
   "current_phase": "P5",
-  "current_step": "P5.S1",
+  "current_step": "P5.UX1",
   "current_step_title": "Draft iOS trust, account controls, moderation and audit contracts",
   "manual_section": "27.6",
   "readme": "docs/phases/P5-ONE.md",
@@ -154,6 +154,13 @@
     "live_checks": "Disabled by default. Local pilot only with requests_v2 and PLUG_LIVE_CHECKS_ENABLED. Debug iOS requires YES."
   },
   "next_actions": [
+    {
+      "id": "P5.UX1",
+      "owner": "person_one",
+      "manual_section": "16.8",
+      "task": "Owner-authorized iOS audit and polish pass (2026-12-25): harsh user critique of every screen, fix shared components and screens keeping the Espresso theme colors, feasibility and system-design review, resumable strategic plan at docs/plans/STRATEGIC_PLAN.md.",
+      "acceptance": "Every iOS screen passes the 16.8 design gate in before/after screenshots, iOS unit tests pass, and docs/plans/STRATEGIC_PLAN.md lets any AI resume from the last finished task."
+    },
     {
       "id": "P5.S1",
       "owner": "person_one",
