@@ -35,6 +35,9 @@ Acceptance for every row: design gate (manual section 16.8) PASS on the after sc
 | U5 | ios | S | sonnet | Welcome: hide the Apple button when disabled. Show guest as a visible secondary button. Label the email option honestly as Google. Remove the em dash. | WelcomeView.swift 346-354, 243, 229-244, 433 | todo | no |
 | U6 | ios | S | sonnet | Provider inbox: Decline becomes a tertiary action. Use the shared empty state. Remove the "future update" text. Make the accepting status readable. | InboxView.swift 697, 255, 215 | todo | no |
 | U7 | ios | S | sonnet | Haptics on tab change, primary actions and rating. Remove client-hardcoded rule numbers from copy. CodeEntryView 68 ("30 seconds") stays and is listed for a server field. | PlugApp.swift ~215-282; InboxView 1109; PlaceDiscovery 303, 389, 406, 414; AskView 2412 | todo | no |
+| U8 | - | - | - | Tab bar keeps overlay + contentMargins reserve (tabReserve + 24); a safeAreaInset on the TabView does not reach scroll views inside a tab's NavigationStack on iOS 26. | - | in progress | - |
+| U9 | - | - | - | Navigation simplification: Home is one front door (area chip, one box, Ask button, up to 3 place suggestions while typing, category tiles, Places now with 3 rows); removed duplicates "Check this place", "See all", "Browse all places", "Offer a service" on Home, area-sheet browse links; Now tab renamed Places and is the single place hub with an "Answer questions nearby" row; nested "Live Checks & Scout" menu deleted; running ask is one slim row; finished asks only in Activity; provider entry only in Profile. | - | in progress | - |
+| U10 | - | - | - | Plain words: Live Check -> "Ask people there"; Scout -> "Answer questions nearby"; dropped the always-on "Live Scouts" label (fake proof). | - | in progress | - |
 
 Notes:
 
@@ -87,13 +90,38 @@ Status is "todo" for every row. Tier is shown in the row.
 | B12 | backend | M | sonnet | Split the request package (60 files) into request/, supply/sms/, livecheck/, reputation/ and admin/. Moves only. `./dev check contractTest` passes. | no |
 | B13 | backend | S | haiku | ReputationWorker.java:22-31 refreshes only providers with new evidence. A unit test covers it. | no |
 | B14 | backend | S | haiku | A scheduled sweep deletes request_idempotency rows past TTL. RequestService.java:834 deletes them lazily today. A test covers it. | yes if the schema changes (migration) |
-| B15 | docs | S | haiku | Launch-zone plan: one geofenced zone, a provider seeding target and a place-evidence seeding list. | no |
+| B15 | docs | S | haiku | Launch-zone plan: a geofenced launch zone per city, a provider seeding target and a place-evidence seeding list. The first test zone can be a campus. | no |
+| B16 | testing | S | haiku | UI tests split in tiers: a smoke set of about 8 core flows under 10 minutes for every change; full screenshot suite only before a PR on 2-3 parallel simulators; largest-text duplicates in a separate accessibility run; each run uninstalls the app first so Live Check state (UserDefaults recoveryKey) cannot leak between tests. Today the full suite takes 65-70 minutes on one simulator. | no |
+| B17 | ios | S | sonnet | LiveChecksView no-selection branch (place picker, compare picker) is unreachable after U9; remove it and make selection non-optional. | no |
+| B18 | ios+backend | M | sonnet | Remaining pre-existing UI failures: reveal helper RequestScreenshotTests.swift:1704 snaps back to top (suspect inbox 15s followChanges poll or iOS 26 scroll-indicator zone at x=0.98); testProviderDisputesRatingAndSeesHold query timeout :1100; testProviderInboxStatesEvidence :1174. | no |
+| B19 | product+backend | M | opus | Multi-region readiness for US and Canada: miles/km by locale, USD/CAD display from server, English plus Quebec French strings, CCPA and PIPEDA privacy notices and deletion, per-country SMS rules (US 10DLC, Canada CRTC), time zones. Contract PR first for any new field. | yes |
 
 Review notes that need no task:
 
 - R5: OutboundSmsWorker (lines 75-120) is sound. Add a dead_lettered alert (part of B6).
 - R8: LiveCheckController.java:171 uses ORDER BY random(). This is fine below about 10k rows.
 - Schedulers are multi-instance safe through SKIP LOCKED. R1 (B2) is the only blocker to running two instances.
+
+## Market findings (2026-12-26, search summaries only)
+
+- Cold start and answer latency killed crowd-answer apps: Google Neighbourly shut May 2020, answers took 10-20 minutes (https://techcrunch.com/2020/04/01/google-to-shut-down-its-india-focused-qa-app-neighbourly); LocalUncle closed for low uptake (https://www.phocuswire.com/LocalUncle-calls-uncle-ceases-operations).
+- Yik Yak shut April 2017 over abuse, campus bans and phone-number friction (https://fortune.com/2017/04/29/yik-yak-officially-calls-it-quits/). PLUG needs report and block, and verification with low friction.
+- Jodel and Sidechat grew campus by campus with local promotion (https://browndailyherald.com/article/2022/04/social-networking-platform-sidechat-gains-prominence-on-campus).
+- Thumbtack pros complain about paying for shared, low-quality leads (https://www.consumeraffairs.com/homeowners/thumbtack.html?page=3). Offers with no lead fee are a differentiator.
+- Nextdoor relaunched Ask in July 2025 answering from existing posts, not live people (https://techcrunch.com/2025/07/15/nextdoor-redesigns-app-with-ai-recommendations-local-news-and-real-time-emergency-alerts).
+- Google live busyness needs enough opted-in visits, so small places often lack it (https://support.google.com/maps/answer/11323117?hl=en).
+- Waze keeps reporters with points, ranks and reciprocity (https://arxiv.org/pdf/1502.07687). Evidence is medium-low.
+- The often-quoted "78% hire the first contractor to respond" has no traceable source; do not use it.
+
+### Wow but simple queue
+
+| Id | Effort | Tier | Acceptance | Owner approval |
+| --- | --- | --- | --- | --- |
+| W1 | M | sonnet | Place answers show the last real answer with its age ("Parking easy, 40 min ago") before asking people, only from server-sent data; contract PR first. | yes |
+| W2 | S | sonnet | Waiting screen shows real measured progress (notified count, elapsed time) and never an invented estimate. | no |
+| W3 | M | sonnet | Answerers see a simple helped-count ("You helped 12 people") from server data; no cash. | yes |
+| W4 | S | haiku | Launch playbook: per city, seed 20-30 providers in 3-4 high-demand categories and 10-20 busy places before opening asks. | no |
+| W5 | S | sonnet | Provider offers stay free (no lead fee) at launch; record as an owner decision. | yes |
 
 ## 6. Feasibility verdict
 
@@ -137,7 +165,8 @@ Risk: cold start on both sides. Requesters find no providers and providers find 
 
 Mitigations:
 
-- Launch in one dense zone and show a geofence notice outside it.
+- Target the United States and Canada first, then global. Launch city by city in dense zones. The first test zone can be a campus; Grambling is only an example first zone.
+- Show a geofence notice outside the launch zone.
 - The owner hand-onboards 20-30 providers first.
 - Seed place evidence for 10-20 places.
 - Show expected wait and notified count on the waiting screen (A2.3).
@@ -146,19 +175,21 @@ Mitigations:
 
 ## 8. Recommended order
 
-1. Track A now (U1 first, then U2 to U7).
-2. B3 and B4, the cheap wins.
-3. B1, which unblocks staging and the gates. Do B15 alongside it.
-4. B2.
-5. B6.
-6. B11.
-7. B10.
+1. Finish Track A (U1-U10).
+2. B16 (faster tests).
+3. B3, B4.
+4. B1.
+5. B2, B6.
+6. W2, W4.
+7. B11, B10.
 8. B5.
-9. B8 and B9.
+9. B8/B9.
 10. B12.
-11. B13.
-12. B14.
-13. Track A2 items.
+11. B13, B14.
+12. B17, B18.
+13. W1, W3 (contract PRs).
+14. B19 before the first Canadian city.
+15. A2 items alongside.
 
 Rows that need owner approval stop at the approval step. Move to the next row and return when approval arrives.
 
