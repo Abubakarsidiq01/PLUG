@@ -1167,7 +1167,7 @@ final class RequestScreenshotTests: XCTestCase {
             XCTAssertTrue(limited.waitForExistence(timeout: 20))
             XCTAssertTrue(app.buttons["Try again"].exists)
             capture("inbox-rate-limited-\(suffix)")
-            let failed = app.staticTexts["We could not load your inbox."]
+            let failed = app.staticTexts["We couldn’t load your inbox."]
             reload(until: failed)
             XCTAssertTrue(failed.waitForExistence(timeout: 20))
             capture("inbox-error-\(suffix)")

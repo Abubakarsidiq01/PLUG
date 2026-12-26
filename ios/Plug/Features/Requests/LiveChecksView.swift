@@ -466,7 +466,13 @@ struct LiveChecksView: View {
                     .accessibilityIdentifier("Start Live Check")
                 caption("Invite people nearby to answer. Up to 4 checks per hour.")
                 if selection != nil {
-                    Button { Task { await run { result = try await service.nowResult(place, topic: topic) } } } label: {
+                    Button {
+                        Task { await run {
+                            // A closed check keeps its own result, including the web answer; a plain read would drop it.
+                            if let check, check.status == .closed { try await refresh(check.checkId) }
+                            else { result = try await service.nowResult(place, topic: topic) }
+                        } }
+                    } label: {
                         Label("Refresh answer", systemImage: "arrow.clockwise")
                     }
                     .buttonStyle(PlugButtonStyle(kind: .secondary))
