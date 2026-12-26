@@ -311,7 +311,8 @@ struct AskView: View {
                         .plugText(.label).fontWeight(.medium)
                         .foregroundStyle(PlugTokens.Color.ink900)
                         .lineLimit(lines)
-                        .fixedSize(horizontal: false, vertical: true)
+                        // One line never truncates: ViewThatFits falls back to the wrapped layout instead.
+                        .fixedSize(horizontal: lines == 1, vertical: true)
                     Image(systemName: "chevron.down")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(PlugTokens.Color.ink600)
