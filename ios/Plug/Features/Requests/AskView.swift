@@ -235,7 +235,7 @@ struct AskView: View {
                     if !stillAsking { composer }
                     failure
                 }
-                if model.hasAsk { resumeCard }
+                if model.hasActiveAsk { resumeCard }
                 discovery
             }
             .padding(.horizontal, PlugTokens.Space.s6)
@@ -661,7 +661,6 @@ struct AskView: View {
                 }
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s2) { resumeAction; stopAction }
             }
-            if model.request?.status == .canceled { caption("Stopped. You're free to ask again.") }
         }
         .plugCard()
     }

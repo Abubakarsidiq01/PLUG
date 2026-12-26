@@ -728,9 +728,12 @@ final class RequestScreenshotTests: XCTestCase {
             reveal(stop, in: app)
             capture("business-home-active-\(suffix)")
             stop.tap()
-            XCTAssertTrue(app.staticTexts["Ask stopped"].waitForExistence(timeout: 20))
-            XCTAssertFalse(app.buttons["ask-stop"].exists)
+            // A stopped ask leaves Home and is kept in Activity.
+            XCTAssertTrue(app.buttons["ask-stop"].waitForNonExistence(timeout: 20))
+            XCTAssertFalse(app.staticTexts["Ask stopped"].exists)
             capture("business-home-stopped-\(suffix)")
+            app.buttons["navigation-activity"].tap()
+            XCTAssertTrue(app.staticTexts["Ask stopped"].waitForExistence(timeout: 20))
             app.buttons["navigation-profile"].tap()
             let upgrade = app.buttons["Create account or sign in"]
             reveal(upgrade, in: app)
