@@ -79,9 +79,7 @@ struct AskView: View {
         Group {
             if showingBooking {
                 NavigationStack {
-                    answerScreen.toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-                    }
+                    answerScreen.modifier(FlatToolbarButton(label: "Close", showsTitle: true, placement: .topBarLeading) { dismiss() })
                 }
             } else {
                 askNavigation
@@ -145,7 +143,7 @@ struct AskView: View {
                         KnowBeforeQuestion(place: place.label, mapItem: place.mapItem) { question in
                             pendingAsk = question
                             sheet = nil
-                        }.toolbar { Button("Done") { sheet = nil } }
+                        }.modifier(FlatToolbarButton(label: "Close", showsTitle: true, placement: .topBarLeading) { sheet = nil })
                     }
                 case .knowBefore:
                     KnowBeforeSheet(location: location, liveService: service as? RequestService,
@@ -172,7 +170,7 @@ struct AskView: View {
                     LiveChecksView(service: live, location: location, selection: selection,
                                    onOther: model.hasActiveAsk ? nil : { pendingAsk = $0; liveSelection = nil })
                         .toolbar {
-                            ToolbarItem(placement: .topBarLeading) { Button("Done") { liveSelection = nil } }
+                            ToolbarItem(placement: .topBarLeading) { Button("Close") { liveSelection = nil } }
                             ToolbarItem(placement: .topBarTrailing) {
                                 let id = selection.place.placeId
                                 let saved = savedPlaces.contains(id)
@@ -230,8 +228,8 @@ struct AskView: View {
 
     private var home: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 15) {
+            VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
+                VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
                     masthead
                     homeTitle
                     if !stillAsking { composer }
@@ -286,10 +284,23 @@ struct AskView: View {
 
     /// PLUG on cream.
     private var masthead: some View {
-        HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
-            // One logotype everywhere, the app and the website (owner decision, 2026-10-08).
-            PlugLogotype(size: 32)
-            Spacer(minLength: PlugTokens.Space.s2)
+        // Wraps below the logotype when the area name does not fit beside it.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
+                PlugLogotype(size: 32)
+                Spacer(minLength: PlugTokens.Space.s2)
+                areaChip(lines: 1)
+            }
+            VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
+                PlugLogotype(size: 32)
+                areaChip(lines: 3)
+            }
+        }
+        .padding(.top, PlugTokens.Space.s1)
+    }
+
+    private func areaChip(lines: Int) -> some View {
+        Group {
             Button { showArea = true } label: {
                 let shape = RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous)
                 HStack(spacing: PlugTokens.Space.s1 + 2) {
@@ -299,7 +310,8 @@ struct AskView: View {
                     Text(areaLabel)
                         .plugText(.label).fontWeight(.medium)
                         .foregroundStyle(PlugTokens.Color.ink900)
-                        .lineLimit(1)
+                        .lineLimit(lines)
+                        .fixedSize(horizontal: false, vertical: true)
                     Image(systemName: "chevron.down")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(PlugTokens.Color.ink600)
@@ -314,7 +326,6 @@ struct AskView: View {
             .buttonStyle(PlugPressStyle())
             .disabled(sending)
         }
-        .padding(.top, PlugTokens.Space.s1)
     }
 
     private var homeTitle: some View {
@@ -340,7 +351,7 @@ struct AskView: View {
                 ZStack(alignment: .topLeading) {
                     // This placeholder wraps at large sizes and meets the contrast floor.
                     if model.text.isEmpty {
-                        Text("Find a place or service").plugText(.body)
+                        Text("Describe what you need").plugText(.body)
                             .foregroundStyle(PlugTokens.Color.ink600)
                             .fixedSize(horizontal: false, vertical: true)
                             .allowsHitTesting(false).accessibilityHidden(true)
@@ -380,7 +391,7 @@ struct AskView: View {
             .overlay(shape.strokeBorder(textFocused ? PlugTokens.Color.brandGreen : PlugTokens.Color.ruleControl,
                                         lineWidth: textFocused ? PlugShape.focusRule : PlugShape.rule))
             .animation(reduceMotion ? nil : .easeOut(duration: PlugTokens.Motion.fast), value: textFocused)
-            if !model.text.isEmpty || textFocused || sending || location.errorMessage != nil {
+            Group {
                 if !model.text.isEmpty && !sending && model.text.count <= KnowBefore.maxPlace {
                     let query = model.text.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !query.isEmpty {
@@ -418,7 +429,7 @@ struct AskView: View {
                                     } label: {
                                         HStack(spacing: PlugTokens.Space.s3) {
                                             SymbolTile(name: PlaceKind.resolve(item.name).rawValue, size: 38)
-                                            Text(match.topic.map { item.name + " · " + $0.label } ?? item.name)
+                                            Text(match.topic.map { item.name + ", " + $0.label } ?? item.name)
                                                 .plugText(.body).fontWeight(.medium)
                                                 .foregroundStyle(PlugTokens.Color.ink900)
                                             Spacer()
@@ -458,13 +469,19 @@ struct AskView: View {
                     .buttonStyle(PlugButtonStyle(kind: .primary))
                     .accessibilityIdentifier("ask-submit")
                     .accessibilityLabel(sending ? "Sending" : "Ask people nearby")
-                    .disabled(!model.canRetry || ((model.isWorking || location.isWorking) && !sending))
+                    .disabled(model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                              || !model.canRetry || ((model.isWorking || location.isWorking) && !sending))
                     .allowsHitTesting(!sending)
                     .sensoryFeedback(.impact(weight: .medium), trigger: sending) { _, now in now }
-                if let note = voice.message { caption(note) }
-                if showValidation, let error = model.textError { fieldError(error) }
-                locationNote
-            } else if location.isWorking { ProgressView() }
+                if model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !sending {
+                    caption("Describe what you need first")
+                }
+                if !model.text.isEmpty || textFocused || sending || location.errorMessage != nil {
+                    if let note = voice.message { caption(note) }
+                    if showValidation, let error = model.textError { fieldError(error) }
+                    locationNote
+                } else if location.isWorking { ProgressView() }
+            }
         }
     }
 
@@ -659,7 +676,10 @@ struct AskView: View {
     @ViewBuilder private var stopAction: some View {
         if let request = model.request, request.status.canCancel {
             cancelButton(request)
-                .buttonStyle(PlugButtonStyle(kind: .destructive, fullWidth: false))
+                .buttonStyle(PlugPressStyle())
+                .plugText(.action)
+                .foregroundStyle(PlugTokens.Color.alert600)
+                .frame(minHeight: PlugTokens.minTouchTarget)
                 .accessibilityIdentifier("ask-stop")
         }
     }
@@ -697,10 +717,10 @@ struct AskView: View {
         let offer = model.offers.first { $0.offerId == request.reservation?.offerId }
         var summary = serviceName
         if let offer {
-            summary += " · " + offer.businessName + " · " + moment(offer.availableAt)
-            summary += " · " + money(offer.priceCents, offer.currency)
+            summary += "\n" + offer.businessName + "\n" + moment(offer.availableAt)
+            summary += "\n" + money(offer.priceCents, offer.currency)
         }
-        if let reference = request.reservation?.bookingRef { summary += " · " + reference }
+        if let reference = request.reservation?.bookingRef { summary += "\n" + reference }
         let effect = request.status == .confirmed
             ? "This cancels your appointment with the provider."
             : "This closes your request before the provider confirms."
@@ -863,7 +883,7 @@ struct AskView: View {
                 }
                 .padding(.horizontal, PlugTokens.Space.s6)
                 .padding(.top, PlugTokens.Space.s6)
-                .padding(.bottom, PlugNavigationBar.reserved + PlugTokens.Space.s4)
+                .padding(.bottom, PlugTokens.Space.s4)
                 .frame(maxWidth: PlugTokens.Layout.measure, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
@@ -1189,8 +1209,12 @@ struct AskView: View {
 
     @ViewBuilder private func offerList(_ request: ServiceRequest) -> some View {
         if !model.offers.isEmpty {
-            Text("\(offersTitle(request)) · Within \(distance(request.constraints.maxDistanceM))")
-                .font(.subheadline).foregroundStyle(PlugTokens.Color.ink600)
+            VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
+                Text(offersTitle(request))
+                Text("Within \(distance(request.constraints.maxDistanceM))")
+            }
+            .font(.subheadline).foregroundStyle(PlugTokens.Color.ink600)
+            .accessibilityElement(children: .combine)
             if model.offers.contains(where: { $0.place != nil }) {
                 SearchAreaMap(location: request.constraints.location, radius: request.constraints.maxDistanceM,
                               offers: model.offers, onSelect: { selectedOffer = $0 })
@@ -1203,6 +1227,11 @@ struct AskView: View {
                     .plugText(.title2)
                 if model.offers.count > 1 {
                     if !typeSize.isAccessibilitySize { Spacer() }
+                    if model.offers.count >= 2 {
+                        Button("Compare offers") { comparingOffers = true }
+                            .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
+                            .accessibilityIdentifier("offers-compare")
+                    }
                     Menu {
                         Picker("Sort offers", selection: $offerOrder) {
                             ForEach(OfferOrder.allCases, id: \.self) { order in Text(order.rawValue).tag(order) }
@@ -1213,16 +1242,11 @@ struct AskView: View {
                     }.accessibilityIdentifier("offers-sort")
                 }
             }
-            if model.offers.count >= 2 {
-                Button("Compare offers") { comparingOffers = true }
-                    .buttonStyle(PlugButtonStyle(kind: .outline))
-                    .accessibilityIdentifier("offers-compare")
-            }
             VStack(alignment: .leading, spacing: 0) {
                 PlugDivider()
                 ForEach(Array(orderedOffers.enumerated()), id: \.element.id) { index, offer in
                     VStack(spacing: 0) {
-                        offerRow(offer).padding(.vertical, 13)
+                        offerRow(offer).padding(.vertical, PlugTokens.Space.s3)
                         PlugDivider()
                     }
                     .plugArrival(index)
@@ -1234,7 +1258,7 @@ struct AskView: View {
     /// An offer as a row between hairlines: the name in the serif, and the price, larger, opposite.
     private func offerRow(_ offer: ServiceOffer) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
-            : AnyLayout(HStackLayout(spacing: 10))
+            : AnyLayout(HStackLayout(spacing: PlugTokens.Space.s3))
         return Button { selectedOffer = offer } label: {
             layout {
                 BusinessPortrait(name: offer.businessName, photo: offer.business?.photoBase64, size: 52)
@@ -1242,7 +1266,7 @@ struct AskView: View {
                     Text(offer.businessName).plugText(.title3)
                         .foregroundStyle(PlugTokens.Color.ink900)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("\(moment(offer.availableAt)) · \(distance(offer.distanceM))")
+                    Text("\(moment(offer.availableAt)), \(distance(offer.distanceM))")
                         .font(.subheadline).foregroundStyle(PlugTokens.Color.ink900)
                     if let line = scoreText(offer.providerScore) {
                         Text(line).font(.caption).foregroundStyle(PlugTokens.Color.ink600)
@@ -1257,7 +1281,7 @@ struct AskView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 4) {
                     Text(money(offer.priceCents, offer.currency))
-                        .plugDisplay(22, weight: 500, relativeTo: .title2).monospacedDigit()
+                        .plugText(.title2).monospacedDigit()
                         .foregroundStyle(PlugTokens.Color.brandGreen)
                     Image(systemName: "chevron.right")
                         .foregroundStyle(PlugTokens.Color.ink600)
@@ -1276,7 +1300,7 @@ struct AskView: View {
     private func offersTitle(_ request: ServiceRequest) -> String {
         let service = request.constraints.serviceName ?? "Offers"
         guard let budget = request.constraints.budgetCents else { return service }
-        return "\(service) · Budget \(money(budget, request.constraints.currency))"
+        return "\(service), budget \(money(budget, request.constraints.currency))"
     }
 
     /// A place question: the human answer, the designed Unknown, and the web answer below them.
@@ -1310,7 +1334,7 @@ struct AskView: View {
             PlugNotice(title: ambiguous ? "Which location?" : expired ? "Answer expired" : fallback,
                        unknown: true, subject: place.placeName, message: message,
                        detail: place.liveContext != nil ? "No one has been contacted for this ask."
-                           : "\(place.progress.notified) notified · \(place.progress.answered) answered")
+                           : "\(place.progress.notified) notified, \(place.progress.answered) answered")
                 .accessibilityIdentifier("request-unknown")
             if let web = place.webAnswer, web.canDisplay(at: now) { WebAnswerCard(answer: web) }
         }
@@ -1516,7 +1540,7 @@ struct PlaceSources: View {
         DisclosureGroup("How replies were counted") {
             Text("Each person counts once. Only their latest unexpired reply counts. If current reports disagree, the answer stays Unknown.")
                 .plugText(.bodySmall).frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true).padding(.vertical, 8)
+                .fixedSize(horizontal: false, vertical: true).padding(.vertical, PlugTokens.Space.s2)
         }
         .frame(minHeight: 44)
         .accessibilityIdentifier("place-counting-details")
@@ -1547,7 +1571,7 @@ struct WebAnswerCard: View {
             caption("No person checked this. Conditions may have changed.")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(PlugTokens.Space.s6 - 4)
+        .padding(PlugShape.cardPadding)
         .overlay(shape.strokeBorder(PlugTokens.Color.ruleControl, style: StrokeStyle(lineWidth: PlugShape.rule, dash: [4, 3])))
     }
 }
@@ -1649,11 +1673,7 @@ private struct OfferDetailView: View {
             .navigationTitle("Offer").navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(PlugTokens.Color.paper, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.fontWeight(.semibold)
-                }
-            }
+            .modifier(FlatToolbarButton(label: "Close", showsTitle: true, placement: .confirmationAction) { dismiss() })
         }
         .tint(PlugTokens.Color.ink900)
     }
@@ -1662,9 +1682,10 @@ private struct OfferDetailView: View {
         switch choice {
         case .available where live:
             VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+                caption("Nothing is booked until they confirm.")
                 Button { onChoose() } label: {
                     ZStack {
-                        Text("Choose this offer").opacity(choosing ? 0 : 1)
+                        Text("Request this provider").opacity(choosing ? 0 : 1)
                         if choosing {
                             HStack(spacing: PlugTokens.Space.s2) {
                                 ProgressView().tint(PlugTokens.Color.paper).controlSize(.small)
@@ -1677,7 +1698,7 @@ private struct OfferDetailView: View {
                 .disabled(choosing || !canRetry)
                 .accessibilityIdentifier("offer-choose")
                 .accessibilityHint("Asks the provider to confirm. Nothing is booked until they do.")
-                caption("We ask them to confirm. Nothing is booked until they do.")
+                .plugTapFeedback(trigger: choosing)
                 if requiresMemberUpgrade {
                     PlugNotice(title: "Sign in to book",
                                message: "Guest sessions can browse offers, but booking requires a verified account. Open Profile to sign in.")
@@ -1695,7 +1716,7 @@ private struct OfferDetailView: View {
     }
 
     private var priceText: some View {
-        Text(money(offer.priceCents, offer.currency)).plugDisplay(64, weight: 500, limit: 1.2).monospacedDigit()
+        Text(money(offer.priceCents, offer.currency)).plugText(.hero).monospacedDigit()
             .lineLimit(1).minimumScaleFactor(0.25)
     }
 
@@ -2409,7 +2430,7 @@ private struct OfferComparisonSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
-                    Text("Compare up to 3 offers side by side.")
+                    Text("Compare offers side by side.")
                         .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
                     if offers.count > 3 {
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -2445,11 +2466,7 @@ private struct OfferComparisonSheet: View {
             .navigationTitle("Compare offers").navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(PlugTokens.Color.paper, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.fontWeight(.semibold)
-                }
-            }
+            .modifier(FlatToolbarButton(label: "Close", showsTitle: true, placement: .confirmationAction) { dismiss() })
         }
         .tint(PlugTokens.Color.ink900)
     }
@@ -2551,6 +2568,7 @@ private struct JobRatingForm: View {
                         .accessibilityLabel("\(value) \(value == 1 ? "star" : "stars")")
                         .accessibilityAddTraits(value <= stars ? .isSelected : [])
                         .accessibilityIdentifier("rating-star-\(value)")
+                        .plugTapFeedback(trigger: stars)
                     }
                     Spacer(minLength: 0)
                     if stars > 0 {
@@ -2783,11 +2801,7 @@ private struct SearchAreaSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(PlugTokens.Color.paper, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
+            .modifier(FlatToolbarButton(label: "Close", showsTitle: true, placement: .confirmationAction) { dismiss() })
         }
         .presentationDetents([.large])
         .presentationBackground(PlugTokens.Color.paper)
