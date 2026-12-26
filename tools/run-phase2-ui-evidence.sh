@@ -98,7 +98,7 @@ for bundle in "$work"/ui-*.xcresult; do
     mkdir -p "$bundle.attachments"
     xcrun xcresulttool export attachments --path "$bundle" --output-path "$bundle.attachments" >/dev/null
 done
-python3 - "$out" "$work"/ui-*.xcresult.attachments <<'EOF'
+${PLUG_PYTHON:-python3} - "$out" "$work"/ui-*.xcresult.attachments <<'EOF'
 import json, re, shutil, sys
 target, sources = sys.argv[1], sys.argv[2:]
 names = set()
