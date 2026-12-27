@@ -1,6 +1,6 @@
 # P6 · Beta hardening and release readiness · iOS, backend and operations
 
-[Person One](../OWNERSHIP.md) owns both the [main](P6-ONE.md) and [supporting](P6-TWO.md) checklists. Use the main checklist for state tokens. Read PROJECT_STATE.json and manual §27.7 before starting. Retain Windows CI coverage and [physical device verification](../FINAL_DEVICE_CHECKS.md).
+[Person One](../OWNERSHIP.md) owns both the [main](P6-ONE.md) and [supporting](archive/P6-TWO.md) checklists. Use the main checklist for state tokens. Read PROJECT_STATE.json and manual §27.7 before starting. Retain Windows CI coverage and [physical device verification](../FINAL_DEVICE_CHECKS.md).
 
 **Outcome this phase must reach**
 Backup restore proven, rollback rehearsed, load and dependency-failure drills passed, the full security and accessibility sweep clean, and zero open critical or high findings without a dated exception.

@@ -1,7 +1,7 @@
 # PLUG web
 
 [Person One](../docs/OWNERSHIP.md) owns this Next.js public site and protected admin shell. Read
-`PROJECT_STATE.json` and `docs/phases/P6-TWO.md` before making changes.
+`PROJECT_STATE.json` and `docs/phases/archive/P6-TWO.md` before making changes.
 The current site includes the home, Terms, Privacy and Support pages and the staff
 console under `/admin`, which is closed unless the server is given `PLUG_API_URL`.
 Phase 2 request screens belong to iOS.

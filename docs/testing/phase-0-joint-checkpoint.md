@@ -164,7 +164,7 @@ Create a dated record under `evidence/P0/` containing:
 - Security scan results and the test report's size-limit, rate-limit, token and
   logging regressions. Review the Phase 0 failure/security matrix in
   [Person One's checklist](../phases/P0-ONE.md) and
-  [Person Two's checklist](../phases/P0-TWO.md). Record any missing live abuse
+  [Person Two's checklist](../phases/archive/P0-TWO.md). Record any missing live abuse
   and recovery, database dependency/pool/slow-query, malformed-response and
   network-isolation evidence as pending; configuration alone is not a pass.
   Run disruptive dependency checks only on an isolated local test instance.

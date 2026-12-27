@@ -1,6 +1,6 @@
 # P4 · iOS and API delivery for place questions and Live Checks
 
-[Person One](../OWNERSHIP.md) owns the full phase. The local pilot is built. [Phase 5 contract work](P5-ONE.md) has started. The owner deferred [physical iPhone checks](../FINAL_DEVICE_CHECKS.md) until the end of development. G3 and G4 remain open. Follow [the main checklist](P4-ONE.md) for step identifiers and [the additional checklist](P4-TWO.md) for supporting work.
+[Person One](../OWNERSHIP.md) owns the full phase. The local pilot is built. [Phase 5 contract work](P5-ONE.md) has started. The owner deferred [physical iPhone checks](../FINAL_DEVICE_CHECKS.md) until the end of development. G3 and G4 remain open. Follow [the main checklist](P4-ONE.md) for step identifiers and [the additional checklist](archive/P4-TWO.md) for supporting work.
 
 Manual v4 §27.5 defines G4. One iPhone asks about an approved public place. Another opted-in device answers a structured question. The requester sees the answer with sources and age. When no one replies, show Unknown before any separate, dashed, unverified web result. A valid response earns at most one reward.
 

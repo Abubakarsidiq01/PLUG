@@ -1,6 +1,6 @@
 # P4 · Verification, web and admin checklist for place questions and Live Checks
 
-[Person One](../OWNERSHIP.md) owns the full phase. The local pilot is built. [Phase 5 contract work](P5-ONE.md) has started. The owner deferred [physical iPhone checks](../FINAL_DEVICE_CHECKS.md) until the end of development. G3 and G4 remain open. Follow [the main checklist](P4-ONE.md) for step identifiers and [the additional checklist](P4-TWO.md) for supporting work.
+[Person One](../../OWNERSHIP.md) owns the full phase. The local pilot is built. [Phase 5 contract work](../P5-ONE.md) has started. The owner deferred [physical iPhone checks](../../FINAL_DEVICE_CHECKS.md) until the end of development. G3 and G4 remain open. Follow [the main checklist](../P4-ONE.md) for step identifiers and [the additional checklist](P4-TWO.md) for supporting work.
 
 Manual v4 §27.5 defines G4. One iPhone asks about an approved public place. Another opted-in device answers a structured question. The requester sees the answer with sources and age. When no one replies, show Unknown before any separate, dashed, unverified web result. A valid response earns at most one reward.
 
@@ -126,7 +126,7 @@ Store everything under `evidence/P4/`:
    owner, a mitigation and an expiry date.
 3. Use separate requester and responder sessions on staging. Record the two device outcomes and server request IDs.
 4. Person One reviews the evidence and records the G4 decision, limitations and evidence paths in `PROJECT_STATE.json`.
-5. When only hardware checks remain, carry the open gate into [final device checks](../FINAL_DEVICE_CHECKS.md), advance development and update `next_actions`. Record gate completion only after verification.
+5. When only hardware checks remain, carry the open gate into [final device checks](../../FINAL_DEVICE_CHECKS.md), advance development and update `next_actions`. Record gate completion only after verification.
 6. Book the next phase's contract session before you close the laptop.
 
 **Watch:** A new option is a contract change, a migration and a fixture update.
@@ -138,4 +138,4 @@ Store everything under `evidence/P4/`:
 Read `PROJECT_STATE.json` and confirm the current phase, step, owner and next
 accepted task before making changes. Propose contract changes before adding fields, endpoints, enums or error
 codes. Record verification, outstanding work and assumptions in the PR.
-Follow [the contributor workflow](../CONTRIBUTOR_WORKFLOW.md).
+Follow [the contributor workflow](../../CONTRIBUTOR_WORKFLOW.md).

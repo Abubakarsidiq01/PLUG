@@ -1,7 +1,7 @@
 # P1 · Person Two (Windows) — Identity and consent
 
 **Joining after automated Phase 0 verification:** begin with the
-[personal setup and evidence handoff](../onboarding/person-two-phase1-handoff.md).
+[personal setup and evidence handoff](../../onboarding/person-two-phase1-handoff.md).
 Your interactive Windows/Docker/WSL setup was deferred to this first session
 by Person One under ADR-005; hosted CI did not perform it on your computer.
 
@@ -51,7 +51,7 @@ stop and open a contract pull request instead.
 
 ## 1. Environment
 
-Complete [Windows onboarding](../onboarding/windows.md) first, using Node 22,
+Complete [Windows onboarding](../../onboarding/windows.md) first, using Node 22,
 JDK 21 and the locked repository-local Bruno CLI. These commands assume you
 are at the repository root and have set your local-only database password.
 
@@ -137,7 +137,7 @@ verbal description.
 - [ ] BOLA test across user, supplier and admin resource IDs.
 - [ ] Log inspection confirms no access token, refresh token, OTP secret or authorization header is emitted.
 
-September 23 results and exact scope: [validation record](../testing/phase-1-hardening-2026-09-23.md).
+September 23 results and exact scope: [validation record](../../testing/phase-1-hardening-2026-09-23.md).
 The `tests/api/auth` Bruno collection covers guest, refresh/replay, logout,
 admin denial, invalid Apple token, missing phone challenge and consent validation.
 Valid/expired Apple signatures, real OTP delivery, and phone abuse are exercised
@@ -213,4 +213,4 @@ Read `PROJECT_STATE.json` and confirm the current phase, step, owner and next
 accepted task before making changes. Coordinate changes to another engineer's
 paths. Propose contract changes before adding fields, endpoints, enums or error
 codes. Record verification, outstanding work and assumptions in the PR.
-Follow [the contributor workflow](../CONTRIBUTOR_WORKFLOW.md).
+Follow [the contributor workflow](../../CONTRIBUTOR_WORKFLOW.md).

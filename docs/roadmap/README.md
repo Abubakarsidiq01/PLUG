@@ -33,4 +33,4 @@ Record the request ID and the sole owner’s decision. The example above is illu
 
 ## Per-phase READMEs
 
-`docs/phases/P0-ONE.md` … `docs/phases/P7-TWO.md` — two checklists per phase, both owned by Person One.
+`docs/phases/P0-ONE.md` … `docs/phases/archive/P7-TWO.md` (archived) — two checklists per phase, both owned by Person One.

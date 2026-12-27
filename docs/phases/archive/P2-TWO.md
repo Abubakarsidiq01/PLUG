@@ -19,7 +19,7 @@
 **Outcome this phase must reach**
 “I need to repair my shoe for $45 tomorrow, who is available?” — or “Barber under $35 in 30 minutes” — produces validated structured results with honest progress, at most one clarifying question, and no fabricated values anywhere.
 
-> **Redesigned to manual v4 ([ADR-010](../decisions/ADR-010-manual-v4-asks-skills-providers.md), 2026-10-02, proposed).**
+> **Redesigned to manual v4 ([ADR-010](../../decisions/ADR-010-manual-v4-asks-skills-providers.md), 2026-10-02, proposed).**
 > Two kinds of ask in one field, a controlled skill vocabulary you own, providers on the
 > same account. ADR-009's Apple Maps listing and free-form categories are withdrawn.
 > Person One drafted some of your v4 artefacts so neither lane waits; each is marked below
@@ -50,7 +50,7 @@ stop and open a contract pull request instead.
 
 Contract-review preparation on 2026-10-01: P2.S1 response fixtures and the labelled
 dataset are prepared alongside the proposal, as requested in `PROJECT_STATE.json`.
-They remain subject to both approvals. See [the hardening record](../testing/phase2-person-two-hardening-2026-10-01.md).
+They remain subject to both approvals. See [the hardening record](../../testing/phase2-person-two-hardening-2026-10-01.md).
 P2.S2 live tests and later implementation are still gated on the contract merge.
 
 ---
@@ -66,7 +66,7 @@ pnpm --filter @plug/web test:e2e
 ```
 
 For the database, identity secret, backend and locked Bruno CLI, follow
-[Windows onboarding](../onboarding/windows.md). There is no standing staging URL;
+[Windows onboarding](../../onboarding/windows.md). There is no standing staging URL;
 use the current checkpoint tunnel as described in `tests/api/environments/README.md`.
 
 If any of those commands fails on a clean machine, that is a bug in
@@ -92,9 +92,9 @@ you go, and open one pull request per step or per small group of related steps.
 - [ ] **P2.S10** — Review the Ask screen against Figure A1 and the design gate. Simulator captures: `evidence/P2/simulator/2026-10-02/`.
 - [ ] **P2.S11** — Abuse cases the open scope requires: illegal goods or services, targeting a private person, surveillance in disguise, regulated professions. *The fifteen unrefused rows are refused since 7 October (contract 0.6.1).*
 - [ ] **P2.S12** — *Backend ready (5 October): `GET /v1/admin/skills`, `/skills/gaps`, `/classifications`, `/refusals` with fixtures in `fixtures/admin.*`. Staff sign-in exists from 5 October (ADR-013, contract 0.6.0): `POST /v1/staff/login`, `/v1/staff/login/verify`, `/v1/staff/invites/accept`, and owner management under `/v1/admin/staff`; `node tools/staff.mjs` until the web console has these screens.* — Admin view for the skill vocabulary and recent classifier decisions (`vocabulary_gaps` and the `restricted_intent:<rule>` audit events are the data). *7 October: owners invite and disable staff at `/admin/staff`; sign-in limits count each person through `PLUG_TRUSTED_PROXIES`.*
-- [ ] **Web v4 retheme** — Owner-authorized temporary implementation now uses Public Sans, sentence-case labels and dashed Not verified. 81 Playwright tests passed; screenshots at 320/360/768/1280 px are in `evidence/P2/web/2026-10-02/ui-experiment/`. Review the [hardening record](../testing/phase2-hardening-ui-experiment-2026-10-02.md). The old draft patch is historical; do not apply it over this work.
+- [ ] **Web v4 retheme** — Owner-authorized temporary implementation now uses Public Sans, sentence-case labels and dashed Not verified. 81 Playwright tests passed; screenshots at 320/360/768/1280 px are in `evidence/P2/web/2026-10-02/ui-experiment/`. Review the [hardening record](../../testing/phase2-hardening-ui-experiment-2026-10-02.md). The old draft patch is historical; do not apply it over this work.
 
-**Person Two status, 5 October 2026** ([review record](../testing/phase2-person-two-review-2026-10-05.md)):
+**Person Two status, 5 October 2026** ([review record](../../testing/phase2-person-two-review-2026-10-05.md)):
 
 - P2.S5: asking guide reviewed, corrected and owned, with a known-gaps section.
 - P2.S7 and P2.S11: `fixtures/intents/asks.jsonl` holds 91 labelled asks, 31 of them restricted. The build differs on 30 rows; 15 restricted asks are not refused. Open until that is fixed and both engineers accept the labels.
@@ -105,7 +105,7 @@ you go, and open one pull request per step or per small group of related steps.
 - Web v4: reviewed and kept; Lighthouse recorded.
 - Windows run: done on `main` at `99fd6f8`.
 
-**Person Two status, 6 October 2026, on contract 0.6.0** ([rerun record](../testing/phase2-person-two-rerun-2026-10-06.md)):
+**Person Two status, 6 October 2026, on contract 0.6.0** ([rerun record](../../testing/phase2-person-two-rerun-2026-10-06.md)):
 
 - Windows run repeated on `main` at `27dffc3`: contracts 312/312, live suite 1072/1072, Bruno 49/49, Playwright 138.
 - P2.S7 and P2.S11: same 30 rows differ, but nine of the 15 unrefused restricted asks are now created as requests in the asker's own words. Blocks G2.
@@ -214,4 +214,4 @@ Read `PROJECT_STATE.json` and confirm the current phase, step, owner and next
 accepted task before making changes. Coordinate changes to another engineer's
 paths. Propose contract changes before adding fields, endpoints, enums or error
 codes. Record verification, outstanding work and assumptions in the PR.
-Follow [the contributor workflow](../CONTRIBUTOR_WORKFLOW.md).
+Follow [the contributor workflow](../../CONTRIBUTOR_WORKFLOW.md).

@@ -14,7 +14,7 @@
 | **Your directories** | `/backend, /ios, /infra, /db` |
 | **You never** | nothing is off-limits, but /web, /tests, /fixtures and /design belong to Person Two — request changes there rather than making them |
 | **Manual section** | §27.3 |
-| **Other lane** | `docs/phases/P2-TWO.md` |
+| **Other lane** | `docs/phases/archive/P2-TWO.md` |
 
 **Outcome this phase must reach**
 “I need to repair my shoe for $45 tomorrow, who is available?” — or “Barber under $35 in 30 minutes” — produces validated structured results with honest progress, at most one clarifying question, and no fabricated values anywhere.

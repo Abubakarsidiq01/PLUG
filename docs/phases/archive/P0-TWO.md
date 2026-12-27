@@ -176,4 +176,4 @@ Read `PROJECT_STATE.json` and confirm the current phase, step, owner and next
 accepted task before making changes. Coordinate changes to another engineer's
 paths. Propose contract changes before adding fields, endpoints, enums or error
 codes. Record verification, outstanding work and assumptions in the PR.
-Follow [the contributor workflow](../CONTRIBUTOR_WORKFLOW.md).
+Follow [the contributor workflow](../../CONTRIBUTOR_WORKFLOW.md).

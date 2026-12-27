@@ -1,6 +1,6 @@
 # P7 · One-zone beta launch · iOS, backend and operations
 
-[Person One](../OWNERSHIP.md) owns both the [main](P7-ONE.md) and [supporting](P7-TWO.md) checklists. Use the main checklist for state tokens. Read PROJECT_STATE.json and manual §27.8 before starting. Retain Windows CI coverage and [physical device verification](../FINAL_DEVICE_CHECKS.md).
+[Person One](../OWNERSHIP.md) owns both the [main](P7-ONE.md) and [supporting](archive/P7-TWO.md) checklists. Use the main checklist for state tokens. Read PROJECT_STATE.json and manual §27.8 before starting. Retain Windows CI coverage and [physical device verification](../FINAL_DEVICE_CHECKS.md).
 
 **Outcome this phase must reach**
 The daily smoke transaction passes, every incident has a runbook and an owner, no silent database edits occur, and expansion happens only on evidence.

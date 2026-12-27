@@ -14,7 +14,7 @@
 | **Your directories** | `/backend, /ios, /infra, /db` |
 | **You never** | nothing is off-limits, but /web, /tests, /fixtures and /design belong to Person Two — request changes there rather than making them |
 | **Manual section** | §27.1 |
-| **Other lane** | `docs/phases/P0-TWO.md` |
+| **Other lane** | `docs/phases/archive/P0-TWO.md` |
 
 **Outcome this phase must reach**
 The real app performs a real HTTP call to real staging and renders the response, and both people can find that same request in the logs.
