@@ -93,9 +93,8 @@ struct SearchAreaMap: View {
             .clipShape(shape)
             .overlay(shape.strokeBorder(PlugTokens.Color.rule300, lineWidth: PlugShape.rule))
             .accessibilityIdentifier("details-map")
-            if showPrices {
-                caption("Only matched public addresses have price pins.")
-                    .task(id: offers.map(\.id)) {
+            Color.clear.frame(height: 0).task(id: offers.map(\.id)) {
+                        guard showPrices else { return }
                         pins = [:]
                         let geocoder = CLGeocoder()
                         let origin = CLLocation(latitude: centre.latitude, longitude: centre.longitude)
@@ -110,7 +109,6 @@ struct SearchAreaMap: View {
                             pins[offer.id] = point.coordinate
                         }
                     }
-            }
         }
     }
 }

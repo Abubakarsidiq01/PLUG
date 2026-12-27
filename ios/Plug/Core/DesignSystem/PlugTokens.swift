@@ -689,11 +689,12 @@ struct DetailsSheet<Content: View>: View {
 
 /// "Details": the context behind a screen, in a sheet.
 struct DetailsButton<Content: View>: View {
+    var title = "Details"
     @ViewBuilder let content: () -> Content
     @State private var open = false
 
     var body: some View {
-        Button { open = true } label: { Text("Details") }
+        Button { open = true } label: { Text(title) }
             .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
             .accessibilityIdentifier("details")
             .sheet(isPresented: $open) { DetailsSheet(content: content) }
