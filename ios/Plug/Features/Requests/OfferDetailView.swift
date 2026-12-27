@@ -19,6 +19,7 @@ struct OfferDetailView: View {
     var error: String? = nil
     var onChoose: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
+    @State private var expiredNow = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -98,13 +99,16 @@ struct OfferDetailView: View {
             .background(PlugTokens.Color.paper)
             // The request button stays in view while the details scroll.
             .safeAreaInset(edge: .bottom) {
-                PlaceAnswerClock(deadline: offer.expiresAt) { now in
-                    chooseSection(live: !cached && offer.expiresAt > now)
-                        .padding(.horizontal, PlugTokens.Space.s6)
-                        .padding(.vertical, PlugTokens.Space.s3)
-                        .frame(maxWidth: .infinity)
-                        .background(PlugTokens.Color.paper)
-                }
+                chooseSection(live: !cached && !expiredNow && offer.expiresAt > Date())
+                    .padding(.horizontal, PlugTokens.Space.s6)
+                    .padding(.vertical, PlugTokens.Space.s3)
+                    .frame(maxWidth: .infinity)
+                    .background(PlugTokens.Color.paper)
+            }
+            .task(id: offer.expiresAt) {
+                let wait = offer.expiresAt.timeIntervalSinceNow
+                if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+                if !Task.isCancelled { expiredNow = true }
             }
             .navigationTitle("Offer").navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(PlugTokens.Color.paper, for: .navigationBar)
