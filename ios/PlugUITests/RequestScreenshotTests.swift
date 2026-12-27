@@ -261,7 +261,7 @@ final class RequestScreenshotTests: XCTestCase {
         try submit(app, text: "business sorting barber under $35")
         XCTAssertTrue(app.buttons["offer-row"].firstMatch.waitForExistence(timeout: 20))
         // Offers fade up one after another; audit once they have landed, not mid-fade.
-        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        waitUntilStill(app.buttons["offer-row"].firstMatch, max: 1.5)
         // The "Ask sent" toast sits over the band for about two seconds; audit the screen under it.
         XCTAssertTrue(app.staticTexts["Ask sent"].waitForNonExistence(timeout: 10))
         try audit("results")
@@ -270,7 +270,7 @@ final class RequestScreenshotTests: XCTestCase {
         details.tap()
         XCTAssertTrue(app.navigationBars["Offer"].waitForExistence(timeout: 20))
         // The offer is a sheet; audit it once its spring has settled, not mid-flight.
-        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        waitUntilStill(app.navigationBars["Offer"], max: 1.5)
         try audit("offer-detail")
         closeOffer(app)
         app.buttons["navigation-activity"].tap()
@@ -306,7 +306,7 @@ final class RequestScreenshotTests: XCTestCase {
         open.tap()
         XCTAssertTrue(app.buttons["offer-send"].waitForExistence(timeout: 20))
         // The compact date picker is present before the navigation transition finishes.
-        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        waitUntilStill(app.buttons["offer-send"], max: 1)
         capture("audit-open-request")
         try audit(app, "inbox-item-open")
         let start = app.buttons["offer-start"]
@@ -1680,10 +1680,18 @@ final class RequestScreenshotTests: XCTestCase {
                 return !candidate.frame.isEmpty
             }, object: element)
         _ = XCTWaiter().wait(for: [settled], timeout: 5)
-        // Page content may scroll beneath the bottom navigation, as on any iOS tab bar, so a
-        // control counts as reachable only when it is hittable and clear of that bar.
+        // Page content may scroll beneath the bottom navigation, as on any iOS tab bar, and
+        // beneath the top navigation bar, which XCTest still reports as hittable; a tap there
+        // lands on the bar. A control counts as reachable only when it is clear of both bars.
         func clear() -> Bool {
             guard element.isHittable else { return false }
+            // Navigation bars end well above 200 pt; skip their queries for anything lower. A tap
+            // lands mid-way down the visible part, so only that point has to clear the bar.
+            let visible = element.frame.intersection(app.frame)
+            if visible.minY < 200 {
+                let top = app.navigationBars.allElementsBoundByIndex.filter { $0.isHittable }.map(\.frame)
+                if top.contains(where: { !$0.contains(element.frame) && visible.midY < $0.maxY }) { return false }
+            }
             let bar = app.buttons["navigation-ask"]
             guard bar.exists, !bar.frame.isEmpty else { return true }
             return element.frame.midY < bar.frame.minY - 4
@@ -1691,17 +1699,32 @@ final class RequestScreenshotTests: XCTestCase {
         for direction in [upward, !upward] {
             for _ in 0..<24 where !clear() {
                 // Keep tall Dynamic Type cards in view instead of flicking past their buttons,
-                // dragging in the trailing paper gutter outside cards and disclosures.
-                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: direction ? 0.73 : 0.3))
+                // dragging in the leading paper gutter outside cards and disclosures. Not the
+                // trailing edge: a press there lands on the visible scroll indicator once its thumb
+                // reaches the start point, and the drag then scrubs the page back to the top.
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: direction ? 0.73 : 0.3))
                 let delta = app.frame.height * (direction ? -0.4 : 0.4)
                 start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: delta)),
                             withVelocity: .slow, thenHoldForDuration: 0.3)
             }
             if clear() { return }
         }
-        XCTAssertTrue(clear(), "Expected control to remain reachable when scrolling")
+        let bar = app.buttons["navigation-ask"]
+        XCTAssertTrue(clear(), "Expected control to remain reachable when scrolling: element \(element.frame) hittable \(element.isHittable), bar \(bar.exists ? "\(bar.frame) hittable \(bar.isHittable)" : "absent"), window \(app.frame)")
     }
     private var lastCapture: Data?
+
+    /// Polls until the element's frame is unchanged for two reads, or `max` seconds pass (the old fixed wait).
+    private func waitUntilStill(_ element: XCUIElement, max: TimeInterval) {
+        let end = Date().addingTimeInterval(max)
+        var last = element.frame
+        while Date() < end {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+            let now = element.frame
+            if now == last { return }
+            last = now
+        }
+    }
 
     /// A second view of the same state is kept only when the screen moved. At default text size
     /// the lower part is often already on screen, and an identical file is not evidence of anything.
@@ -1712,7 +1735,8 @@ final class RequestScreenshotTests: XCTestCase {
         let attachment = XCTAttachment(screenshot: shot)
         let prefix = name.hasPrefix("settings-") ? "synthetic-p5" : (name.hasPrefix("place-") || name.hasPrefix("live-")) ? "synthetic-p4" : name.contains("-local") ? "local-p3" : "synthetic-p2"
         attachment.name = "\(prefix)-\(name).png"
-        attachment.lifetime = .keepAlways
+        // Gate evidence exports these from the result bundle; smoke runs drop them when the test passes.
+        attachment.lifetime = ProcessInfo.processInfo.environment["PLUG_UI_KEEP_SHOTS"] == "1" ? .keepAlways : .deleteOnSuccess
         add(attachment)
     }
 }
