@@ -1832,6 +1832,28 @@ final class RequestTests: XCTestCase {
     private func offerList() throws -> ServiceOfferList {
         try PlugJSON.decoder.decode(ServiceOfferList.self, from: fixture("requests.offers", "success"))
     }
+
+    func testNeighborPreferenceEncodingAndDecoding() throws {
+        func json(_ update: NeighborPreferenceUpdate) throws -> [String: Any] {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: PlugJSON.encoder.encode(update)) as? [String: Any])
+        }
+        let on = try json(.init(adultConfirmed: true, location: .init(latitude: 40.7128, longitude: -74.006, precision: .fine)))
+        XCTAssertEqual(on["help_requests"] as? Bool, true)
+        XCTAssertEqual(on["adult_confirmed"] as? Bool, true)
+        XCTAssertEqual(on["latitude"] as? Double, 40.7128)
+        XCTAssertEqual(on["longitude"] as? Double, -74.006)
+        XCTAssertEqual(Set(try json(.init()).keys), ["help_requests"])
+        XCTAssertEqual(try json(.init())["help_requests"] as? Bool, false)
+
+        let body = Data(#"{"help_requests":true,"area_updated_at":"2026-12-27T10:00:00Z","latitude":40.71,"longitude":-74.0}"#.utf8)
+        let saved = try PlugJSON.decoder.decode(NeighborPreference.self, from: body)
+        XCTAssertTrue(saved.helpRequests)
+        XCTAssertNotNil(saved.areaUpdatedAt)
+        XCTAssertEqual(saved.latitude, 40.71)
+        let off = try PlugJSON.decoder.decode(NeighborPreference.self, from: Data(#"{"help_requests":false,"area_updated_at":null}"#.utf8))
+        XCTAssertFalse(off.helpRequests)
+        XCTAssertNil(off.latitude)
+    }
 }
 
 @MainActor

@@ -66,6 +66,7 @@ class Handler(BaseHTTPRequestHandler):
     safety = {}
     scout_tasks = {}
     scout_until = {}
+    neighbor_prefs = {}
     counter = 0
     lock = threading.RLock()
 
@@ -81,9 +82,11 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass  # No tokens, prompts or coordinates in logs.
 
-    def respond(self, body, status=200):
+    def respond(self, body, status=200, headers=None):
         data = json.dumps(body).encode()
         self.send_response(status)
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Request-Id", "req_ios-fixture")
@@ -216,6 +219,8 @@ class Handler(BaseHTTPRequestHandler):
             with Handler.lock:
                 Handler.safety[self.caller(), self.path] = copy.deepcopy(body)
             return self.respond(body)
+        if self.path.removeprefix("/scout-fixture") == "/v1/neighbors/me/preferences":
+            return self.put_neighbor(body)
         if self.path != "/scout-fixture/v1/scout/preferences":
             return self.respond({}, 404)
         if body == {"enabled": False}:
@@ -231,6 +236,32 @@ class Handler(BaseHTTPRequestHandler):
         else:
             return self.respond({}, 400)
         return self.respond({"enabled": body["enabled"]})
+
+    def put_neighbor(self, body):
+        # Shapes follow fixtures/neighbors.setPreference; the area is rounded to 2 decimals like the server.
+        if body == {"help_requests": False}:
+            with Handler.lock:
+                Handler.neighbor_prefs.pop(self.caller(), None)
+            return self.respond(fixture("neighbors.setPreference", "turned-off"))
+        if body.get("help_requests") is True and body.get("adult_confirmed") is not True:
+            return self.respond(fixture("neighbors.setPreference", "adult-required"), 400)
+        valid = (set(body) == {"help_requests", "adult_confirmed", "latitude", "longitude"}
+                 and body["help_requests"] is True and body["adult_confirmed"] is True
+                 and all(isinstance(body[key], (int, float)) and not isinstance(body[key], bool)
+                         for key in ("latitude", "longitude")))
+        if not valid:
+            return self.respond(fixture("neighbors.setPreference", "validation-error"), 400)
+        saved = {"help_requests": True, "latitude": round(body["latitude"], 2),
+                 "longitude": round(body["longitude"], 2), "area_updated_at": stamp(datetime.now(timezone.utc))}
+        with Handler.lock:
+            previous = Handler.neighbor_prefs.get(self.caller())
+            changed = previous is not None and (previous["latitude"], previous["longitude"]) != (saved["latitude"], saved["longitude"])
+            if not changed:
+                Handler.neighbor_prefs[self.caller()] = saved
+        if changed:
+            limited = fixture("neighbors.setPreference", "area-change-limited")
+            return self.respond(limited, 429, {"Retry-After": str(limited["error"]["retry_after_seconds"])})
+        return self.respond(saved)
 
     def do_DELETE(self):
         path = urlparse(self.path).path
@@ -544,6 +575,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(fixture("account.Preferences", "success"))
         if path == "/v1/me/privacy":
             return self.respond(fixture("account.Privacy", "success"))
+        if path == "/v1/neighbors/me/preferences":
+            with Handler.lock:
+                saved = copy.deepcopy(Handler.neighbor_prefs.get(self.caller()))
+            return self.respond(saved or fixture("neighbors.getPreference", "off"))
         if path == "/v1/scout/preferences":
             with Handler.lock:
                 available_until = Handler.scout_until.get(self.caller())

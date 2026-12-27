@@ -117,7 +117,7 @@ public class CorrelationFilter extends OncePerRequestFilter {
                     "/v1/auth/apple", "/v1/auth/google", "/v1/auth/phone/start", "/v1/auth/phone/verify",
                     "/v1/auth/guest", "/v1/auth/refresh", "/v1/auth/logout",
                     "/v1/providers/me/inbox", "/v1/me/devices", "/v1/me", "/v1/me/consent", "/v1/me/sessions",
-                    "/v1/now", "/v1/live-checks", "/v1/scout/preferences", "/v1/scout/tasks",
+                    "/v1/now", "/v1/live-checks", "/v1/scout/preferences", "/v1/neighbors/me/preferences", "/v1/scout/tasks",
                     "/v1/asks", "/v1/providers/skills", "/v1/providers/skills/propose", "/v1/providers/me",
                     "/v1/admin/recovery", "/v1/admin/reports", "/v1/admin/skills", "/v1/admin/skills/gaps", "/v1/admin/classifications", "/v1/admin/refusals",
                     "/v1/staff/login", "/v1/staff/login/verify", "/v1/staff/invites/accept",

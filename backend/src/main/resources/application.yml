@@ -59,6 +59,8 @@ logging:
     org.springframework.web.servlet.DispatcherServlet: INFO
     org.springframework.web.servlet.mvc.method.annotation: INFO
 plug:
+  neighbors:
+    enabled: ${PLUG_NEIGHBORS_ENABLED:false}
   live-checks:
     enabled: ${PLUG_LIVE_CHECKS_ENABLED:false}
     web-feed-url: ${PLUG_PLACE_WEB_FEED_URL:}

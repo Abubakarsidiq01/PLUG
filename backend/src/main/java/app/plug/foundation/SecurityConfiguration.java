@@ -30,6 +30,8 @@ import org.springframework.security.web.access.intercept.RequestAuthorizationCon
 public class SecurityConfiguration {
     @Value("${plug.requests-v2.enabled:false}")
     private boolean requestsV2;
+    @Value("${plug.neighbors.enabled:false}")
+    private boolean neighbors;
     @Value("${plug.request-recovery.enabled:false}")
     private boolean recoveryEnabled;
     private HttpSecurity base(HttpSecurity http) throws Exception {
@@ -56,6 +58,13 @@ public class SecurityConfiguration {
             auth.requestMatchers(HttpMethod.GET, "/v1/admin/recovery").access(AdminStepUpAuthorization.required())
                 .requestMatchers(HttpMethod.POST, "/v1/admin/requests/{requestId}/recovery/challenge",
                         "/v1/admin/requests/{requestId}/recovery").access(AdminStepUpAuthorization.required());
+        }
+        if (requestsV2) {
+            // Every /v1/neighbors controller must carry the same @ConditionalOnProperty as this gate.
+            // Flag off: permit every caller so the missing handler answers 404, never 403.
+            auth.requestMatchers("/v1/neighbors/**").access((authentication, context) -> new AuthorizationDecision(
+                    !neighbors || authentication.get().getAuthorities().stream()
+                            .anyMatch(a -> a.getAuthority().equals("SCOPE_" + PlugPrincipal.SCOPE_MEMBER))));
         }
         if (requestsV2) {
             auth.requestMatchers(HttpMethod.GET, "/v1/me/notifications", "/v1/me/privacy", "/v1/me/blocks/*")

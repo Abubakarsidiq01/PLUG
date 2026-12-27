@@ -245,6 +245,19 @@ extension RequestService {
         }
     }
 
+    func getNeighborPreference() async throws -> NeighborPreference {
+        let endpoint = Endpoint.get("v1/neighbors/me/preferences", accessToken: try await token())
+        return try await owned(endpoint, as: NeighborPreference.self)
+    }
+
+    func setNeighborPreference(_ update: NeighborPreferenceUpdate) async throws -> NeighborPreference {
+        let endpoint = try Endpoint(method: "PUT", path: "v1/neighbors/me/preferences",
+                                    body: PlugJSON.encoder.encode(update), accessToken: await token())
+        let saved = try await owned(endpoint, as: NeighborPreference.self)
+        guard saved.helpRequests == update.helpRequests else { throw APIError.contractViolation(requestID: nil) }
+        return saved
+    }
+
     func scoutTasks() async throws -> [ScoutTask] {
         struct Inbox: Decodable { let tasks: [ScoutTask] }
         let endpoint = Endpoint.get("v1/scout/tasks", accessToken: try await token())

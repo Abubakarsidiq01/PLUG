@@ -69,7 +69,7 @@ public class RequestLimitsFilter extends OncePerRequestFilter {
             return;
         }
         boolean v2Route = requestsV2 && (path.equals("/v1/reports") || path.equals("/v1/me/privacy")
-                || path.equals("/v1/me/notifications") || path.startsWith("/v1/me/blocks/") || path.equals("/v1/now") || path.startsWith("/v1/scout/")
+                || path.equals("/v1/me/notifications") || path.startsWith("/v1/me/blocks/") || path.equals("/v1/now") || path.startsWith("/v1/scout/") || path.startsWith("/v1/neighbors/")
                 || path.startsWith("/v1/ratings/") || path.equals("/v1/admin/reports") || path.startsWith("/v1/admin/reports/")
                 || path.equals("/v1/admin/recovery") || path.matches("/v1/admin/requests/[^/]+/recovery(/challenge)?")
                 || path.startsWith("/v1/admin/cases/") || path.equals("/v1/me/reputation/v2")

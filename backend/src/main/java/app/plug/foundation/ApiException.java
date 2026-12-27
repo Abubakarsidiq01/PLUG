@@ -60,6 +60,11 @@ public class ApiException extends RuntimeException {
                 List.of(), retryAfterSeconds);
     }
 
+    public static ApiException rateLimited(int retryAfterSeconds, String field, String detail, String message) {
+        return new ApiException(429, "rate_limited", message,
+                List.of(new ApiExceptionHandler.FieldError(field, detail, message)), retryAfterSeconds);
+    }
+
     public static ApiException dependencyUnavailable(String message, int retryAfterSeconds) {
         return new ApiException(503, "dependency_unavailable", message, List.of(), retryAfterSeconds);
     }

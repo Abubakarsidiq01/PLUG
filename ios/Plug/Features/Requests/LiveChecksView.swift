@@ -151,6 +151,30 @@ struct ScoutPresence: Encodable {
     init() { enabled = false; initials = nil; latitude = nil; longitude = nil }
 }
 
+struct NeighborPreference: Decodable, Equatable {
+    let helpRequests: Bool
+    let areaUpdatedAt: Date?
+    let latitude: Double?
+    let longitude: Double?
+}
+
+struct NeighborPreferenceUpdate: Encodable, Equatable {
+    let helpRequests: Bool
+    let adultConfirmed: Bool?
+    let latitude: Double?
+    let longitude: Double?
+
+    /// The raw fix is sent; the server rounds it.
+    init(adultConfirmed: Bool, location: RequestLocation) {
+        helpRequests = true
+        self.adultConfirmed = adultConfirmed
+        latitude = location.latitude
+        longitude = location.longitude
+    }
+
+    init() { helpRequests = false; adultConfirmed = nil; latitude = nil; longitude = nil }
+}
+
 struct LiveChecksView: View {
     let service: RequestService
     @ObservedObject var location: RequestLocationModel
@@ -634,6 +658,14 @@ struct ScoutView: View {
     @State private var revision = 0
     @State private var availableUntil: Date?
     @State private var loaded = false
+    @State private var neighborAvailable = true
+    @State private var neighborLoaded = false
+    @State private var neighborOn = false
+    @State private var neighborAreaAt: Date?
+    @State private var neighborWantsOn = false
+    @State private var neighborAdult = false
+    @State private var neighborBusy = false
+    @State private var neighborNotice = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var validInitials: Bool { initials.uppercased().wholeMatch(of: #/[A-Z]{1,3}/#) != nil }
@@ -663,12 +695,15 @@ struct ScoutView: View {
                         ProgressView().accessibilityLabel("Checking availability")
                     }
                 }
+                if service.client.environment.neighborsEnabled && neighborAvailable { neighborSection }
             }
             .disabled(working)
             .frame(maxWidth: .infinity, alignment: .leading).padding(PlugTokens.Space.s6)
         }
         .background(PlugTokens.Color.paper)
         .navigationTitle("Answer nearby").navigationBarTitleDisplayMode(.inline)
+        .task { await loadNeighbor() }
+        .onChange(of: location.fixedAt) { _, _ in Task { await saveNeighbor(); await refreshNeighborArea() } }
         .task(id: phase) {
             guard phase == .active else { return }
             while !Task.isCancelled {
@@ -787,6 +822,115 @@ struct ScoutView: View {
             default: notice = "Couldn’t complete that. Please try again."
             }
         } catch { failed = true; notice = "Couldn’t connect. Please try again." }
+    }
+
+    private var neighborSection: some View {
+        let helpBinding = Binding<Bool>(
+            get: { neighborOn || neighborWantsOn },
+            set: { on in
+                neighborNotice = ""
+                if on { neighborWantsOn = true }
+                else {
+                    neighborWantsOn = false
+                    neighborAdult = false
+                    if neighborOn { Task { await saveNeighbor(off: true) } }
+                }
+            })
+        let adultBinding = Binding<Bool>(
+            get: { neighborAdult },
+            set: { neighborAdult = $0; Task { await saveNeighbor() } })
+        return PlugSection {
+            VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+                if !neighborNotice.isEmpty { PlugNotice(message: neighborNotice, tone: .alert).accessibilityIdentifier("neighbor-notice") }
+                if !neighborLoaded && neighborNotice.isEmpty {
+                    ProgressView().accessibilityLabel("Checking neighbor help")
+                } else {
+                    Toggle("Help neighbors with small jobs", isOn: helpBinding)
+                        .plugText(.title3).tint(PlugTokens.Color.brandGreen)
+                        .frame(minHeight: PlugTokens.minTouchTarget)
+                        .disabled(neighborBusy || !neighborLoaded)
+                        .accessibilityIdentifier("neighbor-help-toggle")
+                    Text("We keep your approximate area, about 1 km, to find asks near you. Turn this off to delete it.")
+                        .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if neighborWantsOn && !neighborOn {
+                        Toggle("I’m 18 or older", isOn: adultBinding)
+                            .plugText(.body).tint(PlugTokens.Color.brandGreen)
+                            .frame(minHeight: PlugTokens.minTouchTarget)
+                            .disabled(neighborBusy)
+                            .accessibilityIdentifier("neighbor-adult-toggle")
+                        if neighborAdult && availableUntil != nil && !(location.location != nil && location.fixedAt != nil && !location.isStale()) {
+                            Button("Share my area") { location.useDeviceLocation() }
+                                .buttonStyle(PlugButtonStyle(kind: .outline)).disabled(location.isWorking)
+                            if let error = location.errorMessage { PlugNotice(message: error, tone: .alert) }
+                        }
+                    }
+                    if neighborBusy { ProgressView().accessibilityLabel("Saving") }
+                }
+            }
+        }
+    }
+
+    private func loadNeighbor() async {
+        guard service.client.environment.neighborsEnabled else { return }
+        do {
+            let saved = try await service.getNeighborPreference()
+            neighborOn = saved.helpRequests
+            neighborAreaAt = saved.areaUpdatedAt
+            neighborLoaded = true
+            await refreshNeighborArea()
+        } catch let error as APIError {
+            if error.code == "not_found" || error.code == "forbidden" { neighborAvailable = false }
+            else { neighborNotice = Self.neighborMessage(error) }
+        } catch { neighborNotice = "Couldn’t connect. Please try again." }
+    }
+
+    /// While on, the area is re-sent when it is missing or over 24 h old. Silent: only a lost session is shown.
+    private func refreshNeighborArea() async {
+        guard neighborOn, !neighborBusy, neighborAreaAt.map({ Date().timeIntervalSince($0) > 86_400 }) ?? true,
+              let fix = location.location, location.fixedAt != nil, !location.isStale() else { return }
+        neighborBusy = true
+        defer { neighborBusy = false }
+        do {
+            let saved = try await service.setNeighborPreference(.init(adultConfirmed: true, location: fix))
+            neighborOn = saved.helpRequests
+            neighborAreaAt = saved.areaUpdatedAt
+        } catch let error as APIError where error.code == "unauthenticated" {
+            neighborNotice = Self.neighborMessage(error)
+        } catch {}
+    }
+
+    /// Sends the PUT only once the adult confirmation and a fresh fix are both present.
+    private func saveNeighbor(off: Bool = false) async {
+        guard !neighborBusy else { return }
+        let update: NeighborPreferenceUpdate
+        if off { update = .init() }
+        else {
+            guard neighborWantsOn, !neighborOn, neighborAdult, let fix = location.location,
+                  location.fixedAt != nil, !location.isStale() else { return }
+            update = .init(adultConfirmed: true, location: fix)
+        }
+        neighborBusy = true
+        neighborNotice = ""
+        defer { neighborBusy = false }
+        do {
+            let saved = try await service.setNeighborPreference(update)
+            neighborOn = saved.helpRequests
+            neighborAreaAt = saved.areaUpdatedAt
+            neighborWantsOn = false
+            neighborAdult = false
+        } catch let error as APIError { neighborNotice = Self.neighborMessage(error)
+        } catch { neighborNotice = "Couldn’t connect. Please try again." }
+    }
+
+    private static func neighborMessage(_ error: APIError) -> String {
+        switch (error.code, error.fieldCode) {
+        case ("rate_limited", "area_change_limited"): "You can change your area once a day, and by up to 50 km. Try again later."
+        case ("rate_limited", _): "Too many tries. Wait, then try again."
+        case ("unauthenticated", _): "Your session ended. Sign in again to continue."
+        case ("forbidden", _): "You can’t do this right now."
+        default: "Couldn’t complete that. Please try again."
+        }
     }
 
     private func submit(_ task: ScoutTask, _ option: String) {

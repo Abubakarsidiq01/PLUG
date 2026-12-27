@@ -413,6 +413,43 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [off], timeout: 10), .completed)
     }
 
+    func testNeighborHelpOptIn() {
+        for largest in [false, true] {
+            let app = launch(largest: largest, live: true, scout: true, neighbors: true)
+            enterGuest(app)
+            app.buttons["navigation-now"].tap()
+            XCTAssertTrue(app.descendants(matching: .any)["kbg-search"].waitForExistence(timeout: 20))
+            allowLocation(unless: { app.buttons["kbg-place-0"].exists || app.buttons["kbg-use-location"].exists })
+            let scout = app.buttons["open-scout"]
+            XCTAssertTrue(scout.waitForExistence(timeout: 10))
+            reveal(scout, in: app)
+            scout.tap()
+            let toggle = app.switches["neighbor-help-toggle"]
+            XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+            reveal(toggle, in: app)
+            toggle.tap()
+            let adult = app.switches["neighbor-adult-toggle"]
+            XCTAssertTrue(adult.waitForExistence(timeout: 5))
+            reveal(adult, in: app)
+            adult.tap()
+            // Either a fresh fix already saved the choice (adult row gone), or a location button is offered.
+            let use = app.buttons["Use my location"]
+            let deadline = Date().addingTimeInterval(10)
+            while !use.exists && adult.exists && Date() < deadline { usleep(200_000) }
+            if adult.exists {
+                XCTAssertTrue(use.exists, "Neither a saved state nor a location button appeared.")
+                reveal(use, in: app)
+                use.tap()
+                allowLocation(unless: { !adult.exists })
+            }
+            XCTAssertEqual(toggle.value as? String, "1")
+            // The toggle reads on as soon as the choice is made; the adult row goes only once the area is saved.
+            let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: adult)
+            XCTAssertEqual(XCTWaiter().wait(for: [done], timeout: 10), .completed)
+            app.terminate()
+        }
+    }
+
     func testAskDisambiguatesBeforeLiveCheck() throws {
         let app = launch(largest: false, live: true)
         enterGuest(app)
@@ -1542,7 +1579,7 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertEqual(response.status, 200)
     }
 
-    private func launch(largest: Bool, safety: Bool = false, ratings: Bool = false, live: Bool = false, scout: Bool = false, closed: Bool = false) -> XCUIApplication {
+    private func launch(largest: Bool, safety: Bool = false, ratings: Bool = false, live: Bool = false, scout: Bool = false, closed: Bool = false, neighbors: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-plug-ui-test-reset"]
         if largest { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
@@ -1554,6 +1591,7 @@ final class RequestScreenshotTests: XCTestCase {
         if safety { app.launchEnvironment["PLUG_ACCOUNT_SAFETY_ENABLED"] = "YES" }
         if ratings { app.launchEnvironment["PLUG_RATINGS_ENABLED"] = "YES" }
         if live { app.launchEnvironment["PLUG_LIVE_CHECKS_ENABLED"] = "YES" }
+        if neighbors { app.launchEnvironment["PLUG_NEIGHBORS_ENABLED"] = "YES" }
         app.launchEnvironment["PLUG_API_URL"] = api
         app.launchEnvironment["PLUG_REQUESTS_V2_ENABLED"] = "YES"
         app.launch()
