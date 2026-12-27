@@ -89,5 +89,11 @@ not expose a test-only switch that could affect production behavior.
 
 ## iOS UI test tiers
 
-Smoke tier: `tools/run-ios-smoke.sh <simulator-UDID>` (8 core flows, about 10 minutes). Run it on every UI change.
-Full screenshot suite: only before a PR, on 2-3 parallel simulators. Each run uninstalls the app first so Live Check state cannot leak.
+Smoke tier: `tools/run-ios-smoke.sh <simulator-UDID>` (8 core flows, 9.9 min measured on one simulator). Run it on every UI change.
+- It builds once (`build-for-testing`), then runs `test-without-building`. `PLUG_SKIP_BUILD=1` reuses the last build.
+- `PLUG_SMOKE_SHARDS=2` splits the 8 tests over the simulator and a clone, each with its own fixture server (the fixture's `/__test/latest-request` is global, so one server must not serve two simulators). Timing not yet measured.
+Full screenshot suite: only before a PR, `tools/run-phase2-ui-evidence.sh` (2 simulators, one fixture server each). Tiers via `PLUG_UI_TIER`:
+- `all` (default): everything, needed for gate evidence screenshots.
+- `default-text`: default-size walks and screens, 2 simulators.
+- `largest-text`: only the largest Dynamic Type walk. `a11y`: only `testAccessibilityAudit`.
+Each run uninstalls the app first so Live Check state cannot leak.

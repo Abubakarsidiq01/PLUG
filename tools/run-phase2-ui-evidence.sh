@@ -4,7 +4,9 @@
 # evidence/P2/simulator/<date>/. Physical-device captures remain a separate step.
 # Builds once, then splits the walkthroughs across two simulators of the same model: the
 # one named by PLUG_SIMULATOR and a clone of it, made on first use. PLUG_UI_SIMULATORS=1
-# runs them all on the first.
+# runs them all on the first. Each simulator gets its own fixture server (ports 18084, 18085) because
+# /__test/latest-request is global. PLUG_UI_TIER picks a tier: all (default), default-text,
+# largest-text (the largest-Dynamic-Type walk), a11y (accessibility audit). Gate evidence needs all.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -15,9 +17,16 @@ udid=$(udid_of "$device")
 work=$(mktemp -d "${TMPDIR:-/tmp}/plug-phase2-ui.XXXXXX")
 out="${PLUG_UI_EVIDENCE_DIR:-evidence/P2/simulator/$(date +%Y-%m-%d)}"
 suite=PlugUITests/RequestScreenshotTests
-# Two shards of about the same length; each walk at one text size is the longest test.
-shards="$suite/testRequestStatesLargestText,$suite/testAnsweredPlaceEvidence,$suite/testVisualAskHome,$suite/testAccessibilityAudit
-$suite/testRequestStatesDefaultText,$suite/testBusinessProfilesAndHomeCancellation,$suite/testDirectSkillEntryWithoutSuggestions"
+t="$suite/test"
+case "${PLUG_UI_TIER:-all}" in
+    all) shards="${t}RequestStatesLargestText,${t}AnsweredPlaceEvidence,${t}VisualAskHome,${t}AccessibilityAudit
+${t}RequestStatesDefaultText,${t}BusinessProfilesAndHomeCancellation,${t}DirectSkillEntryWithoutSuggestions" ;;
+    default-text) shards="${t}RequestStatesDefaultText,${t}VisualAskHome
+${t}AnsweredPlaceEvidence,${t}BusinessProfilesAndHomeCancellation,${t}DirectSkillEntryWithoutSuggestions" ;;
+    largest-text) shards="${t}RequestStatesLargestText" ;;
+    a11y) shards="${t}AccessibilityAudit" ;;
+    *) echo 'PLUG_UI_TIER must be all, default-text, largest-text or a11y.' >&2; exit 2 ;;
+esac
 if [ -n "${PLUG_UI_TEST_FILTER:-}" ] || [ "${PLUG_UI_SIMULATORS:-2}" = 1 ]; then
     shards="${PLUG_UI_TEST_FILTER:-$suite}"
 fi
@@ -26,18 +35,6 @@ cleanup() { for pid in $pids; do kill "$pid" 2>/dev/null || true; done; }
 trap cleanup EXIT INT TERM
 # Idle sleep pauses the simulators and the tests time out; hold it off until the script ends.
 command -v caffeinate >/dev/null && { caffeinate -i -w $$ & }
-
-if lsof -nP -iTCP:18084 -sTCP:LISTEN >/dev/null 2>&1; then
-    echo 'Port 18084 is occupied; stop the old fixture server so current fixtures are served.' >&2
-    exit 1
-fi
-${PLUG_PYTHON:-python3} ios/PlugUITests/Support/request_fixture_server.py >"$work/fixture-server.log" 2>&1 &
-pids="$!"
-attempt=0
-until curl --fail --silent --max-time 1 http://127.0.0.1:18084/health >/dev/null; do
-    attempt=$((attempt + 1)); [ "$attempt" -lt 20 ] || { echo 'Fixture server did not start.' >&2; exit 1; }
-    sleep 0.5
-done
 
 # The clone keeps the first simulator's settings (keyboard tips dismissed, location allowed),
 # so both shards start from the same state. Cloning needs the source shut down, once.
@@ -55,7 +52,20 @@ fi
 # A route that moves a few metres back and forth for about twenty minutes: a fixed point
 # keeps its original timestamp, and the app rejects fixes older than two minutes.
 route=$(python3 -c "print(' '.join(['32.5280,-92.7140', '32.5282,-92.7142'] * 20))")
+port=18083
 for sim in $simulators; do
+    port=$((port + 1))
+    if lsof -nP -iTCP:$port -sTCP:LISTEN >/dev/null 2>&1; then
+        echo "Port $port is occupied; stop the old fixture server so current fixtures are served." >&2
+        exit 1
+    fi
+    ${PLUG_PYTHON:-python3} ios/PlugUITests/Support/request_fixture_server.py $port >"$work/fixture-server-$port.log" 2>&1 &
+    pids="$pids $!"
+    attempt=0
+    until curl --fail --silent --max-time 1 http://127.0.0.1:$port/health >/dev/null; do
+        attempt=$((attempt + 1)); [ "$attempt" -lt 20 ] || { echo 'Fixture server did not start.' >&2; exit 1; }
+        sleep 0.5
+    done
     xcrun simctl boot "$sim" 2>/dev/null || true
     xcrun simctl bootstatus "$sim" -b >/dev/null
     # shellcheck disable=SC2086
@@ -69,14 +79,14 @@ xcodebuild build-for-testing -project ios/Plug.xcodeproj -scheme Plug -destinati
     >"$work/build.log" 2>&1 \
     || { grep -E 'error:' "$work/build.log" | head -8 >&2; echo "Build failed; see $work/build.log" >&2; exit 1; }
 
-echo "Running request screenshot tests on $(echo "$simulators" | wc -w | tr -d ' ') simulator(s) (about ten minutes)."
+echo "Running request screenshot tests on $(echo "$simulators" | wc -w | tr -d ' ') simulator(s) ."
 index=0
 runs=''
 for sim in $simulators; do
     index=$((index + 1))
     only=$(printf '%s\n' "$shards" | sed -n "${index}p" | tr ',' '\n' | sed 's/^/-only-testing:/' | tr '\n' ' ')
     # shellcheck disable=SC2086
-    xcodebuild test-without-building -project ios/Plug.xcodeproj -scheme Plug -destination "id=$sim" \
+    TEST_RUNNER_PLUG_FIXTURE_URL=http://127.0.0.1:$((18083 + index)) xcodebuild test-without-building -project ios/Plug.xcodeproj -scheme Plug -destination "id=$sim" \
         $only -resultBundlePath "$work/ui-$index.xcresult" \
         >"$work/xcodebuild-$index.log" 2>&1 &
     runs="$runs $!"; pids="$pids $!"
