@@ -3539,6 +3539,19 @@
       ]
     },
     {
+      "file": "fixtures/neighbors.setPreference/adult-required.json",
+      "method": "put",
+      "path": "/v1/neighbors/me/preferences",
+      "status": 400,
+      "error_code": "validation_failed",
+      "details": [
+        {
+          "field": "adult_confirmed",
+          "code": "required"
+        }
+      ]
+    },
+    {
       "file": "fixtures/neighbors.setPreference/unauthenticated.json",
       "method": "put",
       "path": "/v1/neighbors/me/preferences",
@@ -3565,6 +3578,19 @@
       "path": "/v1/neighbors/me/preferences",
       "status": 429,
       "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/neighbors.setPreference/area-change-limited.json",
+      "method": "put",
+      "path": "/v1/neighbors/me/preferences",
+      "status": 429,
+      "error_code": "rate_limited",
+      "details": [
+        {
+          "field": "latitude",
+          "code": "area_change_limited"
+        }
+      ]
     },
     {
       "file": "fixtures/neighbors.listAsks/success.json",
@@ -3632,6 +3658,32 @@
       ]
     },
     {
+      "file": "fixtures/neighbors.reply/note-contact-details.json",
+      "method": "post",
+      "path": "/v1/neighbors/me/asks/{ask_id}/reply",
+      "status": 400,
+      "error_code": "validation_failed",
+      "details": [
+        {
+          "field": "note",
+          "code": "contact_details"
+        }
+      ]
+    },
+    {
+      "file": "fixtures/neighbors.reply/price-too-high.json",
+      "method": "post",
+      "path": "/v1/neighbors/me/asks/{ask_id}/reply",
+      "status": 400,
+      "error_code": "validation_failed",
+      "details": [
+        {
+          "field": "price_cents",
+          "code": "too_large"
+        }
+      ]
+    },
+    {
       "file": "fixtures/neighbors.reply/request-closed.json",
       "method": "post",
       "path": "/v1/neighbors/me/asks/{ask_id}/reply",
@@ -3687,6 +3739,12 @@
     },
     {
       "file": "fixtures/requests.neighbor-replies/success.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/neighbor-replies",
+      "status": 200
+    },
+    {
+      "file": "fixtures/requests.neighbor-replies/after-accept.json",
       "method": "get",
       "path": "/v1/requests/{request_id}/neighbor-replies",
       "status": 200

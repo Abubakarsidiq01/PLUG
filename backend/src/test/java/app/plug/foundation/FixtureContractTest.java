@@ -95,7 +95,13 @@ class FixtureContractTest {
             Map.entry("admin.providers.list", "AdminProviderPage"),
             Map.entry("admin.providers.standing", "AdminProvider"),
             Map.entry("admin.providers.licence", "AdminProvider"),
-            Map.entry("requests.messages", "BookingMessageList"));
+            Map.entry("requests.messages", "BookingMessageList"),
+            Map.entry("neighbors.getPreference", "NeighborPreference"),
+            Map.entry("neighbors.setPreference", "NeighborPreference"),
+            Map.entry("neighbors.listAsks", "NeighborAskList"),
+            Map.entry("neighbors.reply", "NeighborReply"),
+            Map.entry("requests.neighbor-accept", "NeighborReply"),
+            Map.entry("requests.neighbor-replies", "NeighborReplyList"));
 
     @Test
     void everyFixtureMatchesItsSchema() throws Exception {

@@ -1,0 +1,14 @@
+{
+  "error": {
+    "code": "rate_limited",
+    "message": "Too many requests. Try again shortly.",
+    "request_id": "req_01H8XK4Q7N",
+    "details": [
+      {
+        "field": "latitude",
+        "code": "area_change_limited"
+      }
+    ],
+    "retry_after_seconds": 3600
+  }
+}

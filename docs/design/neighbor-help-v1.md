@@ -30,9 +30,9 @@ label. Accepting changes nothing about the request status or any booking.
   Up to 5 helpers within 3 km, nearest first.
 - Excluded: the asker, either side of a block, guests (as helper or asker),
   `licence_required` asks.
-- Caps: each helper at most 3 neighbor asks per hour; each asker at most 3
+- Caps: each helper at most 3 neighbor asks per hour and 10 per day; each asker at most 3
   fan-outs per day.
-- A helper sees only `service_name`, `category`, distance rounded to 500 m and
+- A helper sees only `service_name`, `category`, distance (fuzzed by up to 250 m, rounded up to 500 m) and
   `expires_at`. No free text, no coordinates, no name.
 - Reply: `price_cents` null (free) or an integer of at least 1, typed by the helper;
   currency USD; note up to 200 characters; one reply per helper per ask;
@@ -71,6 +71,33 @@ only a signal until step 5 below.
 - Rate limits: the per-hour and per-day caps above, plus the standard 429.
 - Coarse area only; the area is deleted when the person turns the option off.
 - No coordinates, names or free text in logs.
+
+## Must before the flag turns on
+
+Security items. None of these is optional; the flag stays off until each is built and tested.
+
+- Id ownership is checked in SQL, and "not yours" and "malformed" return the identical 404.
+- `nbr_` ids are random, never derived from `req_` ids.
+- Fan-out runs only after the restricted-intent screen passes, with a test that a refused ask reaches nobody.
+- Backend category allowlist for v1, low-risk categories only, tags from `contracts/skills.yaml`:
+  `handyman`, `lawn_care`, `moving_help`, `tech_support`, `errands`. Not `plumbing_minor`, `electrical`, `locksmith` or any licence-required tag.
+  The owner confirms this list.
+- A helper needs a verified phone and an account at least 7 days old.
+- Dedupe the same asker, helper and service within 24 hours.
+- Accept race: a partial unique index (one accepted reply per request) plus a transaction.
+- Scheduled purge: areas older than 14 days; neighbor rows after 30 days.
+- Delete the stored area on opt-out, account deletion and ban.
+- Never log latitude, longitude, `service_name`, `note` or distance.
+- Never send the note to the model.
+- Safety banner copy is written by the owner. It is not written here.
+- 18+ attestation stored with a timestamp; area changes limited to once per 24 h and 50 km.
+
+## Later (not v1)
+
+- Messaging after accept, with its own security review.
+- Report route.
+- Quiet hours.
+- Push notifications.
 
 ## Build order
 

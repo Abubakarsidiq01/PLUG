@@ -1,0 +1,13 @@
+{
+  "error": {
+    "code": "validation_failed",
+    "message": "Check the highlighted fields.",
+    "request_id": "req_01H8XK4Q7N",
+    "details": [
+      {
+        "field": "note",
+        "code": "contact_details"
+      }
+    ]
+  }
+}

@@ -2597,7 +2597,8 @@ paths:
       operationId: getNeighborPreference
       summary: Read whether the caller helps neighbors (0.14.0, proposed)
       description: >
-        Behind `plug.neighbors.enabled` (default off): every neighbor route is 404 while off.
+        Behind `plug.neighbors.enabled` (default off): every neighbor route, including both
+        `/v1/requests/{request_id}/neighbor-replies*` routes, is 404 while off.
         Only a coarse area is stored (latitude and longitude rounded to 2 decimals, about 1 km,
         by the server). An area older than 14 days is ignored by fan-out.
       security: *session
@@ -2620,8 +2621,15 @@ paths:
       operationId: setNeighborPreference
       summary: Turn helping neighbors on or off and refresh the coarse area
       description: >
-        Opt-in persists until turned off. The app sends the area on open while on. Turning off
-        deletes the stored area. A guest account is 403.
+        Opt-in persists until turned off. The app sends the area on open while on. A guest
+        account is 403. While `plug.neighbors.enabled` is off this route is 404, whatever the caller sends.
+        Turning on needs `adult_confirmed: true` (an 18+ attestation, stored with a timestamp
+        server-side); without it the answer is 400 validation_failed, field `adult_confirmed`.
+        Latitude must be -90..90 and longitude -180..180; the point 0,0 is rejected with 400
+        validation_failed, field `latitude`. The area may change at most once per 24 hours and
+        never jump more than 50 km from the stored area; otherwise 429 rate_limited with
+        `details[0].code` = `area_change_limited` (the existing 429 shape). Turning help off
+        deletes the stored area.
       security: *session
       requestBody:
         required: true
@@ -2650,7 +2658,13 @@ paths:
       summary: Asks nearby that the caller may answer (0.14.0, proposed)
       description: >
         At most 20 unexpired items, nearest first. A helper sees only service_name, category,
-        a distance rounded to 500 m and expires_at: no free text, coordinates or name.
+        a distance and expires_at: no free text, coordinates or name. `distance_m` is the true
+        distance plus a fixed per-(ask, helper) random offset of up to 250 m, then rounded up
+        to the next 500 m; minimum 500. A guest account is 403. While `plug.neighbors.enabled` is off this route is 404, whatever the caller sends.
+        Exclusions and caps: guests cannot ask neighbors or help; licence-required and
+        restricted-intent asks are never sent; each helper gets at most 3 neighbor asks per
+        hour and 10 per day; each asker causes at most 3 neighbor fan-outs per day (cancel and
+        re-ask still counts); a block in either direction is skipped silently.
       security: *session
       responses:
         '200':
@@ -2676,7 +2690,9 @@ paths:
         One reply per helper per ask. The same key and body replay the original 201.
         409 details[0].code is request_closed (the ask expired, was canceled or its request
         closed) or already_replied. An ask that is not this caller's or is malformed is 404.
-        Validation failures are 400 validation_failed, as on every route.
+        Validation failures are 400 validation_failed, as on every route: `price_cents` over
+        500000 (USD 5,000) is field `price_cents`; a `note` containing phone numbers, links or
+        handles is field `note`. A guest account is 403. While `plug.neighbors.enabled` is off this route is 404, whatever the caller sends.
       security: *session
       parameters:
         - { $ref: '#/components/parameters/NeighborAskIdPath' }
@@ -2707,7 +2723,10 @@ paths:
     get:
       operationId: listNeighborReplies
       summary: Neighbor replies to the caller's request (0.14.0, proposed)
-      description: Asker only; anyone else, or a request without a fan-out, is 404. Separate from offers.
+      description: >
+        Asker only; anyone else, or a request without a fan-out, is 404. Separate from offers.
+        While `plug.neighbors.enabled` is off this route is 404. `initials` is absent on a
+        reply until the asker accepts it.
       security: *session
       parameters:
         - { $ref: '#/components/parameters/RequestIdPath' }
@@ -2734,7 +2753,8 @@ paths:
         One accepted reply per request. Accepting never changes the request status or any
         booking. Messaging and address sharing after accept are a later contract version.
         409 details[0].code is already_accepted or request_closed. Accepting the reply that
-        is already accepted replays 200.
+        is already accepted replays 200. The accepted reply now carries `initials`. While
+        `plug.neighbors.enabled` is off this route is 404.
       security: *session
       parameters:
         - { $ref: '#/components/parameters/RequestIdPath' }
@@ -3097,16 +3117,17 @@ components:
         longitude: { type: number, minimum: -180, maximum: 180 }
         area_updated_at: { type: [string, 'null'], format: date-time, readOnly: true }
     NeighborPreferenceUpdate:
-      description: Latitude and longitude are required to turn on, and are rounded by the server.
+      description: Adult confirmation, latitude and longitude are required to turn on, and the area is rounded by the server.
       type: object
       additionalProperties: false
       required: [help_requests]
       properties:
         help_requests: { type: boolean }
-        latitude: { type: number, minimum: -90, maximum: 90 }
+        adult_confirmed: { type: boolean, description: 18+ attestation; must be true to turn on. Stored with a timestamp server-side. }
+        latitude: { type: number, minimum: -90, maximum: 90, description: The point 0,0 is rejected by the server. }
         longitude: { type: number, minimum: -180, maximum: 180 }
       if: { properties: { help_requests: { const: true } } }
-      then: { required: [latitude, longitude] }
+      then: { required: [adult_confirmed, latitude, longitude], properties: { adult_confirmed: { const: true } } }
       else: { maxProperties: 1 }
     NeighborAsk:
       type: object
@@ -3116,7 +3137,12 @@ components:
         ask_id: { type: string, maxLength: 64, pattern: '^nbr_[A-Za-z0-9-]+$' }
         service_name: { type: string, minLength: 1, maxLength: 80, description: Untrusted display text. Render as plain text. }
         category: { $ref: '#/components/schemas/Category' }
-        distance_m: { type: integer, minimum: 500, maximum: 3000, multipleOf: 500 }
+        distance_m:
+          type: integer
+          minimum: 500
+          maximum: 3500
+          multipleOf: 500
+          description: Server adds a fixed per-(ask, helper) random offset of up to 250 m, then rounds up to the next 500 m; minimum 500.
         expires_at: { type: string, format: date-time }
         replied: { type: boolean }
     NeighborAskList:
@@ -3132,19 +3158,19 @@ components:
       properties:
         price_cents:
           oneOf:
-            - { type: integer, minimum: 1, maximum: 2147483647 }
+            - { type: integer, minimum: 1, maximum: 500000 }
             - { type: 'null' }
-          description: Null means free. Typed by the helper; the server never suggests or changes it.
-        note: { type: string, maxLength: 200, description: Untrusted. No contact details; render as plain text. }
+          description: Null means free. At most 500000 (USD 5,000) for neighbor replies. Typed by the helper; the server never suggests or changes it.
+        note: { type: string, maxLength: 200, description: 'Untrusted. Rejected with 400 validation_failed, field `note`, when it contains phone numbers, links or handles. Render as plain text.' }
     NeighborReply:
       type: object
       additionalProperties: false
-      required: [reply_id, initials, distance_m, price_cents, currency, replied_at, accepted]
+      required: [reply_id, distance_m, price_cents, currency, replied_at, accepted]
       properties:
         reply_id: { type: string, maxLength: 64, pattern: '^nrp_[A-Za-z0-9-]+$' }
-        initials: { type: string, pattern: '^[A-Z]{1,3}$' }
-        distance_m: { type: integer, minimum: 500, maximum: 3000, multipleOf: 500 }
-        price_cents: { oneOf: [{ type: integer, minimum: 1, maximum: 2147483647 }, { type: 'null' }] }
+        initials: { type: string, pattern: '^[A-Z]{1,3}$', description: Absent until the asker accepts the reply. }
+        distance_m: { type: integer, minimum: 500, maximum: 3500, multipleOf: 500, description: Same fuzzing as NeighborAsk.distance_m. }
+        price_cents: { oneOf: [{ type: integer, minimum: 1, maximum: 500000 }, { type: 'null' }] }
         currency: { type: string, const: USD }
         note: { type: string, maxLength: 200 }
         replied_at: { type: string, format: date-time }

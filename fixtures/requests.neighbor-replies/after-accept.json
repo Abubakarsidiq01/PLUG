@@ -1,0 +1,22 @@
+{
+  "items": [
+    {
+      "reply_id": "nrp_01J9Z6Q3V8M2K4P7R5T1W0XY3D",
+      "initials": "AB",
+      "distance_m": 500,
+      "price_cents": 4500,
+      "currency": "USD",
+      "note": "I have a pipe wrench and can come now.",
+      "replied_at": "2026-12-27T18:00:00Z",
+      "accepted": true
+    },
+    {
+      "reply_id": "nrp_01J9Z6Q3V8M2K4P7R5T1W0XY3E",
+      "distance_m": 1500,
+      "price_cents": null,
+      "currency": "USD",
+      "replied_at": "2026-12-27T18:00:00Z",
+      "accepted": false
+    }
+  ]
+}
