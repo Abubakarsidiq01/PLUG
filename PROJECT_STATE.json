@@ -406,7 +406,7 @@
     "P3.S9: the 24-hour once-per-template limit on stop_confirm, pause_confirm and help counts texts with a provider sid created in the last 24 hours; two workers sending the same template to one number in the same instant could both send.",
     "P3.S9: pause_confirm's until is formatted in the supplier's time_zone, or UTC when staff have not recorded one.",
     "P3.S9: GET /v1/admin/messages lists an inbound text from a number with no supplier row by its stored last two digits (V18); one whose sender does not end in two digits (alphanumeric) is left out, because AdminMessage requires phone_masked.",
-    "P5.UX1 iOS pass is local on branch p5.ux1-one-ios-audit and not pushed; 4 UI tests still fail (plan B18).",
+    "P5.UX1 iOS pass is local on branch p5.ux1-one-ios-audit and not pushed. B18 UI failures are fixed and the 8-test smoke tier passes in 423 s on 2 shards; the full screenshot suite was not rerun after the location-grant and shot-lifetime changes.",
     "Location accuracy refinement (200 m, Near <city> when Precise Location is off) is untested on a real device."
   ],
   "environments": {

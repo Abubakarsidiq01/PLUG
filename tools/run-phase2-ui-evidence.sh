@@ -68,6 +68,8 @@ for sim in $simulators; do
     done
     xcrun simctl boot "$sim" 2>/dev/null || true
     xcrun simctl bootstatus "$sim" -b >/dev/null
+    # XCTest sometimes denies the location prompt on a fresh install; grant it up front.
+    xcrun simctl privacy "$sim" grant location-always com.abubakarsidiq01.plug.app101
     # shellcheck disable=SC2086
     xcrun simctl location "$sim" start --speed=1 --interval=1 $route >/dev/null
 done
@@ -86,7 +88,7 @@ for sim in $simulators; do
     index=$((index + 1))
     only=$(printf '%s\n' "$shards" | sed -n "${index}p" | tr ',' '\n' | sed 's/^/-only-testing:/' | tr '\n' ' ')
     # shellcheck disable=SC2086
-    TEST_RUNNER_PLUG_FIXTURE_URL=http://127.0.0.1:$((18083 + index)) xcodebuild test-without-building -project ios/Plug.xcodeproj -scheme Plug -destination "id=$sim" \
+    TEST_RUNNER_PLUG_UI_KEEP_SHOTS=1 TEST_RUNNER_PLUG_FIXTURE_URL=http://127.0.0.1:$((18083 + index)) xcodebuild test-without-building -project ios/Plug.xcodeproj -scheme Plug -destination "id=$sim" \
         $only -resultBundlePath "$work/ui-$index.xcresult" \
         >"$work/xcodebuild-$index.log" 2>&1 &
     runs="$runs $!"; pids="$pids $!"

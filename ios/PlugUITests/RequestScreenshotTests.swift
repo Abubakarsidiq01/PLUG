@@ -261,7 +261,7 @@ final class RequestScreenshotTests: XCTestCase {
         try submit(app, text: "business sorting barber under $35")
         XCTAssertTrue(app.buttons["offer-row"].firstMatch.waitForExistence(timeout: 20))
         // Offers fade up one after another; audit once they have landed, not mid-fade.
-        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        waitUntilStill(app.buttons["offer-row"].firstMatch, max: 1.5)
         // The "Ask sent" toast sits over the band for about two seconds; audit the screen under it.
         XCTAssertTrue(app.staticTexts["Ask sent"].waitForNonExistence(timeout: 10))
         try audit("results")
@@ -270,7 +270,7 @@ final class RequestScreenshotTests: XCTestCase {
         details.tap()
         XCTAssertTrue(app.navigationBars["Offer"].waitForExistence(timeout: 20))
         // The offer is a sheet; audit it once its spring has settled, not mid-flight.
-        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        waitUntilStill(app.navigationBars["Offer"], max: 1.5)
         try audit("offer-detail")
         closeOffer(app)
         app.buttons["navigation-activity"].tap()
@@ -306,7 +306,7 @@ final class RequestScreenshotTests: XCTestCase {
         open.tap()
         XCTAssertTrue(app.buttons["offer-send"].waitForExistence(timeout: 20))
         // The compact date picker is present before the navigation transition finishes.
-        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        waitUntilStill(app.buttons["offer-send"], max: 1)
         capture("audit-open-request")
         try audit(app, "inbox-item-open")
         let start = app.buttons["offer-start"]
@@ -1714,6 +1714,18 @@ final class RequestScreenshotTests: XCTestCase {
     }
     private var lastCapture: Data?
 
+    /// Polls until the element's frame is unchanged for two reads, or `max` seconds pass (the old fixed wait).
+    private func waitUntilStill(_ element: XCUIElement, max: TimeInterval) {
+        let end = Date().addingTimeInterval(max)
+        var last = element.frame
+        while Date() < end {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+            let now = element.frame
+            if now == last { return }
+            last = now
+        }
+    }
+
     /// A second view of the same state is kept only when the screen moved. At default text size
     /// the lower part is often already on screen, and an identical file is not evidence of anything.
     private func capture(_ name: String, onlyIfChanged: Bool = false) {
@@ -1723,7 +1735,8 @@ final class RequestScreenshotTests: XCTestCase {
         let attachment = XCTAttachment(screenshot: shot)
         let prefix = name.hasPrefix("settings-") ? "synthetic-p5" : (name.hasPrefix("place-") || name.hasPrefix("live-")) ? "synthetic-p4" : name.contains("-local") ? "local-p3" : "synthetic-p2"
         attachment.name = "\(prefix)-\(name).png"
-        attachment.lifetime = .keepAlways
+        // Gate evidence exports these from the result bundle; smoke runs drop them when the test passes.
+        attachment.lifetime = ProcessInfo.processInfo.environment["PLUG_UI_KEEP_SHOTS"] == "1" ? .keepAlways : .deleteOnSuccess
         add(attachment)
     }
 }

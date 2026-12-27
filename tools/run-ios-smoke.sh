@@ -27,7 +27,7 @@ start=$(date +%s)
 line=$(xcrun simctl list devices available | grep "($udid)") || { echo "No available simulator with UDID $udid." >&2; exit 2; }
 name=$(printf '%s\n' "$line" | sed -E 's/^ +(.*) \([0-9A-F-]+\).*/\1/')
 sims="$udid"
-if [ "${PLUG_SMOKE_SHARDS:-1}" = 2 ]; then
+if [ "${PLUG_SMOKE_SHARDS:-2}" = 2 ]; then
     second=$(xcrun simctl list devices available | sed -nE "s/^ +$name PLUG UI 2 \(([0-9A-F-]+)\).*/\1/p" | head -n 1)
     if [ -z "$second" ]; then
         xcrun simctl shutdown "$udid" 2>/dev/null || true
@@ -51,6 +51,8 @@ for sim in $sims; do
     xcrun simctl boot "$sim" 2>/dev/null || true
     xcrun simctl bootstatus "$sim" -b >/dev/null
     xcrun simctl uninstall "$sim" "$bundle" 2>/dev/null || true
+    # XCTest sometimes denies the location prompt on a fresh install; grant it up front.
+    xcrun simctl privacy "$sim" grant location-always "$bundle"
     # The synthetic results sit in the Ruston demo zone; a simulator without a location takes the address path.
     xcrun simctl location "$sim" set 32.528,-92.714
     if lsof -nP -iTCP:$port -sTCP:LISTEN >/dev/null 2>&1; then
@@ -74,7 +76,7 @@ fi
 
 tests='testProviderInboxSendsAnOfferAndConfirmsABooking testLiveCheckStartAndStop testScoutQuestionAndCredit testChoosingAnOfferWaitsForTheProviderThenConfirms
 testProviderConfirmsWhileWithdrawingDoesNotCancel testLiveCheckUnknownBeforeWeb testComparePlacesWithoutInvitingScouts testReleasedReservationReturnsToTheOtherOffers'
-[ "$(echo "$sims" | wc -w)" = 2 ] || tests=$(echo "$tests" | tr '\n' ' ')
+[ "$(echo "$sims" | wc -w | tr -d ' ')" = 2 ] || tests=$(echo "$tests" | tr '\n' ' ')
 index=0
 runs=''
 for sim in $sims; do
