@@ -1,5 +1,7 @@
 package app.plug.request;
 
+import app.plug.reputation.TrustScore;
+
 import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;

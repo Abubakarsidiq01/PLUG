@@ -1,5 +1,7 @@
 package app.plug.request;
 
+import app.plug.livecheck.LivePlaceReader;
+
 import app.plug.foundation.ExternalCall;
 import io.micrometer.observation.ObservationRegistry;
 import org.springframework.beans.factory.annotation.Autowired;

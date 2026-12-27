@@ -1,5 +1,8 @@
 package app.plug.request;
 
+import app.plug.supply.sms.OutboundSmsWorker;
+import app.plug.supply.sms.SmsGateway;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.sql.Timestamp;

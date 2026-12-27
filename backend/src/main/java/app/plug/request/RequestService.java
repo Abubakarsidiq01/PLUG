@@ -1,5 +1,10 @@
 package app.plug.request;
 
+import app.plug.supply.sms.SmsWebhookService;
+
+import app.plug.reputation.ReputationLedger;
+import app.plug.reputation.TrustScore;
+
 import app.plug.foundation.ApiException;
 import app.plug.foundation.FixedWindowLimiter;
 import app.plug.foundation.RateWindow;
@@ -57,7 +62,7 @@ public class RequestService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setReputation(ReputationLedger ledger) { this.reputation = ledger; }
 
-    void refreshReputation(String provider, String cause) {
+    public void refreshReputation(String provider, String cause) {
         if (reputation != null && provider != null && provider.startsWith("usr_")) reputation.refresh(provider, cause);
     }
     final FixedWindowLimiter limiter = new FixedWindowLimiter(4096);
@@ -470,7 +475,7 @@ public class RequestService {
     }
     /// The facts responsiveness rests on (manual v4 §12C.2, ScoreComponent.basis): matches answered by
     /// respond_by (an offer or a decline) and matches left silent (no reply by then). Nothing else counts.
-    record Responsiveness(int answered, int silent) {}
+    public record Responsiveness(int answered, int silent) {}
     /// One query (TrustScore.responsiveness), the same answer inboxItem's MatchStatus gives.
     Responsiveness responsiveness(String provider) { return scores.responsiveness(provider); }
     /// P3.S14: a suspended provider may not offer, decline or answer a reservation (contract 403).
@@ -550,7 +555,7 @@ public class RequestService {
         });
     }
     /// Contract 0.7.1: respond_by is notified_at plus this outreach reply window.
-    static final Duration REPLY_WINDOW = Duration.ofMinutes(5);
+    public static final Duration REPLY_WINDOW = Duration.ofMinutes(5);
     /// The provider's view of one match: never the asker's words, location or identity.
     RequestPayloads.InboxItem inboxItem(String provider, String matchId) {
         return jdbc.queryForObject(INBOX_SELECT + " WHERE m.match_id=? AND m.provider_id=?",
@@ -674,7 +679,7 @@ public class RequestService {
         refreshReputation(provider, "job_completed");
     }
     /// Checks whether the confirming provider/supplier already has another confirmed booking whose duration overlaps.
-    static boolean hasOverlappingConfirmedBooking(JdbcTemplate jdbc, String actorId, String reservationId, Instant availableAt) {
+    public static boolean hasOverlappingConfirmedBooking(JdbcTemplate jdbc, String actorId, String reservationId, Instant availableAt) {
         return hasOverlappingConfirmedBooking(jdbc, actorId, reservationId, availableAt, 60);
     }
     static boolean hasOverlappingConfirmedBooking(JdbcTemplate jdbc, String actorId, String reservationId,
@@ -806,17 +811,17 @@ public class RequestService {
             return new Offers(id, List.of("awaiting_responses", "ranked").contains(status) ? listOffers(id) : List.of());
         });
     }
-    void requireCaller(PlugPrincipal caller) {
+    public void requireCaller(PlugPrincipal caller) {
         if (caller == null) throw ApiException.unauthenticated("Sign in to continue.");
         if (!caller.hasScope("guest") && !caller.hasScope("member")) throw ApiException.forbidden("This operation is not allowed.");
     }
-    void lockAccount(PlugPrincipal caller) {
+    public void lockAccount(PlugPrincipal caller) {
         requireCaller(caller);
         if (jdbc.queryForList("SELECT id FROM users WHERE id=? AND status='active' FOR UPDATE", caller.userId()).isEmpty()) {
             throw ApiException.unauthenticated("Sign in to continue.");
         }
     }
-    void requireConsent(PlugPrincipal caller) {
+    public void requireConsent(PlugPrincipal caller) {
         if (jdbc.queryForObject("SELECT count(*) FROM consents WHERE user_id=? AND version=?", Integer.class,
                 caller.userId(), consent) == 0) {
             throw ApiException.requestError(403, "forbidden", "consent", "consent_required", "Accept the current terms to continue.");
@@ -829,7 +834,7 @@ public class RequestService {
             throw ApiException.notFound("Request not found.");
         }
     }
-    <T> T replay(PlugPrincipal caller, String operation, String key, Object input, Class<T> type) {
+    public <T> T replay(PlugPrincipal caller, String operation, String key, Object input, Class<T> type) {
         if (key == null) return null;
         jdbc.update("DELETE FROM request_idempotency WHERE user_id=? AND operation=? AND key_hash=? AND created_at<=?",
                 caller.userId(), operation, digest(key), time(clock.instant().minus(Duration.ofHours(24))));
@@ -842,7 +847,7 @@ public class RequestService {
         try { return mapper.readValue((String) rows.getFirst().get("response"), type); }
         catch (com.fasterxml.jackson.core.JsonProcessingException corrupt) { throw new IllegalStateException("Invalid stored response"); }
     }
-    void remember(PlugPrincipal caller, String operation, String key, Object input, Object response) {
+    public void remember(PlugPrincipal caller, String operation, String key, Object input, Object response) {
         if (key != null) jdbc.update("INSERT INTO request_idempotency VALUES(?,?,?,?,?::jsonb,?)", caller.userId(),
                 operation, digest(key), digest(encode(input)), encode(response), time(clock.instant()));
     }

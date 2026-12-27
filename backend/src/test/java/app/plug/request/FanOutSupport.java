@@ -1,5 +1,7 @@
 package app.plug.request;
 
+import app.plug.request.RequestService;
+
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;

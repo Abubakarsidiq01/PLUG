@@ -1,5 +1,8 @@
 package app.plug.request;
 
+import app.plug.reputation.TrustScore;
+import app.plug.supply.sms.SmsWebhookService;
+
 import app.plug.request.RequestPayloads.Constraints;
 import app.plug.request.RequestPayloads.Resource;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -32,7 +35,7 @@ public class MatchService {
     static final int INITIAL_FANOUT = 6;
     static final int EXPANSION_STEP = 4;
     /// Per request, in-app and SMS together (owner decision 2026-11-23, contract 0.7.4).
-    static final int ABSOLUTE_CAP = 14;
+    public static final int ABSOLUTE_CAP = 14;
     static final Duration WAVE_INTERVAL = Duration.ofSeconds(120);
     static final Duration FANOUT_STOP = Duration.ofSeconds(300);
     /// Fewer live offers than this and the request still needs offers (manual: "fewer than 2 replies").
