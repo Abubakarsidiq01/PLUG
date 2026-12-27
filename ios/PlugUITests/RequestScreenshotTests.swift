@@ -156,7 +156,7 @@ final class RequestScreenshotTests: XCTestCase {
     func testVisualAskHome() throws {
         for largest in [false, true] {
             let suffix = largest ? "largest" : "default"
-            let app = launch(largest: largest)
+            let app = launch(largest: largest, live: true)
             enterGuest(app)
             capture("visual-home-\(suffix)")
             let example = app.buttons["ask-example-barber"]

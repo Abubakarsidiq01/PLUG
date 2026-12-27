@@ -37,15 +37,17 @@ extension AskView {
                     .id(request.requestId)
             }
             if model.offers.contains(where: { $0.source == .seed }) { caption(Self.exampleNote) }
-            let sortLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+            let sortLayout = typeSize >= .xxxLarge ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
             sortLayout {
                 Text("\(model.offers.count) \(model.offers.count == 1 ? "offer" : "offers")")
                     .plugText(.title2)
                 if model.offers.count > 1 {
-                    if !typeSize.isAccessibilitySize { Spacer() }
-                    Button("Compare offers") { comparingOffers = true }
-                        .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
-                        .accessibilityIdentifier("offers-compare")
+                    if typeSize < .xxxLarge { Spacer() }
+                    if model.offers.count > 2 {
+                        Button("Compare offers") { comparingOffers = true }
+                            .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
+                            .accessibilityIdentifier("offers-compare")
+                    }
                     Menu {
                         Picker("Sort offers", selection: $offerOrder) {
                             ForEach(OfferOrder.allCases, id: \.self) { order in Text(order.rawValue).tag(order) }
@@ -53,7 +55,8 @@ extension AskView {
                     } label: {
                         Label(offerOrder.rawValue, systemImage: "arrow.up.arrow.down").font(.headline)
                             .foregroundStyle(PlugTokens.Color.brandGreen).frame(minHeight: 44)
-                    }.accessibilityIdentifier("offers-sort")
+                    }
+                    .accessibilityIdentifier("offers-sort")
                 }
             }
             VStack(alignment: .leading, spacing: 0) {
@@ -89,11 +92,10 @@ extension AskView {
                             .foregroundStyle(PlugTokens.Color.alert600)
                             .accessibilityIdentifier("offer-row-expired")
                     }
-                    Text("\(moment(offer.availableAt)), \(distance(offer.distanceM))")
+                    let facts = [moment(offer.availableAt), distance(offer.distanceM)] + [scoreText(offer.providerScore)].compactMap { $0 }
+                    Text(facts.joined(separator: " · "))
                         .font(.subheadline).foregroundStyle(main)
-                    if let line = scoreText(offer.providerScore) {
-                        Text(line).font(.caption).foregroundStyle(PlugTokens.Color.ink600)
-                    }
+                        .accessibilityLabel(facts.joined(separator: ", "))
                     TruthBadge(label: offer.truthLabel, isOffer: true)
                     if let budget = model.request?.constraints.budgetCents, offer.priceCents > budget {
                         Text("+\(money(offer.priceCents - budget, offer.currency)) over budget")

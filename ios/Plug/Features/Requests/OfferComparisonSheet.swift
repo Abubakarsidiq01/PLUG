@@ -30,8 +30,6 @@ struct OfferComparisonSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
-                    Text("Compare offers side by side.")
-                        .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
                     if offers.count > 3 {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: PlugTokens.Space.s2) {

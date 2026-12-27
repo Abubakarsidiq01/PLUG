@@ -19,6 +19,7 @@ struct OfferDetailView: View {
     var error: String? = nil
     var onChoose: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
+    @State private var expiredNow = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -26,7 +27,6 @@ struct OfferDetailView: View {
             ScrollView {
                 PlaceAnswerClock(deadline: offer.expiresAt) { now in
                     let expired = offer.expiresAt <= now
-                    let live = !cached && !expired
                     VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
                         VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
                             Text(offer.businessName).plugText(.display)
@@ -58,7 +58,7 @@ struct OfferDetailView: View {
                                 .plugText(.label).accessibilityIdentifier("offer-above-budget")
                         }
                         facts
-                        explanation
+                        if ![.confirmed, .recent].contains(offer.truthLabel) { explanation }
                         // Contract: shown to the asker as plain text. Untrusted, so never markup or a link.
                         if let note = offer.note {
                             VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
@@ -68,7 +68,6 @@ struct OfferDetailView: View {
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("offer-note")
                         }
-                        chooseSection(live: live)
                         if let about = offer.business?.about {
                             VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
                                 BusinessIdentity(name: offer.businessName, business: offer.business, score: offer.providerScore)
@@ -84,7 +83,7 @@ struct OfferDetailView: View {
                             .padding(.top, PlugTokens.Space.s2)
                         }
                         HStack(alignment: .center, spacing: PlugTokens.Space.s4) {
-                            DetailsButton { OfferDetails(offer: offer) }
+                            DetailsButton(title: "How choosing works") { OfferDetails(offer: offer) }
                             Spacer()
                             if RequestService.safetyEnabled, let service, offer.source == .portal {
                                 SafetyLink(service: service, reference: offer.offerId, subtle: true)
@@ -98,6 +97,20 @@ struct OfferDetailView: View {
                 }
             }
             .background(PlugTokens.Color.paper)
+            // The request button stays in view while the details scroll.
+            .safeAreaInset(edge: .bottom) {
+                chooseSection(live: !cached && !expiredNow && offer.expiresAt > Date())
+                    .padding(.horizontal, PlugTokens.Space.s6)
+                    .padding(.vertical, PlugTokens.Space.s3)
+                    .frame(maxWidth: .infinity)
+                    .background(PlugTokens.Color.paper)
+            }
+            .task(id: offer.expiresAt) {
+                expiredNow = false
+                let wait = offer.expiresAt.timeIntervalSinceNow
+                if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+                if !Task.isCancelled { expiredNow = true }
+            }
             .navigationTitle("Offer").navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(PlugTokens.Color.paper, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
