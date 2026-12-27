@@ -86,6 +86,11 @@ class HttpHardeningTest {
     }
 
     @Test
+    void prometheusIsNotReachableOnThePublicPort() throws Exception {
+        mvc.perform(get("/actuator/prometheus")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void oversizedBodiesAreRejectedBeforeParsing() throws Exception {
         mvc.perform(post("/v1/requests").contentType(MediaType.APPLICATION_JSON).content("x".repeat(16385)))
                 .andExpect(status().isPayloadTooLarge());
