@@ -1,5 +1,5 @@
 {
-  "contract_version": "0.13.3",
+  "contract_version": "0.14.0",
   "status": "proposed",
   "clock": "2026-10-01T20:00:10Z",
   "responses": [
@@ -3472,6 +3472,331 @@
       "path": "/v1/admin/providers/{user_id}/licence",
       "status": 500,
       "error_code": "internal_error"
+    },
+    {
+      "file": "fixtures/neighbors.getPreference/success.json",
+      "method": "get",
+      "path": "/v1/neighbors/me/preferences",
+      "status": 200
+    },
+    {
+      "file": "fixtures/neighbors.getPreference/off.json",
+      "method": "get",
+      "path": "/v1/neighbors/me/preferences",
+      "status": 200
+    },
+    {
+      "file": "fixtures/neighbors.getPreference/unauthenticated.json",
+      "method": "get",
+      "path": "/v1/neighbors/me/preferences",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/neighbors.getPreference/forbidden.json",
+      "method": "get",
+      "path": "/v1/neighbors/me/preferences",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/neighbors.getPreference/not-found.json",
+      "method": "get",
+      "path": "/v1/neighbors/me/preferences",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/neighbors.getPreference/rate-limited.json",
+      "method": "get",
+      "path": "/v1/neighbors/me/preferences",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/neighbors.setPreference/success.json",
+      "method": "put",
+      "path": "/v1/neighbors/me/preferences",
+      "status": 200
+    },
+    {
+      "file": "fixtures/neighbors.setPreference/turned-off.json",
+      "method": "put",
+      "path": "/v1/neighbors/me/preferences",
+      "status": 200
+    },
+    {
+      "file": "fixtures/neighbors.setPreference/validation-error.json",
+      "method": "put",
+      "path": "/v1/neighbors/me/preferences",
+      "status": 400,
+      "error_code": "validation_failed",
+      "details": [
+        {
+          "field": "latitude",
+          "code": "invalid"
+        }
+      ]
+    },
+    {
+      "file": "fixtures/neighbors.setPreference/unauthenticated.json",
+      "method": "put",
+      "path": "/v1/neighbors/me/preferences",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/neighbors.setPreference/forbidden.json",
+      "method": "put",
+      "path": "/v1/neighbors/me/preferences",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/neighbors.setPreference/not-found.json",
+      "method": "put",
+      "path": "/v1/neighbors/me/preferences",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/neighbors.setPreference/rate-limited.json",
+      "method": "put",
+      "path": "/v1/neighbors/me/preferences",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/neighbors.listAsks/success.json",
+      "method": "get",
+      "path": "/v1/neighbors/me/asks",
+      "status": 200
+    },
+    {
+      "file": "fixtures/neighbors.listAsks/empty.json",
+      "method": "get",
+      "path": "/v1/neighbors/me/asks",
+      "status": 200
+    },
+    {
+      "file": "fixtures/neighbors.listAsks/unauthenticated.json",
+      "method": "get",
+      "path": "/v1/neighbors/me/asks",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/neighbors.listAsks/forbidden.json",
+      "method": "get",
+      "path": "/v1/neighbors/me/asks",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/neighbors.listAsks/not-found.json",
+      "method": "get",
+      "path": "/v1/neighbors/me/asks",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/neighbors.listAsks/rate-limited.json",
+      "method": "get",
+      "path": "/v1/neighbors/me/asks",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/neighbors.reply/success.json",
+      "method": "post",
+      "path": "/v1/neighbors/me/asks/{ask_id}/reply",
+      "status": 201
+    },
+    {
+      "file": "fixtures/neighbors.reply/free.json",
+      "method": "post",
+      "path": "/v1/neighbors/me/asks/{ask_id}/reply",
+      "status": 201
+    },
+    {
+      "file": "fixtures/neighbors.reply/validation-error.json",
+      "method": "post",
+      "path": "/v1/neighbors/me/asks/{ask_id}/reply",
+      "status": 400,
+      "error_code": "validation_failed",
+      "details": [
+        {
+          "field": "price_cents",
+          "code": "invalid"
+        }
+      ]
+    },
+    {
+      "file": "fixtures/neighbors.reply/request-closed.json",
+      "method": "post",
+      "path": "/v1/neighbors/me/asks/{ask_id}/reply",
+      "status": 409,
+      "error_code": "conflict",
+      "details": [
+        {
+          "field": "ask_id",
+          "code": "request_closed"
+        }
+      ]
+    },
+    {
+      "file": "fixtures/neighbors.reply/already-replied.json",
+      "method": "post",
+      "path": "/v1/neighbors/me/asks/{ask_id}/reply",
+      "status": 409,
+      "error_code": "conflict",
+      "details": [
+        {
+          "field": "ask_id",
+          "code": "already_replied"
+        }
+      ]
+    },
+    {
+      "file": "fixtures/neighbors.reply/unauthenticated.json",
+      "method": "post",
+      "path": "/v1/neighbors/me/asks/{ask_id}/reply",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/neighbors.reply/forbidden.json",
+      "method": "post",
+      "path": "/v1/neighbors/me/asks/{ask_id}/reply",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/neighbors.reply/not-found.json",
+      "method": "post",
+      "path": "/v1/neighbors/me/asks/{ask_id}/reply",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/neighbors.reply/rate-limited.json",
+      "method": "post",
+      "path": "/v1/neighbors/me/asks/{ask_id}/reply",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/requests.neighbor-replies/success.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/neighbor-replies",
+      "status": 200
+    },
+    {
+      "file": "fixtures/requests.neighbor-replies/empty.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/neighbor-replies",
+      "status": 200
+    },
+    {
+      "file": "fixtures/requests.neighbor-replies/unauthenticated.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/neighbor-replies",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/requests.neighbor-replies/forbidden.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/neighbor-replies",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/requests.neighbor-replies/not-found.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/neighbor-replies",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/requests.neighbor-replies/rate-limited.json",
+      "method": "get",
+      "path": "/v1/requests/{request_id}/neighbor-replies",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/requests.neighbor-accept/success.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/neighbor-replies/{reply_id}/accept",
+      "status": 200
+    },
+    {
+      "file": "fixtures/requests.neighbor-accept/validation-error.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/neighbor-replies/{reply_id}/accept",
+      "status": 400,
+      "error_code": "validation_failed",
+      "details": [
+        {
+          "field": "Idempotency-Key",
+          "code": "invalid"
+        }
+      ]
+    },
+    {
+      "file": "fixtures/requests.neighbor-accept/already-accepted.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/neighbor-replies/{reply_id}/accept",
+      "status": 409,
+      "error_code": "conflict",
+      "details": [
+        {
+          "field": "reply_id",
+          "code": "already_accepted"
+        }
+      ]
+    },
+    {
+      "file": "fixtures/requests.neighbor-accept/request-closed.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/neighbor-replies/{reply_id}/accept",
+      "status": 409,
+      "error_code": "conflict",
+      "details": [
+        {
+          "field": "request_id",
+          "code": "request_closed"
+        }
+      ]
+    },
+    {
+      "file": "fixtures/requests.neighbor-accept/unauthenticated.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/neighbor-replies/{reply_id}/accept",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/requests.neighbor-accept/forbidden.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/neighbor-replies/{reply_id}/accept",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/requests.neighbor-accept/not-found.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/neighbor-replies/{reply_id}/accept",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/requests.neighbor-accept/rate-limited.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/neighbor-replies/{reply_id}/accept",
+      "status": 429,
+      "error_code": "rate_limited"
     }
   ],
   "not_applicable": {

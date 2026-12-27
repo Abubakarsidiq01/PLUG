@@ -1,0 +1,13 @@
+{
+  "error": {
+    "code": "conflict",
+    "message": "This ask is closed.",
+    "request_id": "req_01H8XK4Q7N",
+    "details": [
+      {
+        "field": "ask_id",
+        "code": "request_closed"
+      }
+    ]
+  }
+}

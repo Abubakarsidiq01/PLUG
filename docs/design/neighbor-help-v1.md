@@ -1,0 +1,102 @@
+# Neighbor help v1
+
+Status: proposed with contract 0.14.0. The owner has not approved it. No code until then.
+
+## Problem
+
+Some asks ("my pipe is broken, can anyone help?") are small enough that a neighbor
+would do them. Today only skill-matched providers see a service ask, and they quote
+paid offers. People nearby who would help for free, or for a small price they set,
+have no way to say so.
+
+## What it does
+
+A live service ask goes to the matched providers exactly as now (paid Offer flow,
+unchanged) and, in parallel, to up to 5 nearby members who opted in to help neighbors.
+A helper replies "I can help", free or with their own price. The asker sees those
+replies in a separate list and may accept one.
+
+A neighbor reply is not an Offer. It is never ranked, never booked and never a truth
+label. Accepting changes nothing about the request status or any booking.
+
+## Rules
+
+- Opt-in persists until turned off. It lives on the existing "Answer questions
+  nearby" screen, so there is one place to opt in.
+- The server stores only a coarse area: latitude and longitude rounded to 2 decimals
+  (about 1 km) on the server, with `updated_at`. The app sends it on open. An area
+  older than 14 days is ignored.
+- Fan-out runs for every live service ask that passes restricted-intent screening.
+  Up to 5 helpers within 3 km, nearest first.
+- Excluded: the asker, either side of a block, guests (as helper or asker),
+  `licence_required` asks.
+- Caps: each helper at most 3 neighbor asks per hour; each asker at most 3
+  fan-outs per day.
+- A helper sees only `service_name`, `category`, distance rounded to 500 m and
+  `expires_at`. No free text, no coordinates, no name.
+- Reply: `price_cents` null (free) or an integer of at least 1, typed by the helper;
+  currency USD; note up to 200 characters; one reply per helper per ask;
+  `Idempotency-Key` required.
+- The asker sees initials, `distance_m`, `price_cents` or null, note, `replied_at`
+  and `accepted`. One accept per request (409 `already_accepted`).
+- Everything sits behind `plug.neighbors.enabled`, default off. Routes are 404 when off.
+
+## Contract notes
+
+- New 409 reasons are `details[0].code` tokens (`request_closed`, `already_replied`,
+  `already_accepted`) under the existing `conflict` code. No top-level error code added.
+- Validation is 400 `validation_failed`, the existing convention. 422 stays
+  `restricted_intent` only.
+- Reply ids start `nrp_`, helper-side ask ids start `nbr_`. The helper never sees the
+  request id, so a helper cannot look up the asker's request.
+
+## Cut from v1
+
+Push notifications, payments, ratings, messages, free text shown to helpers,
+helper profiles, ranking of neighbor replies, any booking state.
+
+After accept, messaging and address sharing are a later step. They are not in this
+contract version. The asker has no way to contact the helper yet, so accept is
+only a signal until step 5 below.
+
+## Safety and abuse caps
+
+- Model output is untrusted. The model never sets a price, label or acceptance.
+- Restricted-intent screening runs before any fan-out; a refused ask reaches nobody.
+- The note is untrusted text: plain-text rendering, length cap, and the same
+  contact-details check offers use.
+- Block checks run both ways at fan-out and again at reply and accept.
+- Server-side authorization on every route: the asker alone lists and accepts;
+  a helper alone replies to an ask fanned out to them. Everyone else gets 404.
+- Rate limits: the per-hour and per-day caps above, plus the standard 429.
+- Coarse area only; the area is deleted when the person turns the option off.
+- No coordinates, names or free text in logs.
+
+## Build order
+
+1. Contract 0.14.0 (this change). Owner approves.
+2. V41 migration, preferences route, iOS toggle on "Answer questions nearby".
+3. Fan-out, helper inbox, reply.
+4. Asker list and accept.
+5. Messages after accept, with a separate security review.
+6. Local alerts by polling.
+
+## Risks and answers
+
+- Stranger safety: no address or contact moves in v1; step 5 gets its own review.
+- Spam to helpers: 3 per hour per helper, 5 helpers per ask, 3 fan-outs per day per asker.
+- Harassing an asker with replies: one reply per helper, at most 5 helpers, blocks honored.
+- Location privacy: 1 km rounding on the server, 14-day staleness, delete on opt-out.
+- Competing with paid providers: neighbor replies sit in a separate list and never
+  affect offer ranking or the request status.
+- Thin supply early: with few helpers the list is simply empty; the paid flow is unchanged.
+- Price disputes: PLUG takes no payment and holds no price; the price is the helper's word.
+
+## Open questions for the owner
+
+1. Approve the 3 km radius, 5 helpers, 3 per hour and 3 per day caps?
+2. Is a free reply allowed to carry a note with a phone number later (step 5), or
+   must all contact stay in-app?
+3. Should the asker be told how many neighbors were asked, or only see replies?
+4. How long after expiry may a helper still reply (current draft: not at all)?
+5. Enable for guests as helpers later, or never?

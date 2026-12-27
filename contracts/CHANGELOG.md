@@ -10,6 +10,13 @@ Migration note: <none | what must happen, in what order>
 Rollback: <what turning the flag off does>
 ```
 
+### 0.14.0 — 2026-12-27 — additive — proposed
+
+Neighbor help v1, behind `plug.neighbors.enabled` (default off; every route is 404 while off). Adds `GET/PUT /v1/neighbors/me/preferences`, `GET /v1/neighbors/me/asks`, `POST /v1/neighbors/me/asks/{ask_id}/reply`, `GET /v1/requests/{request_id}/neighbor-replies` and `POST /v1/requests/{request_id}/neighbor-replies/{reply_id}/accept`. Neighbor replies are not offers: never ranked, never booked, never a truth label. No existing schema changed and no top-level error code added; new 409 tokens are `details[0].code` values: `request_closed`, `already_replied`, `already_accepted`. Validation failures are 400 `validation_failed`, not 422 (422 stays `restricted_intent`). Design: `docs/design/neighbor-help-v1.md`. Needs owner approval before any code.
+Fixtures updated: `fixtures/neighbors.*/`, `fixtures/requests.neighbor-replies/`, `fixtures/requests.neighbor-accept/`, `tests/contracts/fixture-manifest.json`, `tests/contracts/neighbors.test.mjs`. The Java fixture registry is not updated in this proposal.
+Migration note: V41 (preference, neighbor ask and reply tables) must be applied before the flag is enabled. Deploy the backend before any iOS caller.
+Rollback: turn the flag off; the routes return 404 and the rows stay.
+
 ### Unreleased draft — 2026-12-22 — additive — proposed
 
 Local working-tree alignment (unmerged; `info.version` stays `0.13.3` until bumped in review). Adds `GET /v1/bookings` (`listBookings`, `CustomerBooking`, `BookingList`, `Cache-Control: no-store`, gated by `requests_v2`, optional `scope=active|past|canceled|all`, `limit=1..20` and account-owned reservation `cursor` with `next_cursor` only when more rows exist) returning non-seed bookings with their pinned offer snapshot and `ended_at`. Adds `GET/POST /v1/requests/{request_id}/outcome` (`BookingOutcome`, `BookingOutcomeSubmit`, V36 verified completion requiring both participants on portal bookings before updating reputation) and opt-in `V37__provider_push.sql` APNs device/selection-push tables (`plug.apns.enabled`, off by default). Adds optional `If-Booking-State` (`none`, `pending`, `confirmed`) precondition header, `400` (`validation_failed` / `invalid`), and `409` `booking_changed` conflict handling on `POST /v1/requests/{request_id}/cancel` (missing header stays backward-compatible; already-canceled requests return `200` idempotently; ownership check runs before header syntax validation). Also documents in code that `select()` checks active provider standing/blocks and `confirm` (in-app and SMS) rejects past-start and overlapping 1-hour slots atomically.

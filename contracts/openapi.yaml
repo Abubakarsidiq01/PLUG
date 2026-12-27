@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PLUG API
-  version: 0.13.3
+  version: 0.14.0
   description: >
     Phase 0 to Phase 5 contract shared by the PLUG iOS app and the modular-monolith backend.
     Source of truth for method, route, auth, request, response, enums and errors
@@ -2592,6 +2592,171 @@ paths:
         '404': *missing
         '409': *conflict
         '429': *limit
+  /v1/neighbors/me/preferences:
+    get:
+      operationId: getNeighborPreference
+      summary: Read whether the caller helps neighbors (0.14.0, proposed)
+      description: >
+        Behind `plug.neighbors.enabled` (default off): every neighbor route is 404 while off.
+        Only a coarse area is stored (latitude and longitude rounded to 2 decimals, about 1 km,
+        by the server). An area older than 14 days is ignored by fan-out.
+      security: *session
+      responses:
+        '200':
+          description: The preference. Never cached.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestIdResponseHeader' }
+            Cache-Control:
+              description: Always `no-store`.
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NeighborPreference' }
+        '401': *auth
+        '403': *denied
+        '404': *missing
+        '429': *limit
+    put:
+      operationId: setNeighborPreference
+      summary: Turn helping neighbors on or off and refresh the coarse area
+      description: >
+        Opt-in persists until turned off. The app sends the area on open while on. Turning off
+        deletes the stored area. A guest account is 403.
+      security: *session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NeighborPreferenceUpdate' }
+      responses:
+        '200':
+          description: The saved preference. Never cached.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestIdResponseHeader' }
+            Cache-Control:
+              description: Always `no-store`.
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NeighborPreference' }
+        '400': *invalid
+        '401': *auth
+        '403': *denied
+        '404': *missing
+        '429': *limit
+  /v1/neighbors/me/asks:
+    get:
+      operationId: listNeighborAsks
+      summary: Asks nearby that the caller may answer (0.14.0, proposed)
+      description: >
+        At most 20 unexpired items, nearest first. A helper sees only service_name, category,
+        a distance rounded to 500 m and expires_at: no free text, coordinates or name.
+      security: *session
+      responses:
+        '200':
+          description: Open neighbor asks. Never cached.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestIdResponseHeader' }
+            Cache-Control:
+              description: Always `no-store`.
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NeighborAskList' }
+        '401': *auth
+        '403': *denied
+        '404': *missing
+        '429': *limit
+  /v1/neighbors/me/asks/{ask_id}/reply:
+    post:
+      operationId: replyNeighborAsk
+      summary: Say "I can help", free or with your own price (0.14.0, proposed)
+      description: >
+        A neighbor reply is not an Offer: never ranked, never booked, never a truth label.
+        One reply per helper per ask. The same key and body replay the original 201.
+        409 details[0].code is request_closed (the ask expired, was canceled or its request
+        closed) or already_replied. An ask that is not this caller's or is malformed is 404.
+        Validation failures are 400 validation_failed, as on every route.
+      security: *session
+      parameters:
+        - { $ref: '#/components/parameters/NeighborAskIdPath' }
+        - { $ref: '#/components/parameters/IdempotencyKeyHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NeighborReplyCreate' }
+      responses:
+        '201':
+          description: The reply. Never cached.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestIdResponseHeader' }
+            Cache-Control:
+              description: Always `no-store`.
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NeighborReply' }
+        '400': *invalid
+        '401': *auth
+        '403': *denied
+        '404': *missing
+        '409': *conflict
+        '429': *limit
+  /v1/requests/{request_id}/neighbor-replies:
+    get:
+      operationId: listNeighborReplies
+      summary: Neighbor replies to the caller's request (0.14.0, proposed)
+      description: Asker only; anyone else, or a request without a fan-out, is 404. Separate from offers.
+      security: *session
+      parameters:
+        - { $ref: '#/components/parameters/RequestIdPath' }
+      responses:
+        '200':
+          description: Replies, oldest first. Never cached.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestIdResponseHeader' }
+            Cache-Control:
+              description: Always `no-store`.
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NeighborReplyList' }
+        '401': *auth
+        '403': *denied
+        '404': *missing
+        '429': *limit
+  /v1/requests/{request_id}/neighbor-replies/{reply_id}/accept:
+    post:
+      operationId: acceptNeighborReply
+      summary: Accept one neighbor reply (0.14.0, proposed)
+      description: >
+        One accepted reply per request. Accepting never changes the request status or any
+        booking. Messaging and address sharing after accept are a later contract version.
+        409 details[0].code is already_accepted or request_closed. Accepting the reply that
+        is already accepted replays 200.
+      security: *session
+      parameters:
+        - { $ref: '#/components/parameters/RequestIdPath' }
+        - { $ref: '#/components/parameters/NeighborReplyIdPath' }
+        - { $ref: '#/components/parameters/IdempotencyKeyHeader' }
+      responses:
+        '200':
+          description: The accepted reply. Never cached.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestIdResponseHeader' }
+            Cache-Control:
+              description: Always `no-store`.
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NeighborReply' }
+        '400': *invalid
+        '401': *auth
+        '403': *denied
+        '404': *missing
+        '409': *conflict
+        '429': *limit
   /v1/me/notifications:
     get:
       operationId: getNotificationPreferences
@@ -2817,6 +2982,18 @@ components:
         Opaque. Logged as the route template, never as the value. A well-formed identifier
         the caller does not own is 404; a malformed one is also 404, so the two cannot be
         told apart.
+    NeighborAskIdPath:
+      in: path
+      name: ask_id
+      required: true
+      schema: { type: string, maxLength: 64, pattern: '^nbr_[A-Za-z0-9-]+$' }
+      description: Opaque. Not the caller's, expired or malformed is 404.
+    NeighborReplyIdPath:
+      in: path
+      name: reply_id
+      required: true
+      schema: { type: string, maxLength: 64, pattern: '^nrp_[A-Za-z0-9-]+$' }
+      description: Opaque. A reply to a request the caller does not own, or a malformed id, is 404.
     MatchIdPath:
       in: path
       name: match_id
@@ -2909,6 +3086,75 @@ components:
       description: Unexpected internal failure; no internal details are exposed
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
   schemas:
+    NeighborPreference:
+      description: 0.14.0 proposed. Coordinates are the stored coarse area (2 decimals), absent when off.
+      type: object
+      additionalProperties: false
+      required: [help_requests, area_updated_at]
+      properties:
+        help_requests: { type: boolean }
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+        area_updated_at: { type: [string, 'null'], format: date-time, readOnly: true }
+    NeighborPreferenceUpdate:
+      description: Latitude and longitude are required to turn on, and are rounded by the server.
+      type: object
+      additionalProperties: false
+      required: [help_requests]
+      properties:
+        help_requests: { type: boolean }
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+      if: { properties: { help_requests: { const: true } } }
+      then: { required: [latitude, longitude] }
+      else: { maxProperties: 1 }
+    NeighborAsk:
+      type: object
+      additionalProperties: false
+      required: [ask_id, service_name, category, distance_m, expires_at, replied]
+      properties:
+        ask_id: { type: string, maxLength: 64, pattern: '^nbr_[A-Za-z0-9-]+$' }
+        service_name: { type: string, minLength: 1, maxLength: 80, description: Untrusted display text. Render as plain text. }
+        category: { $ref: '#/components/schemas/Category' }
+        distance_m: { type: integer, minimum: 500, maximum: 3000, multipleOf: 500 }
+        expires_at: { type: string, format: date-time }
+        replied: { type: boolean }
+    NeighborAskList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/NeighborAsk' } }
+    NeighborReplyCreate:
+      type: object
+      additionalProperties: false
+      required: [price_cents]
+      properties:
+        price_cents:
+          oneOf:
+            - { type: integer, minimum: 1, maximum: 2147483647 }
+            - { type: 'null' }
+          description: Null means free. Typed by the helper; the server never suggests or changes it.
+        note: { type: string, maxLength: 200, description: Untrusted. No contact details; render as plain text. }
+    NeighborReply:
+      type: object
+      additionalProperties: false
+      required: [reply_id, initials, distance_m, price_cents, currency, replied_at, accepted]
+      properties:
+        reply_id: { type: string, maxLength: 64, pattern: '^nrp_[A-Za-z0-9-]+$' }
+        initials: { type: string, pattern: '^[A-Z]{1,3}$' }
+        distance_m: { type: integer, minimum: 500, maximum: 3000, multipleOf: 500 }
+        price_cents: { oneOf: [{ type: integer, minimum: 1, maximum: 2147483647 }, { type: 'null' }] }
+        currency: { type: string, const: USD }
+        note: { type: string, maxLength: 200 }
+        replied_at: { type: string, format: date-time }
+        accepted: { type: boolean }
+    NeighborReplyList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 5, items: { $ref: '#/components/schemas/NeighborReply' } }
     NotificationPreferences:
       type: object
       additionalProperties: false
