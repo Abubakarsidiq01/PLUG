@@ -34,15 +34,24 @@ server:
     include-message: never
     include-stacktrace: never
 management:
+  # Private port: health and prometheus are never served on the public port.
+  server:
+    port: ${PLUG_MANAGEMENT_PORT:9091}
+    address: ${PLUG_MANAGEMENT_ADDRESS:127.0.0.1}
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
   endpoint:
     health:
       show-details: never
       probes:
         enabled: true
+sentry:
+  # Empty DSN: Sentry is disabled (local runs and tests).
+  dsn: ${SENTRY_DSN:}
+  send-default-pii: false
+  environment: ${PLUG_ENVIRONMENT:local}
 logging:
   level:
     root: INFO
