@@ -12,12 +12,12 @@ those screens live in the files below, not in their folder.
 | Welcome and sign in | `Features/Authentication/WelcomeView.swift`, `AuthenticationModel.swift`, `AuthenticationState.swift` |
 | Phone code entry | `Features/Authentication/CodeEntryView.swift` |
 | Terms and Privacy notice and text | `Features/Authentication/ConsentNotice.swift` (`LegalDocumentView`) |
-| Ask tab (type an ask, progress, results) | `Features/Requests/AskView.swift` (`AskView`), `RequestModel.swift` |
-| Offers, offer details, compare offers | `AskView.swift` (`OfferDetailView`, `OfferComparisonSheet`) |
-| Place answer, sources, web answer | `AskView.swift` (`PlaceDetails`, `PlaceSources`, `WebAnswerCard`) |
-| Booking outcome, rate a job | `AskView.swift` (`BookingOutcomeCard`, `JobRatingForm`) |
-| Search area picker | `AskView.swift` (`SearchAreaSheet`); `RequestLocationModel.swift` |
-| Voice dictation | `AskView.swift` (`VoiceDictation`) |
+| Ask tab (type an ask, progress, results) | `Features/Requests/AskView.swift` (home), `AskView+Composer.swift` (composer, tiles, voice button, cancel), `AskView+Answer.swift` (answer page, progress, booking card), `AskView+Offers.swift` (offer list, place answer, actions), `RequestModel.swift` |
+| Offers, offer details, compare offers | `OfferDetailView.swift`, `OfferComparisonSheet.swift`, `AskView+Offers.swift`; business portrait and links in `BusinessViews.swift` |
+| Place answer, sources, web answer | `AskResultViews.swift` (`PlaceSources`, `WebAnswerCard`), `AskDetails.swift` (`PlaceDetails`, `RequestDetails`) |
+| Booking outcome, rate a job | `BookingOutcomeCard.swift`, `JobRatingForm.swift` |
+| Search area picker | `SearchAreaSheet.swift`; `RequestLocationModel.swift` |
+| Voice dictation | `VoiceDictation.swift` |
 | Places tab (know before you go) | `Features/Requests/KnowBeforeView.swift` (`KnowBeforeSheet`) |
 | Place directory and trends | `Features/Now/PlaceDiscovery.swift` (`PlaceDirectory`, `PlaceTrends`) |
 | Live checks, visit watch | `Features/Requests/LiveChecksView.swift` (`LiveChecksView`), `PlaceDiscovery.swift` (`VisitWatch`) |

@@ -46,6 +46,18 @@
 		D20000000000000000001003 /* Features/Requests/RequestModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000003 /* Features/Requests/RequestModel.swift */; };
 		D20000000000000000001004 /* Features/Requests/RequestLocationModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000004 /* Features/Requests/RequestLocationModel.swift */; };
 		D20000000000000000001005 /* Features/Requests/AskView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000005 /* Features/Requests/AskView.swift */; };
+		DA8000000000000000000100 /* Features/Requests/AskView+Composer.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA8000000000000000000000 /* Features/Requests/AskView+Composer.swift */; };
+		DA8000000000000000000101 /* Features/Requests/AskView+Answer.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA8000000000000000000001 /* Features/Requests/AskView+Answer.swift */; };
+		DA8000000000000000000102 /* Features/Requests/AskView+Offers.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA8000000000000000000002 /* Features/Requests/AskView+Offers.swift */; };
+		DA8000000000000000000103 /* Features/Requests/AskResultViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA8000000000000000000003 /* Features/Requests/AskResultViews.swift */; };
+		DA8000000000000000000104 /* Features/Requests/OfferDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA8000000000000000000004 /* Features/Requests/OfferDetailView.swift */; };
+		DA8000000000000000000105 /* Features/Requests/BusinessViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA8000000000000000000005 /* Features/Requests/BusinessViews.swift */; };
+		DA8000000000000000000106 /* Features/Requests/VoiceDictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA8000000000000000000006 /* Features/Requests/VoiceDictation.swift */; };
+		DA8000000000000000000107 /* Features/Requests/AskDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA8000000000000000000007 /* Features/Requests/AskDetails.swift */; };
+		DA8000000000000000000108 /* Features/Requests/BookingOutcomeCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA8000000000000000000008 /* Features/Requests/BookingOutcomeCard.swift */; };
+		DA8000000000000000000109 /* Features/Requests/OfferComparisonSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA8000000000000000000009 /* Features/Requests/OfferComparisonSheet.swift */; };
+		DA800000000000000000010A /* Features/Requests/JobRatingForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA800000000000000000000A /* Features/Requests/JobRatingForm.swift */; };
+		DA800000000000000000010B /* Features/Requests/SearchAreaSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA800000000000000000000B /* Features/Requests/SearchAreaSheet.swift */; };
 		D20000000000000000001099 /* Features/Requests/KnowBeforeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000099 /* Features/Requests/KnowBeforeView.swift */; };
 		D40000000000000000001099 /* Features/Requests/LiveChecksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000099 /* Features/Requests/LiveChecksView.swift */; };
 		D50000000000000000001099 /* Features/Now/PlaceDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50000000000000000000099 /* Features/Now/PlaceDiscovery.swift */; };
@@ -138,6 +150,18 @@
 		D20000000000000000000003 /* Features/Requests/RequestModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/RequestModel.swift; sourceTree = "<group>"; };
 		D20000000000000000000004 /* Features/Requests/RequestLocationModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/RequestLocationModel.swift; sourceTree = "<group>"; };
 		D20000000000000000000005 /* Features/Requests/AskView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/AskView.swift; sourceTree = "<group>"; };
+		DA8000000000000000000000 /* Features/Requests/AskView+Composer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Features/Requests/AskView+Composer.swift"; sourceTree = "<group>"; };
+		DA8000000000000000000001 /* Features/Requests/AskView+Answer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Features/Requests/AskView+Answer.swift"; sourceTree = "<group>"; };
+		DA8000000000000000000002 /* Features/Requests/AskView+Offers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Features/Requests/AskView+Offers.swift"; sourceTree = "<group>"; };
+		DA8000000000000000000003 /* Features/Requests/AskResultViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/AskResultViews.swift; sourceTree = "<group>"; };
+		DA8000000000000000000004 /* Features/Requests/OfferDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/OfferDetailView.swift; sourceTree = "<group>"; };
+		DA8000000000000000000005 /* Features/Requests/BusinessViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/BusinessViews.swift; sourceTree = "<group>"; };
+		DA8000000000000000000006 /* Features/Requests/VoiceDictation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/VoiceDictation.swift; sourceTree = "<group>"; };
+		DA8000000000000000000007 /* Features/Requests/AskDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/AskDetails.swift; sourceTree = "<group>"; };
+		DA8000000000000000000008 /* Features/Requests/BookingOutcomeCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/BookingOutcomeCard.swift; sourceTree = "<group>"; };
+		DA8000000000000000000009 /* Features/Requests/OfferComparisonSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/OfferComparisonSheet.swift; sourceTree = "<group>"; };
+		DA800000000000000000000A /* Features/Requests/JobRatingForm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/JobRatingForm.swift; sourceTree = "<group>"; };
+		DA800000000000000000000B /* Features/Requests/SearchAreaSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/SearchAreaSheet.swift; sourceTree = "<group>"; };
 		D20000000000000000000099 /* Features/Requests/KnowBeforeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/KnowBeforeView.swift; sourceTree = "<group>"; };
 		D40000000000000000000099 /* Features/Requests/LiveChecksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/LiveChecksView.swift; sourceTree = "<group>"; };
 		D50000000000000000000099 /* Features/Now/PlaceDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Now/PlaceDiscovery.swift; sourceTree = "<group>"; };
@@ -210,6 +234,18 @@
 			isa = PBXGroup;
 			children = (
 				D20000000000000000000005 /* Features/Requests/AskView.swift */,
+				DA8000000000000000000000 /* Features/Requests/AskView+Composer.swift */,
+				DA8000000000000000000001 /* Features/Requests/AskView+Answer.swift */,
+				DA8000000000000000000002 /* Features/Requests/AskView+Offers.swift */,
+				DA8000000000000000000003 /* Features/Requests/AskResultViews.swift */,
+				DA8000000000000000000004 /* Features/Requests/OfferDetailView.swift */,
+				DA8000000000000000000005 /* Features/Requests/BusinessViews.swift */,
+				DA8000000000000000000006 /* Features/Requests/VoiceDictation.swift */,
+				DA8000000000000000000007 /* Features/Requests/AskDetails.swift */,
+				DA8000000000000000000008 /* Features/Requests/BookingOutcomeCard.swift */,
+				DA8000000000000000000009 /* Features/Requests/OfferComparisonSheet.swift */,
+				DA800000000000000000000A /* Features/Requests/JobRatingForm.swift */,
+				DA800000000000000000000B /* Features/Requests/SearchAreaSheet.swift */,
 				D20000000000000000000099 /* Features/Requests/KnowBeforeView.swift */,
 				D40000000000000000000099 /* Features/Requests/LiveChecksView.swift */,
 				D50000000000000000000099 /* Features/Now/PlaceDiscovery.swift */,
@@ -498,6 +534,18 @@
 			buildActionMask = 2147483647;
 			files = (
 				D20000000000000000001005 /* Features/Requests/AskView.swift in Sources */,
+				DA8000000000000000000100 /* Features/Requests/AskView+Composer.swift in Sources */,
+				DA8000000000000000000101 /* Features/Requests/AskView+Answer.swift in Sources */,
+				DA8000000000000000000102 /* Features/Requests/AskView+Offers.swift in Sources */,
+				DA8000000000000000000103 /* Features/Requests/AskResultViews.swift in Sources */,
+				DA8000000000000000000104 /* Features/Requests/OfferDetailView.swift in Sources */,
+				DA8000000000000000000105 /* Features/Requests/BusinessViews.swift in Sources */,
+				DA8000000000000000000106 /* Features/Requests/VoiceDictation.swift in Sources */,
+				DA8000000000000000000107 /* Features/Requests/AskDetails.swift in Sources */,
+				DA8000000000000000000108 /* Features/Requests/BookingOutcomeCard.swift in Sources */,
+				DA8000000000000000000109 /* Features/Requests/OfferComparisonSheet.swift in Sources */,
+				DA800000000000000000010A /* Features/Requests/JobRatingForm.swift in Sources */,
+				DA800000000000000000010B /* Features/Requests/SearchAreaSheet.swift in Sources */,
 				D20000000000000000001099 /* Features/Requests/KnowBeforeView.swift in Sources */,
 				D40000000000000000001099 /* Features/Requests/LiveChecksView.swift in Sources */,
 				D50000000000000000001099 /* Features/Now/PlaceDiscovery.swift in Sources */,
