@@ -1,0 +1,28 @@
+# Deploy from backend/: fly deploy. Secrets only via `fly secrets set`; none belong in this file.
+app = "plug-api-staging"   # placeholder: owner picks the real app name at `fly apps create`
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  SPRING_PROFILES_ACTIVE = "staging"
+  PLUG_BIND_ADDRESS = "0.0.0.0"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/health/ready"
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "60s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1gb"
