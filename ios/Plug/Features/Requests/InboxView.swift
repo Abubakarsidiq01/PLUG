@@ -1087,7 +1087,9 @@ private struct ProviderRatingsView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
+            // Eager on purpose: two cards and the reviews loaded so far. As a LazyVStack, scrolling
+            // to the end of the page left the app never idle and UI tests timed out waiting for it.
+            VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
                 if sent {
                     PlugNotice(title: "Dispute received", message: "This rating won’t count while we review it.")
                 }

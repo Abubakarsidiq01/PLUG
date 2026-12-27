@@ -1680,10 +1680,18 @@ final class RequestScreenshotTests: XCTestCase {
                 return !candidate.frame.isEmpty
             }, object: element)
         _ = XCTWaiter().wait(for: [settled], timeout: 5)
-        // Page content may scroll beneath the bottom navigation, as on any iOS tab bar, so a
-        // control counts as reachable only when it is hittable and clear of that bar.
+        // Page content may scroll beneath the bottom navigation, as on any iOS tab bar, and
+        // beneath the top navigation bar, which XCTest still reports as hittable; a tap there
+        // lands on the bar. A control counts as reachable only when it is clear of both bars.
         func clear() -> Bool {
             guard element.isHittable else { return false }
+            // Navigation bars end well above 200 pt; skip their queries for anything lower. A tap
+            // lands mid-way down the visible part, so only that point has to clear the bar.
+            let visible = element.frame.intersection(app.frame)
+            if visible.minY < 200 {
+                let top = app.navigationBars.allElementsBoundByIndex.filter { $0.isHittable }.map(\.frame)
+                if top.contains(where: { !$0.contains(element.frame) && visible.midY < $0.maxY }) { return false }
+            }
             let bar = app.buttons["navigation-ask"]
             guard bar.exists, !bar.frame.isEmpty else { return true }
             return element.frame.midY < bar.frame.minY - 4
@@ -1691,15 +1699,18 @@ final class RequestScreenshotTests: XCTestCase {
         for direction in [upward, !upward] {
             for _ in 0..<24 where !clear() {
                 // Keep tall Dynamic Type cards in view instead of flicking past their buttons,
-                // dragging in the trailing paper gutter outside cards and disclosures.
-                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: direction ? 0.73 : 0.3))
+                // dragging in the leading paper gutter outside cards and disclosures. Not the
+                // trailing edge: a press there lands on the visible scroll indicator once its thumb
+                // reaches the start point, and the drag then scrubs the page back to the top.
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: direction ? 0.73 : 0.3))
                 let delta = app.frame.height * (direction ? -0.4 : 0.4)
                 start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: delta)),
                             withVelocity: .slow, thenHoldForDuration: 0.3)
             }
             if clear() { return }
         }
-        XCTAssertTrue(clear(), "Expected control to remain reachable when scrolling")
+        let bar = app.buttons["navigation-ask"]
+        XCTAssertTrue(clear(), "Expected control to remain reachable when scrolling: element \(element.frame) hittable \(element.isHittable), bar \(bar.exists ? "\(bar.frame) hittable \(bar.isHittable)" : "absent"), window \(app.frame)")
     }
     private var lastCapture: Data?
 
