@@ -1,0 +1,13 @@
+{
+  "error": {
+    "code": "conflict",
+    "message": "You already replied to this ask.",
+    "request_id": "req_01H8XK4Q7N",
+    "details": [
+      {
+        "field": "ask_id",
+        "code": "already_replied"
+      }
+    ]
+  }
+}

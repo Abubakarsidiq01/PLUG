@@ -1,0 +1,20 @@
+{
+  "items": [
+    {
+      "ask_id": "nbr_01J9Z6Q3V8M2K4P7R5T1W0XY3B",
+      "service_name": "Pipe repair",
+      "category": "plumbing_minor",
+      "distance_m": 500,
+      "expires_at": "2026-12-27T20:00:00Z",
+      "replied": false
+    },
+    {
+      "ask_id": "nbr_01J9Z6Q3V8M2K4P7R5T1W0XY3C",
+      "service_name": "Lawn mowing",
+      "category": "lawn_care",
+      "distance_m": 2000,
+      "expires_at": "2026-12-27T19:30:00Z",
+      "replied": true
+    }
+  ]
+}

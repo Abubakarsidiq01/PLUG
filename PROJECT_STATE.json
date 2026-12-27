@@ -99,6 +99,7 @@
     "POST /v1/requests/{request_id}/clarifications": "frozen@0.5.0 (merged in PR #35)",
     "GET /v1/requests/{request_id}/offers": "frozen@0.5.0 (merged in PR #35); 0.7.0 merged in PR #46: distance_m and note added, place present only for seed and sms offers; 0.7.2 (branch p3.s11-both-contract-0.7.2, merged in PR #59): portal expires_at = available_at + 15 minutes; proposed for sms offers unless changed before P3.S5",
     "POST /v1/requests/{request_id}/cancel": "frozen@0.5.0 (merged in PR #35); 0.7.0 merged in PR #46: if an offer was selected, the returned RequestResource carries reservation with status canceled",
+    "neighbors (0.14.0: GET/PUT /v1/neighbors/me/preferences, GET /v1/neighbors/me/asks, POST /v1/neighbors/me/asks/{ask_id}/reply, GET /v1/requests/{request_id}/neighbor-replies, POST /v1/requests/{request_id}/neighbor-replies/{reply_id}/accept)": "proposed@0.14.0 (hardened after review: flag-off 404 everywhere, initials after accept, fuzzed distance, 18+ attestation, area limits, price cap, note screening; branch p5.ux1-one-neighbor-contract, flag plug.neighbors.enabled; design docs/design/neighbor-help-v1.md; owner approval needed before code)",
     "POST /v1/asks": "frozen@0.5.0 (merged in PR #35); 0.6.0 own-words requests merged in PR #36; 0.6.1 merged in PR #40: own words only from the model's reading",
     "GET /v1/asks/{ask_id}": "frozen@0.5.0 (merged in PR #35)",
     "POST /v1/asks/{ask_id}/clarifications": "frozen@0.5.0 (merged in PR #35)",
@@ -345,6 +346,7 @@
   ],
   "do_not_touch": [],
   "open_risks": [
+    "Neighbor help contract 0.14.0 proposed; owner approval needed before code.",
     "B6 backend observability is in (private management port 9091, Prometheus, Sentry with scrubber). iOS Sentry is not done: it needs a DSN and an owner decision. Staging must scrape and probe health on the management port, not the public one.",
     "B10 is done: validation history and decisions live in docs/state/history.json. B5 (next_check_at index) is deferred: no cost at local scale; upgrade path is in docs/plans/STRATEGIC_PLAN.md.",
     "tools/run-ios-smoke.sh now writes one result bundle per shard, so a failing shard keeps its screenshots.",
