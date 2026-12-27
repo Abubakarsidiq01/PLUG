@@ -113,7 +113,7 @@ extension AskView {
                     }
                     .animation(.plugSheet(reduceMotion: reduceMotion), value: sending)
                 }
-                    .buttonStyle(PlugButtonStyle(kind: .primary))
+                    .buttonStyle(PlugButtonStyle(kind: .primary, fullWidth: !typeSize.isAccessibilitySize))
                     .accessibilityIdentifier("ask-submit")
                     .accessibilityLabel(sending ? "Sending" : "Ask people nearby")
                     .disabled(model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
