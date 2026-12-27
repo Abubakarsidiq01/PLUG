@@ -41,13 +41,11 @@ extension AskView {
             sortLayout {
                 Text("\(model.offers.count) \(model.offers.count == 1 ? "offer" : "offers")")
                     .plugText(.title2)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1).minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.8)
                 if model.offers.count > 1 {
                     if !typeSize.isAccessibilitySize { Spacer() }
                     if model.offers.count > 2 {
                         Button("Compare offers") { comparingOffers = true }
                             .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
-                            .fixedSize()
                             .accessibilityIdentifier("offers-compare")
                     }
                     Menu {
@@ -58,7 +56,6 @@ extension AskView {
                         Label(offerOrder.rawValue, systemImage: "arrow.up.arrow.down").font(.headline)
                             .foregroundStyle(PlugTokens.Color.brandGreen).frame(minHeight: 44)
                     }
-                    .fixedSize()
                     .accessibilityIdentifier("offers-sort")
                 }
             }

@@ -409,7 +409,7 @@
     "P3.S9: pause_confirm's until is formatted in the supplier's time_zone, or UTC when staff have not recorded one.",
     "P3.S9: GET /v1/admin/messages lists an inbound text from a number with no supplier row by its stored last two digits (V18); one whose sender does not end in two digits (alphanumeric) is left out, because AdminMessage requires phone_masked.",
     "P5.UX1 iOS pass is local on branch p5.ux1-one-ios-audit and not pushed. B18 UI failures are fixed and the 8-test smoke tier passes in 423 s on 2 shards; the full screenshot suite was not rerun after the location-grant and shot-lifetime changes.",
-    "P5.UX1 declutter v1 (less text, fewer duplicate actions on ask, offer and inbox screens) is on branch p5.ux1-one-declutter, not pushed; UI tests not rerun.",
+    "P5.UX1 declutter v1 (less text, fewer duplicate actions on ask, offer and inbox screens) is on branch p5.ux1-one-declutter, not pushed; UI tests not rerun. The offer count header no longer scales or fixes size (lineLimit, minimumScaleFactor, fixedSize): those modifiers froze the offers screen.",
     "Location accuracy refinement (200 m, Near <city> when Precise Location is off) is untested on a real device."
   ],
   "environments": {
