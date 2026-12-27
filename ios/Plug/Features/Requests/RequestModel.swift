@@ -490,7 +490,9 @@ final class RequestModel: ObservableObject {
                 askQuestion = nil
                 offers = []
                 isCached = false
-                errorMessage = "This request is no longer available to your account."
+                // A background or pull refresh of an ask the server dropped is not the user's doing: clear it quietly.
+                // Callers of fail() run inside begin(), so operation is still the one that failed.
+                errorMessage = operation == .read ? nil : "This ask has ended."
             } else if api.code == "conflict" {
                 errorMessage = "This request changed on the server. Refresh to see its current state."
             } else {

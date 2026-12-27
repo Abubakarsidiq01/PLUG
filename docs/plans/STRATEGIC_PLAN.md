@@ -59,6 +59,7 @@ All rows are todo. Tier is sonnet unless noted. Acceptance is the same as Track 
 | A2.7 | Profile hero shows account identity. | PlugApp.swift 719-745 | | no |
 | A2.8 | Activity card tap-to-open. | PlugApp.swift 346, 405 | | no |
 | A2.9 | Tab naming: Home versus Ask. | PlugApp.swift 239, 254 | Naming is a product choice. | yes |
+| A2.10 | A refresh that gets 404 for a vanished ask clears it quietly; an action that gets 404 says "This ask has ended." | RequestModel.swift fail() | DONE 2026-12-27 | no |
 | A2.10 | Tint: espresso, with a brandGreen check for selection. | RootView | | no |
 
 Server fields needed to replace hardcoded numbers in the client. Each needs a contract PR:
