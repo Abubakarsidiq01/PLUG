@@ -1491,6 +1491,32 @@ final class RequestTests: XCTestCase {
         XCTAssertEqual(fineJSON["precision"] as? String, "fine")
     }
 
+    func testRefreshOfVanishedAskClearsItQuietly() async throws {
+        let service = StubRequests()
+        let ranked = try resource("requests.get", "success")
+        let gone = Data(#"{"error":{"code":"not_found","message":"Not found.","request_id":"req_x"}}"#.utf8)
+        service.onCreate = { _, _ in ranked }
+        service.onOffers = { _ in ServiceOfferList(requestId: ranked.requestId, offers: []) }
+        service.onGet = { _ in throw APIError(status: 404, body: gone, requestID: nil) }
+        service.onCancel = { _ in throw APIError(status: 404, body: gone, requestID: nil) }
+        let model = RequestModel(service: service)
+        model.setActive(false)
+        model.text = "Barber"
+        await model.submit(location: location)
+        XCTAssertNotNil(model.askId)
+
+        await model.cancel()
+        XCTAssertEqual(model.errorMessage, "This ask has ended.")
+        XCTAssertNil(model.request)
+
+        model.text = "Barber"
+        await model.submit(location: location)
+        await model.refresh()
+        XCTAssertNil(model.errorMessage)
+        XCTAssertNil(model.request)
+        XCTAssertNil(model.askId)
+    }
+
     func testSelectOfferNotFoundDoesNotLockBookingUnavailable() async throws {
         let service = StubRequests()
         let ranked = try resource("requests.get", "success")
