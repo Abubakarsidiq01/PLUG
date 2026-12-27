@@ -89,7 +89,7 @@ public class RequestService {
             throw ApiException.rateLimited((int) bucket.secondsUntilReset(key, window.length()));
         }
     }
-    void limitCaller(PlugPrincipal caller, String key, int memberMaximum, int guestMaximum) {
+    public void limitCaller(PlugPrincipal caller, String key, int memberMaximum, int guestMaximum) {
         boolean member = caller.hasScope(PlugPrincipal.SCOPE_MEMBER);
         limit(member ? limiter : guestLimiter, key, member ? memberMaximum : guestMaximum);
     }
@@ -479,7 +479,7 @@ public class RequestService {
     /// One query (TrustScore.responsiveness), the same answer inboxItem's MatchStatus gives.
     Responsiveness responsiveness(String provider) { return scores.responsiveness(provider); }
     /// P3.S14: a suspended provider may not offer, decline or answer a reservation (contract 403).
-    private void requireActiveStanding(String provider) {
+    public void requireActiveStanding(String provider) {
         if (jdbc.queryForObject("SELECT count(*) FROM provider_profiles WHERE user_id=? AND standing='suspended'",
                 Integer.class, provider) > 0) {
             throw ApiException.forbidden("This operation is not allowed.");
@@ -518,6 +518,9 @@ public class RequestService {
                 String.class, provider, time(now), provider);
         for (String id : ids) jdbc.queryForList("SELECT id FROM requests WHERE id=? FOR UPDATE", id);
         for (String id : ids) closeOffers(id, provider, now);
+        // A suspended provider is not offered neighbor asks: clear the opt-in and the stored area.
+        // last_area_change_at holds no coordinates and stays, so reinstatement cannot reset the area-change limit.
+        jdbc.update("UPDATE neighbor_preferences SET area=NULL, area_updated_at=NULL, adult_confirmed_at=NULL WHERE user_id=?", provider);
     }
 
     private void closeOffers(String id, String provider, Instant now) {

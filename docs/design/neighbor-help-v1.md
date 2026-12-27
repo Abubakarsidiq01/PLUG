@@ -1,6 +1,6 @@
 # Neighbor help v1
 
-Status: proposed with contract 0.14.0. The owner has not approved it. No code until then.
+Status: Approved by the owner 2026-12-27 with contract 0.14.0.
 
 ## Problem
 
@@ -27,7 +27,7 @@ label. Accepting changes nothing about the request status or any booking.
   (about 1 km) on the server, with `updated_at`. The app sends it on open. An area
   older than 14 days is ignored.
 - Fan-out runs for every live service ask that passes restricted-intent screening.
-  Up to 5 helpers within 3 km, nearest first.
+  Up to 5 helpers within 1 mile (1609 m), nearest first.
 - Excluded: the asker, either side of a block, guests (as helper or asker),
   `licence_required` asks.
 - Caps: each helper at most 3 neighbor asks per hour and 10 per day; each asker at most 3
@@ -86,7 +86,7 @@ Security items. None of these is optional; the flag stays off until each is buil
 - Dedupe the same asker, helper and service within 24 hours.
 - Accept race: a partial unique index (one accepted reply per request) plus a transaction.
 - Scheduled purge: areas older than 14 days; neighbor rows after 30 days.
-- Delete the stored area on opt-out, account deletion and ban.
+- Delete the stored area on opt-out, account deletion and ban (ban = provider suspension; no member ban exists).
 - Never log latitude, longitude, `service_name`, `note` or distance.
 - Never send the note to the model.
 - Safety banner copy is written by the owner. It is not written here.
@@ -121,9 +121,18 @@ Security items. None of these is optional; the flag stays off until each is buil
 
 ## Open questions for the owner
 
-1. Approve the 3 km radius, 5 helpers, 3 per hour and 3 per day caps?
+1. Answered 2026-12-27: approved, 1 mile (1609 m) radius, 5 helpers, caps as listed above (3 per hour and 10 per day per helper, 3 fan-outs per day per asker).
 2. Is a free reply allowed to carry a note with a phone number later (step 5), or
    must all contact stay in-app?
 3. Should the asker be told how many neighbors were asked, or only see replies?
 4. How long after expiry may a helper still reply (current draft: not at all)?
 5. Enable for guests as helpers later, or never?
+
+## Approved copy and allowlist (owner, 2026-12-27)
+
+- Age line: "I’m 18 or older"
+- Toggle: "Help neighbors with small jobs"
+- Caption: "We keep your approximate area, about 1 km, to find asks near you. Turn this off to delete it."
+- Safety banner: "PLUG doesn’t vet neighbors. Meet in public if you can, and nothing is booked until you both agree."
+- `area_change_limited` message: "You can change your area once a day, and by up to 50 km. Try again later."
+- Category allowlist: `handyman`, `lawn_care`, `moving_help`, `tech_support`, `errands`.
