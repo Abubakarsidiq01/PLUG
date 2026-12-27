@@ -1,0 +1,686 @@
+{
+  "_note": "Moved from PROJECT_STATE.json on 2026-12-27 (plan B10). Read-only history.",
+  "latest_validation": {
+    "p7_weekly_review": {
+      "date": "2026-12-19",
+      "results": "Local provider supply, consent consistency and place outcome checks passed. 764 shared checks and 192 browser checks passed. Zero verified beta days. Expansion on hold.",
+      "evidence": "evidence/P7/local-weekly-review.json",
+      "planning": "docs/roadmap/expansion.md"
+    },
+    "p7_local_rehearsal": {
+      "date": "2026-12-19",
+      "results": "Customer and provider booking, daily aggregate checks, 183 browser checks and audited console recovery passed locally. 761 shared checks passed. No verified attendance or spend inferred.",
+      "evidence": "evidence/P7/local-rehearsal-2026-12-19.json",
+      "pending": "Physical iPhone, staging and Apple team unavailable. Keep release gates and ongoing beta monitoring open."
+    },
+    "p6_local_rehearsals": {
+      "date": "2026-12-19",
+      "results": "Fixed worker starvation and false authentication challenges during database timeouts. Local 20 and 60 customer reruns drained submitted work. Pool, webhook and backlog drills passed. 497 backend checks passed plus the opt-in burst. 758 shared checks and 183 browser checks passed.",
+      "evidence": "evidence/P6/",
+      "pending": "Staging performance and rollback, live dependencies, physical devices, release decisions and G3 through G7 remain open."
+    },
+    "p5_internal_retirement": {
+      "date": "2026-12-19",
+      "results": "Member deletion now removes live preferences, cached requests and provider location, schedule and skills. Session revocation and deletion success records roll back with the operation. Provider standing audit records include the prior and resulting states. Passed 126 unit, 10 backend contract and 358 database checks. The optional webhook drill passed separately.",
+      "pending": "No public endpoint. Verified-channel proof, open bookings, historical retention and restore reconciliation remain open."
+    },
+    "p5_routing_recovery": {
+      "date": "2026-12-19",
+      "results": "Local owner recovered a stalled request through the console. Reader denied, one invitation, routed state verified via customer API. Passed 126 unit, 10 backend contract, 356 database, 757 shared contract and 78 browser tests. Separate local simulator checks passed for both booking roles and phone sign-in with development delivery.",
+      "evidence": "evidence/P5/recovery/local-2026-12-19.json",
+      "pending": "Staging recovery, physical device checks, production mail and account deletion remain open."
+    },
+    "local_restore_rehearsal": {
+      "date": "2026-12-19",
+      "evidence": "evidence/P6/local-restore.md",
+      "pending": "G6 staging restore and rollback remain open."
+    },
+    "p5_recovery_contract": {
+      "date": "2026-12-18",
+      "results": "0.12.0 proposes inspection and scoped retry of stalled submissions. 757 shared tests, OpenAPI lint, backend contract tests and web type checking passed.",
+      "pending": "Merged in #95. Repeat the connected recovery drill on staging before accepting G5."
+    },
+    "p5_report_decisions": {
+      "date": "2026-12-18",
+      "results": "Owner report queue and scoped approval pilot. Local checks passed for 126 backend unit tests, 10 contract tests, 354 disposable PostGIS tests, 728 shared contract checks and 69 staff console browser tests across three viewport sizes.",
+      "pending": "Physical and staging verification, real mail and retention remain open. G5 requires separate audited broken-request recovery."
+    },
+    "p5_moderation_contract": {
+      "date": "2026-12-18",
+      "results": "OpenAPI 0.11.0 proposal for owner report review. 728 Node tests, Spectral, backend build, backend contract tests and web type checking passed.",
+      "pending": "Merged in #93. Verify the report pilot with staging mail and separate owner and denied sessions before rollout."
+    },
+    "p5_deletion_cleanup": {
+      "date": "2026-12-14",
+      "results": "Internal member deletion revokes sessions, removes login bindings, clears Scout presence, cancels outstanding Live Check tasks and pauses provider availability. 349 isolated database tests passed after fixture cleanup.",
+      "pending": "Public endpoint disabled. Challenge, historical de-identification, retention, handling open bookings and restoration checks remain open."
+    },
+    "p5_safety_pilot": {
+      "date": "2026-12-14",
+      "results": "Seven account operations behind PLUG_ACCOUNT_SAFETY_ENABLED. 126 backend, 10 contract and 352 isolated database tests passed. All 23 trust tests passed again with canonical retries and redacted reports. 698 Node checks and 106 iOS tests passed, 4 skipped.",
+      "evidence": "evidence/P5/ios/README.md",
+      "pending": "Cross-device block history, remote notification delivery, retention and physical verification. G5 remains open."
+    },
+    "p5_account_openapi": {
+      "date": "2026-12-14",
+      "results": "Proposed 0.10.0 report, block, visibility and notification operations. 698 Node tests, backend contract tests and generated web typecheck passed.",
+      "pending": "Contract merged in #87. Separate deletion and retention review remains open."
+    },
+    "p5_sessions_headers": {
+      "date": "2026-12-14",
+      "results": "106 iOS tests passed, 4 skipped. 126 backend and 10 contract tests passed. Member session listing and remote sign-out use existing APIs. Covered cross-origin restrictions and HTTPS headers locally.",
+      "pending": "Connected two-device revocation, external staging checks and production edge controls."
+    },
+    "p5_local_settings": {
+      "date": "2026-12-14",
+      "results": "105 iOS tests passed, 4 skipped. Settings simulator scenario passed at default and largest Dynamic Type.",
+      "evidence": "evidence/P5/ios/README.md",
+      "pending": "Account API approval, server preferences, report and block, deletion and physical device verification."
+    },
+    "p5_account_contract": {
+      "date": "2026-12-14",
+      "results": "696 Node contract tests passed including account safety examples and rejection cases.",
+      "evidence": "contracts/proposals/p5/account.md",
+      "pending": "Review retention deadlines, guest recovery and legacy standing checks. New account operations remain draft only."
+    },
+    "p5_reputation_history": {
+      "date": "2026-12-14",
+      "results": "19 trust database tests including rate windows, trading loops, badge re-earning and history. Simulator badge and dispute scenario passed. Three Playwright owner viewports and 691 Node contract tests passed.",
+      "evidence": "evidence/P5/ios/verified-provider.png",
+      "pending": "Trusted document and incident sources, reliability evidence, broader abuse tests and final physical checks."
+    },
+    "p5_ratings_pilot": {
+      "date": "2026-12-13",
+      "results": "108 iOS unit and integration tests plus the provider dispute simulator scenario. 125 backend tests, 10 backend contract checks, 15 trust database tests, 691 Node contract checks. Owner decision flow passed in three Playwright viewports.",
+      "evidence": "evidence/P5/ios/README.md",
+      "pending": "Live mail delivery and final physical verification. Private preview only."
+    },
+    "p3_ios_local_booking": {
+      "date": "2026-12-13",
+      "environment": "iOS simulator and local Spring Boot with disposable PostGIS, supplier messaging disabled",
+      "evidence": "evidence/P3/local/README.md",
+      "local_selection_request_id": "req_2c71ef6b-2b5d-4fe4-86d5-30c8cb837138",
+      "local_confirmation_request_id": "p3-3da3fa5d-4a1a-41fd-a628-aee31e45a8b4",
+      "provider_run_selection_request_id": "p3-ba836ff6-b11b-485a-9bea-aea0da05ac66",
+      "provider_run_confirmation_request_id": "req_f79bb9b9-fd3a-4fc0-a3fe-7516a53962a2",
+      "accessibility": "evidence/P3/a11y/README.md",
+      "results": "96 iOS tests, customer and provider booking UIs, booking accessibility audit and 2 backend correlation tests passed. Dynamic Type exceptions recorded.",
+      "remaining": "G3 requires staging, physical device and VoiceOver evidence, owner review and a decision on deferred live SMS."
+    },
+    "date": "2026-09-23",
+    "report": "docs/testing/phase-1-hardening-2026-09-23.md",
+    "device_steps": "docs/runbooks/p1-gate-completion.md",
+    "evidence": "evidence/P1",
+    "environment": "local disposable database; no G1 sign-off",
+    "user_followup": "User photos confirm simulator guest account and successful health/refresh requests. Physical phone shows DNS failure for expired tunnel; Apple entitlement was removed in the working tree, so Apple sign-in remains unavailable. Apple button width constrained to 130–375 points to address the supplied layout warning.",
+    "auth_expansion": {
+      "date": "2026-09-24",
+      "backend_tests": 86,
+      "ios_unit_integration_tests": 38,
+      "ui_scenarios": 3,
+      "live_auth_assertions": 35,
+      "release_device_build": "passed_unsigned",
+      "provider_live_verification": "pending Google client configuration and Twilio credentials; no real SMS sent",
+      "setup": "docs/runbooks/auth-provider-setup.md",
+      "report": "docs/testing/auth-expansion-2026-09-24.md"
+    },
+    "auth_phone_followup": {
+      "date": "2026-09-25",
+      "root_cause": "Two failures: expired quick-tunnel DNS and global JSON maxStringLength=1000 rejecting a real 1180-character Google ID token. Fixed parser limit to match 4096 auth contract; refreshed phone API origin.",
+      "ios_tests": 40,
+      "ui_tests": 5,
+      "phone_build": "Signed update installed and launched on connected iPhone.",
+      "google_live_login": "Live POST /v1/auth/google returned HTTP 201 at 2026-09-25 09:42:30 CDT after the parser fix.",
+      "unavailable_providers": "Apple and SMS actions hidden until explicitly configured. Local test-code mode documented; no real SMS delivery claimed.",
+      "backend_tests": 86,
+      "legal_links": "Bundled Terms, Privacy and Help open offline; private-testing notices explicitly await approved public launch policies."
+    },
+    "branded_auth": {
+      "date": "2026-09-25",
+      "manual_sections": [
+        "9",
+        "10",
+        "11",
+        "16"
+      ],
+      "ios_tests": 40,
+      "ui_scenarios": 6,
+      "design": "design/brand/README.md",
+      "phone_evidence": "evidence/P1/phone/2026-09-25",
+      "simulator_evidence": "evidence/P1/simulator/2026-09-25/branded-auth",
+      "scope": "Native welcome, provider selection, recovery, phone/code controls, legal notices, app icon and launch identity.",
+      "provider_changes": "None; existing Google and guest authentication retained.",
+      "status": "Superseded after user feedback; see blueprint_auth."
+    },
+    "blueprint_auth": {
+      "date": "2026-09-25",
+      "design_source": "PLUG_Production_Master_Manual_v3.docx, Figures 7, 8 and 10",
+      "report": "docs/testing/blueprint-auth-2026-09-25.md",
+      "ui_scenarios": 6,
+      "evidence": "evidence/P1/simulator/2026-09-25/blueprint-auth",
+      "changes": "Centred welcome, redrawn blueprint P mark, local streetscape, Get started/I have an account, generated type sizes, permanent field labels, provider-specific recovery.",
+      "review": "Implementation tested; visual approval remains with the user."
+    },
+    "account_intent_followup": {
+      "date": "2026-09-25",
+      "report": "docs/testing/account-intent-2026-09-25.md",
+      "backend_tests": 90,
+      "ios_tests": 43,
+      "ui_scenarios": 6,
+      "phone_build": "Signed, installed and launched on connected iPhone.",
+      "welcome": "Explicitly approved by user; preserved.",
+      "changes": "Verified existing-account signup offers Sign in; unknown-account sign-in offers Create account. Centered method forms, compact navigation and inline account switch. Expired tunnel replaced.",
+      "regression_database": "plug_auth_regression; isolated from live phone accounts",
+      "phone_evidence": "evidence/P1/phone/2026-09-25/followup",
+      "simulator_evidence": "evidence/P1/simulator/2026-09-25/account-intent",
+      "manual_check": "New duplicate-signup flow with the user’s real Google account still requires their provider interaction."
+    },
+    "tunnel_recovery": {
+      "date": "2026-09-25",
+      "launcher": "tools/run-phone-tunnel.sh",
+      "backend": "Healthy; no restart or account reset required.",
+      "connectivity": "Expired tunnel replaced; Wi-Fi DNS NXDOMAIN confirmed against successful public-DNS HTTPS health check. Phone may need mobile data.",
+      "sleep_prevention": "Temporary idle-sleep assertion tied to tunnel lifetime.",
+      "phone_build": "Signed build passed, installed on connected iPhone.",
+      "ios_tests": 43,
+      "report": "docs/testing/account-intent-2026-09-25.md"
+    },
+    "phase1_pr": {
+      "date": "2026-09-26",
+      "branch": "p1/auth-hardening-and-phone-access",
+      "report": "docs/testing/phase1-pr-readiness-2026-09-25.md",
+      "backend_tests": 98,
+      "web_tests": 39,
+      "phone_evidence": "evidence/P1/phone/2026-09-25/accepted",
+      "live_sms": "Not verified: neither Twilio Messaging Service SID nor sender number is configured.",
+      "gate": "G1 remains open; no signatures inferred.",
+      "ios_tests": 43,
+      "ui_scenarios": 7,
+      "api_walkthrough_assertions": 35
+    },
+    "final_pr_stack": {
+      "date": "2026-09-26",
+      "prs": [
+        27,
+        25,
+        26
+      ],
+      "backend_tests": 108,
+      "web_tests": 69,
+      "bruno_requests": 20,
+      "bruno_assertions": 42,
+      "failures": 0,
+      "g1_passed": false,
+      "record": "docs/testing/phase1-final-integration-2026-09-26.md"
+    },
+    "g1_preparation": {
+      "date": "2026-09-28",
+      "backend_tests": 108,
+      "web_tests": 69,
+      "local_abuse_assertions": 35,
+      "external_checks": 31,
+      "correlated_backend_requests": 16,
+      "physical_build": "signed, installed and launched on paired iPhone",
+      "windows_evidence_pr": 29,
+      "contract_version": "0.2.2",
+      "person_one_authorization": "User explicitly authorized completion work and sign-off on 2026-09-28. Recorded for verified work only; not a claim that G1 passed.",
+      "person_two_evidence": "PR #29 supplies local Windows evidence and explicitly excludes G1 sign-off.",
+      "g1_passed": false,
+      "record": "evidence/P1/checkpoint/2026-09-28/README.md"
+    },
+    "privacy_review": {
+      "date": "2026-09-28",
+      "status": "review_draft_not_published",
+      "source": "User-supplied Plug Privacy Policy.pdf",
+      "text": "docs/legal/plug-privacy-policy-review.md",
+      "confirmed_operator": "Abubakar Bolakale",
+      "confirmed_country": "United States",
+      "confirmed_contact": "privacy@plugapp.com",
+      "minimum_age": 15,
+      "publication_gaps": [
+        "in-app account deletion and verified request handling",
+        "retention/deletion/backup schedules",
+        "teen safeguards",
+        "approved Terms and synchronized consent version"
+      ],
+      "app_consent_version_changed": false
+    },
+    "physical_phone_2026_09_29": {
+      "evidence": "evidence/P1/phone/2026-09-29/README.md",
+      "visually_confirmed": [
+        "Google profile",
+        "guest profile",
+        "welcome screen",
+        "API connectivity"
+      ],
+      "owner_reported_passed": [
+        "Google sign-in",
+        "force-close/reopen",
+        "logout",
+        "guest access"
+      ],
+      "backend_correlated_phone_requests": 2,
+      "g1_passed": false
+    },
+    "pr30_followup": {
+      "date": "2026-09-29",
+      "windows_fix": "Original IBM Plex Sans assets bundled with license; next/font/local removes failing Google font resolver.",
+      "web_production_build": "passed",
+      "web_lint": "passed",
+      "web_browser_tests": 69,
+      "backend_tests": 109,
+      "checkstyle": "passed",
+      "deletion_revocation": "Dedicated two-device test of existing internal service passed; public deletion API/UI and erasure remain pending.",
+      "owner_steps": "docs/runbooks/p1-owner-next-steps.md"
+    },
+    "physical_phone_2026_09_30": {
+      "evidence": "evidence/P1/phone/2026-09-30/README.md",
+      "signed_by": "person_one",
+      "signer_name": "Abubakar Bolakale",
+      "authorization": "Explicit user request to sign off supplied phone evidence and confirmation of VoiceOver",
+      "accepted_scope": [
+        "available Google/guest phone flow",
+        "enlarged text testing",
+        "offline/retry recovery",
+        "VoiceOver (owner attestation)"
+      ],
+      "backend_correlated_requests": 3,
+      "phase2_requested": true,
+      "g1_passed": false
+    },
+    "phase1_scope_amendment": {
+      "date": "2026-09-30",
+      "approved_by": "person_one",
+      "record": "docs/decisions/ADR-008-defer-paid-auth.md",
+      "deferred": [
+        "paid Apple provisioning and physical Apple sign-in",
+        "real SMS delivery"
+      ],
+      "revisit": "Phase 3 planning and before relevant provider activation or external release",
+      "spending_authorized": false
+    },
+    "person_two_joint_acceptance": {
+      "status": "independent_scope_signed_off",
+      "date": "2026-09-30",
+      "pr": 32,
+      "commit": "f0e0287ecf2d41770d4cadc89817b3aba0de6742",
+      "evidence": "evidence/P1/security/person-two-checkpoint-2026-09-30.md",
+      "external_auth_requests": 16,
+      "external_auth_assertions": 31
+    },
+    "starter_legal": {
+      "date": "2026-09-30",
+      "status": "private_test_review_draft",
+      "source": "web/src/content/legal-starter.json",
+      "review_pack": "docs/legal/README.md",
+      "routes": [
+        "/terms",
+        "/privacy",
+        "/support"
+      ],
+      "consent_version_changed": false,
+      "public_launch_approved": false,
+      "validation": {
+        "production_build": "passed",
+        "eslint": "passed",
+        "playwright_tests": 81
+      }
+    },
+    "g1_handoff": {
+      "status": "scoped_private_development_acceptance",
+      "record": "evidence/P1/security/person-one-signoff-2026-09-30.md",
+      "live_rate_limit_checks": 14,
+      "matching_backend_request_ids": 14,
+      "release_approval": false
+    },
+    "bruno_dependency_security": {
+      "date": "2026-09-30",
+      "pr": 33,
+      "fix": "Override js-yaml to 4.3.2 and yaml to 2.9.1 after Bruno 4.2.0 introduced vulnerable transitive versions.",
+      "compatibility_tests": 3,
+      "npm_audit_vulnerabilities": 0,
+      "scope": "Bruno tooling only; no gate or contract status changed."
+    },
+    "phase2_person_two": {
+      "date": "2026-10-01",
+      "branch": "p2.s1-two-fixture-hardening",
+      "status": "local_preparation_passed_contract_approval_pending",
+      "report": "docs/testing/phase2-person-two-hardening-2026-10-01.md",
+      "request_fixtures": 68,
+      "labelled_intent_cases": 42,
+      "static_contract_tests": 127,
+      "backend_non_database_tests": 42,
+      "browser_tests": 81,
+      "bruno_tooling_tests": 3,
+      "web_build": "passed Next.js 16.3.6",
+      "typecheck": "passed",
+      "lint": "passed",
+      "openapi_lint": "passed, zero warnings",
+      "pnpm_audit": "no known vulnerabilities",
+      "g2_passed": false,
+      "authorization": "User explicitly requested Person Two Phase 2 hardening; existing backend wrapper and iOS edits preserved.",
+      "not_verified": [
+        "Live Phase 2 API/Bruno and abuse cases",
+        "Intent adapter accuracy, provider fallback, state-machine/race behavior and audit/no-outreach enforcement",
+        "Windows execution on Person Two machine",
+        "Figma review and physical-device Phase 2 flow",
+        "Connected checkpoint and independent engineer approvals"
+      ]
+    },
+    "phase2_implementation_local": {
+      "date": "2026-10-01",
+      "branch": "p2.s2-all-request-flow",
+      "status": "all_automated_checks_passed_device_running_g2_pending",
+      "fix": "RequestV2Test pinned every Clock bean to 2026-10-01T20:00Z, so sessions were issued already expired against the database now() after 20:15Z and all 7 request tests returned 401. Request code now uses its own RequestClock; identity time is untouched.",
+      "backend_non_database_tests": 49,
+      "backend_database_tests": 77,
+      "static_contract_tests": 132,
+      "live_api_checks": {
+        "passed": 863,
+        "failed": 0,
+        "exchanges": 246,
+        "report": "evidence/P2/security/phase2-live-2026-10-01.json"
+      },
+      "bruno_phase2": {
+        "requests": 39,
+        "tests": 51,
+        "assertions": 63,
+        "failed": 0
+      },
+      "ios_unit_tests": {
+        "executed": 58,
+        "failed": 0,
+        "note": "includes live sign-in against a fresh isolated backend"
+      },
+      "typecheck": "passed",
+      "lint": "passed",
+      "openapi_lint": "passed, zero warnings",
+      "environment": "fresh disposable plug_phase2_qa_rerun database, JAR snapshot on 127.0.0.1:18083, requests_v2 on, no SMS/model provider",
+      "g2_passed": false,
+      "not_verified": [
+        "Physical-device state screenshots and VoiceOver walkthrough",
+        "Device failure/recovery evidence",
+        "Figma review",
+        "Windows execution on Person Two machine",
+        "Contract 0.3.0 approval, connected staging checkpoint and both G2 signatures"
+      ],
+      "report": "docs/testing/phase2-implementation-2026-10-01.md",
+      "automation": {
+        "verify_all": "tools/phase2-verify-all.sh",
+        "phone": "tools/run-phase2-phone.sh",
+        "ui_evidence": "tools/run-phase2-ui-evidence.sh"
+      },
+      "ios_ui_screenshot_tests": {
+        "passed": 2,
+        "screenshots": 18,
+        "evidence": "evidence/P2/simulator/2026-10-01",
+        "source": "synthetic fixture server, not G2 device evidence"
+      },
+      "phone": "Signed Debug build installed and launched on the paired iPhone 13 Pro Max against the isolated backend via Quick Tunnel; guest sign-in 201 and GET /v1/me 200 in the backend log.",
+      "environment_repairs": "Stopped stale 18080/18082 backends; restarted infra-postgres-1 and the 8080 Phase 1 backend (guest sign-in 201)."
+    },
+    "phase2_open_scope_design": {
+      "date": "2026-10-01",
+      "report": "docs/testing/phase2-open-scope-design-2026-10-01.md",
+      "adr": "docs/decisions/ADR-009-open-service-scope.md",
+      "contract": "proposed@0.4.0",
+      "backend": "unit + database (PostGIS, V5, 46-vector dataset) + Checkstyle + JAR passed",
+      "static_contract_tests": {
+        "passed": 135,
+        "failed": 0
+      },
+      "live_api_checks": {
+        "passed": 879,
+        "failed": 0,
+        "exchanges": 250,
+        "report": "evidence/P2/security/phase2-live-2026-10-01.json"
+      },
+      "bruno_phase2": {
+        "requests": 39,
+        "failed": 0
+      },
+      "ios_unit_tests": {
+        "executed": 58,
+        "failed": 0
+      },
+      "website": {
+        "playwright": "81/81 incl. axe at 360/768/1280",
+        "evidence": "evidence/P2/web"
+      },
+      "design_source": "manual §9-§11, §16, Figures 7, 8, 10, 14; invented warm palette reverted",
+      "claude_live": "not tested: no ANTHROPIC_API_KEY configured",
+      "g2_passed": false,
+      "owner_followups": [
+        "Privacy Policy draft says no AI/maps processing; ADR-009 makes that untrue - legal update needed",
+        "Confirm website facts: invite-only, iPhone, United States, free while testing, Ruston demo zone",
+        "Join call-to-action routes to support email; a real interest form needs a backend route"
+      ],
+      "ios_ui_screenshot_tests": {
+        "passed": 2,
+        "screenshots": 20,
+        "evidence": "evidence/P2/simulator/2026-10-01",
+        "source": "synthetic fixture server, not G2 device evidence"
+      },
+      "phone": "Signed blueprint-design build installed and launched on the paired iPhone against the isolated backend via Quick Tunnel."
+    },
+    "phase2_temporary_ui_hardening": {
+      "date": "2026-10-02",
+      "report": "docs/testing/phase2-hardening-ui-experiment-2026-10-02.md",
+      "backend_unit": 55,
+      "backend_database": 82,
+      "contract_tests": 181,
+      "live_api_checks": 972,
+      "bruno_requests": 49,
+      "ios_tests": 65,
+      "web_tests": 81,
+      "web_build": "passed",
+      "ios_screenshot_walks": "default and largest passed; largest repeated after row-layout correction; answered-place source walkthrough passed at both sizes",
+      "status": "local verification; temporary visual design awaiting owner review; G2 not signed",
+      "ios_screenshots": 36,
+      "ios_request_tests_final": 22,
+      "greyscale": "filled and dashed specimens exported and visually checked; independent device review pending",
+      "physical_phone_preview": {
+        "date": "2026-10-02",
+        "device": "paired iPhone 13 Pro Max",
+        "result": "Signed Debug build installed and launched successfully at owner request",
+        "backend": "Local Phase 2 on port 18085 with temporary HTTPS tunnel; requests_v2 enabled",
+        "scope": "Interactive preview only; not a physical-device test matrix or G2 approval"
+      }
+    },
+    "phase2_business_profiles": {
+      "date": "2026-10-02",
+      "report": "docs/testing/phase2-hardening-ui-experiment-2026-10-02.md",
+      "backend_unit": 57,
+      "backend_database": 83,
+      "contract_tests": 182,
+      "live_api_checks": 988,
+      "bruno_requests": 49,
+      "ios_tests": 67,
+      "ios_screenshots": 44,
+      "evidence": "evidence/P2/simulator/2026-10-02/business-final/ (with greyscale/)",
+      "manual": "PLUG_Production_Master_Manual_v4.docx §27.3 Phase 2 amendments; steps P2.S20-P2.S21",
+      "status": "local verification; G2 not signed"
+    },
+    "phase2_custom_skills": {
+      "date": "2026-10-02",
+      "decision": "docs/decisions/ADR-011-provider-described-skills.md",
+      "vocabulary_tags": 115,
+      "backend_unit": 63,
+      "backend_database": 84,
+      "contract_tests": 185,
+      "live_api_checks": 1004,
+      "bruno_requests": 49,
+      "ios_tests": 67,
+      "ios_screenshots": 46,
+      "evidence": "evidence/P2/simulator/2026-10-02/custom-skills/ (with greyscale/)",
+      "status": "local verification; G2 not signed"
+    },
+    "phase2_visual_home": {
+      "date": "2026-10-03",
+      "report": "docs/testing/phase2-quiet-ui-2026-10-02.md",
+      "ui_tests": 2,
+      "text_sizes": [
+        "default",
+        "accessibility XXXL"
+      ],
+      "screenshots": 12,
+      "evidence": "evidence/P2/simulator/2026-10-03/visual-home/",
+      "signed_iphone_build": "passed",
+      "device_install": "Installed and launched paired-device connection build on physical iPhone, 2026-10-03.",
+      "preview_connection": "Working via private CoreDevice paired interface only. Phone source fd64:fdaf:a52::1 reached relay on host fd64:fdaf:a52::2:18086: POST /v1/auth/refresh 200, GET /v1/me 200, GET /v1/providers/me 404 (no profile). No public tunnel opened. Paired addresses may change on reconnection.",
+      "status": "local verification only; G2 remains unsigned",
+      "preview_runtime": {
+        "relay_script": "/tmp/plug-paired-relay.py",
+        "relay_log": "/tmp/plug-paired-relay.log",
+        "backend": "127.0.0.1:18080",
+        "note": "Relay binds only paired IPv6 host address, accepts paired phone plus host self-checks, and retains backend authentication. Keep devices connected. Debug-only local-network permission description added."
+      }
+    },
+    "phase2_direct_skills": {
+      "date": "2026-10-03",
+      "report": "docs/testing/phase2-direct-skills-2026-10-03.md",
+      "backend": "63 unit, 8 contract, 8 focused PostGIS tests passed",
+      "ios": "Direct entry and save passed at normal/largest text; suggestions-failure fallback covered",
+      "phone": "Signed build installed and launched; real phone refresh and account requests returned 200",
+      "connection": "Private paired relay on [fd64:4a1e:3bad::2]:18086 to loopback 18085; held paired connection; no public tunnel",
+      "gate": "G2 remains open"
+    },
+    "phase2_marketplace_preview": {
+      "date": "2026-10-03",
+      "decision": "docs/decisions/ADR-012-marketplace-visual-preview.md",
+      "report": "docs/testing/phase2-marketplace-preview-2026-10-03.md",
+      "status": "temporary preview awaiting owner visual feedback",
+      "ios": "Combined default/largest home, offers, profiles, tab preservation, cancellation and direct-skill flows passed; targeted accessibility refinement rerun passed in 96 seconds",
+      "screenshots": "evidence/P2/simulator/2026-10-03/marketplace/",
+      "phone": "Signed build installed and launched; real device refresh/me returned 200 through private relay",
+      "gate": "G2 remains open"
+    },
+    "phase2_remaining_pages": {
+      "report": "docs/testing/phase2-remaining-pages-2026-10-04.md",
+      "approved_home_and_navigation": "Exact source-section comparison passed; unchanged",
+      "ui_tests": "All six request screenshot methods passed across initial run and targeted reruns. Largest-text walkthrough passed after correcting text replacement in test; final business/Profile/Activity/account test passed at both sizes after adding guest restoration to fixture server.",
+      "final_account_result": "/var/folders/4_/r37l0rj13lg1zdw6nk3l208w0000gn/T/plug-phase2-ui.XQhW7c/ui.xcresult",
+      "screenshots": "evidence/P2/simulator/2026-10-04/results-redesign/",
+      "physical_phone": "Signed build installed and launched; requests and offers returned HTTP 200 over private paired relay.",
+      "gate": "G2 remains open; synthetic screenshots are not live gate evidence."
+    },
+    "phase2_person_one_hardening": {
+      "date": "2026-10-04",
+      "report": "docs/testing/phase2-person-one-hardening-2026-10-04.md",
+      "backend_unit_tests": 65,
+      "backend_database_tests": 88,
+      "static_contract_tests": 185,
+      "live_api_checks": 1008,
+      "live_api_exchanges": 283,
+      "bruno": {
+        "requests": 49,
+        "tests": 64,
+        "assertions": 88
+      },
+      "ios_unit_integration_tests": 67,
+      "backend_recovery_checks": 5,
+      "physical_ui_matrix": "Blocked: valid app profile exists, separate UI runner profile missing; Xcode CLI reports No Accounts despite owner confirming GUI sign-in. Target team/automatic signing aligned; owner following signing steps.",
+      "g2_passed": false,
+      "phone": "Final signed app installed and launched; hardened backend uses immutable JAR and preserved plug_phase2_live database; private relay address automatically rediscovered."
+    },
+    "phase2_device_evidence": {
+      "date": "2026-10-04",
+      "device": "paired iPhone (iPhone14,3)",
+      "walkthroughs": "6 of 6 passed on device and on simulator, default and largest Dynamic Type",
+      "device_screenshots": 60,
+      "ios_tests": 67,
+      "report": "docs/testing/phase2-device-evidence-2026-10-04.md",
+      "fixes": "hidden system tab bar hit-testing, content behind custom bar, bar over keyboard, sign-in tab bounce, Ask field Clear button",
+      "status": "local evidence; G2 not signed"
+    },
+    "p4_place_answers": {
+      "date": "2026-12-13",
+      "environment": "iOS simulator, local API and disposable PostGIS. Synthetic UI fixtures.",
+      "results": "100 iOS tests including all four place prompts against the API, 1 expiry and fallback UI test, 109 backend tests and 634 contract tests passed. No skips.",
+      "evidence": "evidence/P4/ios/README.md",
+      "pending": "Live Check matching, credit issuance and final physical verification"
+    },
+    "p4_rules": {
+      "date": "2026-12-13",
+      "local": "634 contract tests, 6 backend policy tests and web typecheck passed. Simulator unit suite passed 98, skipped 3 live API tests.",
+      "pending": "Historical policy-only run. See p4_local_pilot for integration results."
+    },
+    "p4_local_pilot": {
+      "date": "2026-12-13",
+      "environment": "iOS Simulator, Spring Boot and disposable PostGIS. Dedicated synthetic UI fixtures.",
+      "evidence": "evidence/P4/ios/README.md",
+      "results": "103 iOS tests, 635 contract tests, 115 backend tests, four database tests and the concurrent admission script passed. Simulator coverage includes requester recovery and Scout opt-in, answer, receipt and opt-out.",
+      "pending": "Contract review and merge, APNs entitlement and delivery, web source integration, full abuse review, physical verification. No deployment."
+    },
+    "p4_ask_directory": {
+      "date": "2026-12-13",
+      "environment": "iOS Simulator and local pilot. No external notifications.",
+      "results": "104 iOS tests, 115 backend tests, 10 backend contract tests, 16 database tests and 636 schema tests passed. Web typecheck and both Java style checks passed.",
+      "evidence": "evidence/P4/ios/README.md",
+      "pending": "External CI, contract merge, APNs, full abuse review, final device checks."
+    },
+    "ios_appearance": {
+      "date": "2026-12-19",
+      "scope": "System, Light and Dark in Profile, adaptive branding, circular theme reveal, animated checkmarks and list removals with Reduce Motion support.",
+      "verification": "112 iOS tests, appearance and Scout UI tests, SwiftLint and 798 contract tests passed.",
+      "pending": "Review motion and haptics on physical devices."
+    },
+    "ios_question_alerts": {
+      "date": "2026-12-20",
+      "scope": "Directory places open with a question picker. Explicit search topics carry into the report. Users choose conditions for parking, crowd, wait and opening status. A different topic can be checked while Now manages an active Live Check. Provider setup explains missing fields beside Save.",
+      "verification": "24 distinct simulator journeys passed across local pilot and fixture runs including reruns after fixes. 115 iOS tests, 128 server tests, 362 database tests and 799 contract tests passed. One database drill skipped. SwiftLint clean.",
+      "pending": "Watch checks run on the active page for up to 15 minutes. Free text uses ordinary Ask. Production identity, messaging and physical device checks remain open."
+    },
+    "ios_place_discovery": {
+      "date": "2026-12-20",
+      "scope": "PLUG directory search, category symbols, current request and session summaries, provider editing and hourly trends. No request text sent to Maps. The proposed 0.13.0 pilot endpoint aggregates prior UTC days and suppresses sparse hours.",
+      "verification": "113 iOS tests passed against the local pilot. Ten simulator journeys passed for gym and market reports, search, watch, comparison, branching, Live Checks, provider setup, booking, sorting and cancellation. 799 contract checks, 127 backend tests and 362 database tests passed. The opt-in webhook load drill was skipped.",
+      "pending": "Review the proposed API before rollout and verify on real devices. Historical charts require enough qualifying reports. Alerts run only on the visible detail page. No release flag changes."
+    },
+    "p4_now_comparison": {
+      "date": "2026-12-19",
+      "scope": "Private pilot only. Compare approved branches using existing NOW reports. No new location collection, invitations or credit writes from comparison.",
+      "results": "111 iOS tests against the disposable pilot, 127 backend tests, 362 isolated database tests, 764 shared contract checks and 192 browser tests passed. Simulator comparison, start and stop, unverified fallback and Scout credit passed.",
+      "evidence": "evidence/P4/ios/README.md",
+      "pending": "Release flag remains off. See docs/roadmap/now-visit-planning.md for source, staging, device and consent checks."
+    },
+    "p4_web_and_safety": {
+      "date": "2026-12-13",
+      "environment": "Local API and disposable PostGIS, simulator, synthetic web source. External feed off.",
+      "results": "105 iOS tests and three UI scenarios passed. 118 backend tests, 10 backend contract tests, 18 database tests and 640 schema tests including P5 draft checks passed.",
+      "evidence": "evidence/P4/ios/README.md",
+      "pending": "G4 remains open. Required CI, catalog review, live data source, APNs, admin NOW monitor, full abuse review and final two-phone verification."
+    }
+  },
+  "decisions": {
+    "final-device-verification": {
+      "date": "2026-12-13",
+      "accepted_by": "owner",
+      "title": "Continue to Phase 4 now. Run physical iPhone checks together after development.",
+      "checklist": "docs/FINAL_DEVICE_CHECKS.md",
+      "open_gate": "G3 remains unsigned. Carry staging, device, VoiceOver and live SMS decisions forward."
+    },
+    "ADR-009": {
+      "date": "2026-10-01",
+      "title": "Any lawful service, Claude extraction, nearby-business discovery",
+      "file": "docs/decisions/ADR-009-open-service-scope.md",
+      "accepted_by": "owner"
+    },
+    "P3.S13-trust-score-v1": {
+      "date": "2026-11-17",
+      "accepted_by": "owner",
+      "title": "Trust score v1 and standing, honest v1 rules",
+      "rules": [
+        "Completion = completed jobs / confirmed bookings for that provider. A booking counts as confirmed once the provider confirmed it; asker cancellations are excluded from the denominator because the schema has no cancel actor; provider release or timeout before confirmation is not a booking. Evidence minimum 3 confirmed bookings, else null.",
+        "Responsiveness = answered (offer or decline) / (answered + silent); open matches still inside respond_by are excluded. Evidence minimum 5 matches, else null.",
+        "Reliability = null with basis 0 until on-time and price evidence exists (Phase 5 reviews). Never faked.",
+        "Standing = 100 while active, 0 while suspended; basis = days since the provider profile was created or last standing change.",
+        "Overall value = weighted mean over non-null components, completion 25, reliability 15, responsiveness 10, standing 10 (customer_rating null until Phase 5). No recency weighting in v1.",
+        "Fewer than 3 completed jobs is ProviderScore state new with completed_jobs and no value, never 0; match ranking keeps a neutral default for New.",
+        "Every score change is logged with its cause in score_history. Standing control is owner-only through listProviders and setProviderStanding."
+      ],
+      "code": "backend/src/main/java/app/plug/request/TrustScore.java",
+      "amended": "2026-11-23: a confirmed booking counts in the completion denominator only once its outcome is known (completed); one still in progress does not. Suspending also sets accepting false and reinstating leaves it false (fixture admin.providers.standing/suspended.json). Asker cancellations stay out of the denominator as decided on 2026-11-17: cancel clears confirmed_at, so a confirmed-then-canceled booking cannot be told apart and no cancel actor is stored."
+    }
+  }
+}
