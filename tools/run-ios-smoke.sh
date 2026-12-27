@@ -81,10 +81,11 @@ index=0
 runs=''
 for sim in $sims; do
     index=$((index + 1))
+    rm -rf "${TMPDIR:-/tmp}/plug-smoke-$index.xcresult"
     only=$(printf '%s\n' "$tests" | sed -n "${index}p" | tr ' ' '\n' | sed "s|^.|-only-testing:$suite/&|" | tr '\n' ' ')
     # shellcheck disable=SC2086
     TEST_RUNNER_PLUG_FIXTURE_URL=http://127.0.0.1:$((18083 + index)) xcodebuild test-without-building \
-        -project ios/Plug.xcodeproj -scheme Plug -destination "id=$sim" $only $sign \
+        -project ios/Plug.xcodeproj -scheme Plug -destination "id=$sim" $only $sign -resultBundlePath "${TMPDIR:-/tmp}/plug-smoke-$index.xcresult" \
         >"${TMPDIR:-/tmp}/plug-smoke-test-$index.log" 2>&1 &
     runs="$runs $!"
 done
@@ -95,5 +96,5 @@ for run in $runs; do
     wait "$run" || { status=1; grep -E 'error:|Test Case.*failed|Executed [0-9]+ tests' "${TMPDIR:-/tmp}/plug-smoke-test-$index.log" | tail -8 >&2; }
 done
 
-echo "Smoke tier took $(($(date +%s) - start)) s (exit $status). Logs: ${TMPDIR:-/tmp}/plug-smoke-test-*.log"
+echo "Smoke tier took $(($(date +%s) - start)) s (exit $status). Logs: ${TMPDIR:-/tmp}/plug-smoke-test-*.log Results: ${TMPDIR:-/tmp}/plug-smoke-[0-9].xcresult"
 exit "$status"
