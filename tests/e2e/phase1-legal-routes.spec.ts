@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-// P1.S1 (P1-TWO.md): public Privacy, Terms and Support route shells. They are
+// P1.S1 (archive/P1-TWO.md): public Privacy, Terms and Support route shells. They are
 // public, honest placeholders until the final legal text is approved, and they
 // must never sit behind the admin redirect.
 

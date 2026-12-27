@@ -1,6 +1,6 @@
 # P7 · One-zone beta launch · web, admin and QA
 
-[Person One](../OWNERSHIP.md) owns both the [main](P7-ONE.md) and [supporting](P7-TWO.md) checklists. Use the main checklist for state tokens. Read PROJECT_STATE.json and manual §27.8 before starting. Retain Windows CI coverage and [physical device verification](../FINAL_DEVICE_CHECKS.md).
+[Person One](../../OWNERSHIP.md) owns both the [main](../P7-ONE.md) and [supporting](P7-TWO.md) checklists. Use the main checklist for state tokens. Read PROJECT_STATE.json and manual §27.8 before starting. Retain Windows CI coverage and [physical device verification](../../FINAL_DEVICE_CHECKS.md).
 
 **Outcome this phase must reach**
 The daily smoke transaction passes, every incident has a runbook and an owner, no silent database edits occur, and expansion happens only on evidence.
@@ -22,7 +22,7 @@ pnpm --filter @plug/web lint
 pnpm --filter @plug/web test:e2e
 ```
 
-Run the [daily local rehearsal](../runbooks/daily-review.md) with `./tools/local-beta-check.sh`. Keep local fixtures separate from staging and release evidence.
+Run the [daily local rehearsal](../../runbooks/daily-review.md) with `./tools/local-beta-check.sh`. Keep local fixtures separate from staging and release evidence.
 
 ## 2. Your steps
 
@@ -114,4 +114,4 @@ Store everything under `evidence/P7/`:
 Read `PROJECT_STATE.json` and confirm the current phase, step, owner and next
 accepted task before making changes. Propose contract changes before adding fields, endpoints, enums or error
 codes. Record verification, outstanding work and assumptions in the PR.
-Follow [the contributor workflow](../CONTRIBUTOR_WORKFLOW.md).
+Follow [the contributor workflow](../../CONTRIBUTOR_WORKFLOW.md).

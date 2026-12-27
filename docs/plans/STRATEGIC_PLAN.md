@@ -86,7 +86,7 @@ Status is "todo" for every row. Tier is shown in the row.
 | B8 | ios | L | sonnet | Split AskView.swift (2,796 lines) into files of 600 lines or less. No behaviour change. Unit and screenshot tests unchanged. | no |
 | B9 | ios | M | sonnet | Same split for PlugApp.swift (1,171 lines) and InboxView.swift (1,291 lines). | no |
 | B10 | docs | S | haiku | PROJECT_STATE.json (101 KB) drops under 10 KB. gate_log, latest_validation and decisions move to docs/state/history.json. gate_log is owner-only under CLAUDE.md rule 8, so the owner must approve this move. | yes |
-| B11 | docs | S | haiku | Archive the 8 *-TWO.md phase files, which contradict docs/OWNERSHIP.md. Prune stale open_risks. Add ios/Plug/Features/README.md mapping screens to files. Add per-package READMEs in backend/app/plug. | no |
+| B11 | docs | S | haiku | Archive the 8 *-TWO.md phase files, which contradict docs/OWNERSHIP.md. Prune stale open_risks. Add ios/Plug/Features/README.md mapping screens to files. Add per-package READMEs in backend/app/plug. DONE 2026-12-27: TWO files in docs/phases/archive/, 4 resolved open_risks removed, Features and package READMEs added. | no |
 | B12 | backend | M | sonnet | Split the request package (60 files) into request/, supply/sms/, livecheck/, reputation/ and admin/. Moves only. `./dev check contractTest` passes. | no |
 | B13 | backend | S | haiku | ReputationWorker.java:22-31 refreshes only providers with new evidence. A unit test covers it. | no |
 | B14 | backend | S | haiku | A scheduled sweep deletes request_idempotency rows past TTL. RequestService.java:834 deletes them lazily today. A test covers it. | yes if the schema changes (migration) |

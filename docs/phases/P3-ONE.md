@@ -13,7 +13,7 @@
 | **Owner** | Person One, all project areas under [the current policy](../OWNERSHIP.md) |
 | **Priority** | iOS and its APIs first, then web and admin |
 | **Manual section** | §27.4 |
-| **Additional work** | `docs/phases/P3-TWO.md` remains a checklist for Person One |
+| **Additional work** | `docs/phases/archive/P3-TWO.md` remains a checklist for Person One |
 
 **Outcome this phase must reach**
 A matched provider receives the request in their own inbox, sends a real offer with a price and a time, and the asker chooses between real offers that carry a score. On the SMS side: an app request reaches an opted-in supplier by text, a real reply becomes one validated offer, and a selected offer becomes a reservation that only a supplier event can confirm.

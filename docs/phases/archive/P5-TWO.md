@@ -1,12 +1,12 @@
 # Phase 5 · Admin, web and verification
 
-[Person One](../OWNERSHIP.md) owns this work as a single developer. Prioritize the iOS experience and the services it requires. Use [the main checklist](P5-ONE.md) for state tokens and [the supporting checklist](P5-TWO.md) for web and admin work. Run physical iPhone checks during [final verification](../FINAL_DEVICE_CHECKS.md).
+[Person One](../../OWNERSHIP.md) owns this work as a single developer. Prioritize the iOS experience and the services it requires. Use [the main checklist](../P5-ONE.md) for state tokens and [the supporting checklist](P5-TWO.md) for web and admin work. Run physical iPhone checks during [final verification](../../FINAL_DEVICE_CHECKS.md).
 
 Manual §27.6 requires working ratings, per-skill scores and a sustained badge. For G5, recover a deliberately broken request through the audited admin UI. Record the actor, reason, before and after states without direct database access.
 
 ## 0. Contract and existing work
 
-Start with the [P5.S1 draft](../../contracts/proposals/p5/README.md). Verify the existing ADR-013 staff roles, MFA, revocation, consent history, audit protections and v1 score logic before extending them. Include report, block, suspension, notification, deletion, retention, flag and recovery operations. Version the score response and define ratings, per-skill thresholds, holds, disputes and badge reset rules. Keep the required pull request and CI checks in place before enabling any new operations.
+Start with the [P5.S1 draft](../../../contracts/proposals/p5/README.md). Verify the existing ADR-013 staff roles, MFA, revocation, consent history, audit protections and v1 score logic before extending them. Include report, block, suspension, notification, deletion, retention, flag and recovery operations. Version the score response and define ratings, per-skill thresholds, holds, disputes and badge reset rules. Keep the required pull request and CI checks in place before enabling any new operations.
 
 ## 1. Environment
 

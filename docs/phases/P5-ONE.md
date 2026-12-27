@@ -1,6 +1,6 @@
 # Phase 5 · iOS, trust, safety and account controls
 
-[Person One](../OWNERSHIP.md) owns this work as a single developer. Prioritize the iOS experience and the services it requires. Use [the main checklist](P5-ONE.md) for state tokens and [the supporting checklist](P5-TWO.md) for web and admin work. Run physical iPhone checks during [final verification](../FINAL_DEVICE_CHECKS.md).
+[Person One](../OWNERSHIP.md) owns this work as a single developer. Prioritize the iOS experience and the services it requires. Use [the main checklist](P5-ONE.md) for state tokens and [the supporting checklist](archive/P5-TWO.md) for web and admin work. Run physical iPhone checks during [final verification](../FINAL_DEVICE_CHECKS.md).
 
 Manual §27.6 requires working ratings, per-skill scores and a sustained badge. For G5, recover a deliberately broken request through the audited admin UI. Record the actor, reason, before and after states without direct database access.
 

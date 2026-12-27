@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-// Phase 0 baseline (manual.docx P0.S4 / P0-TWO.md): the public shell loads,
+// Phase 0 baseline (manual.docx P0.S4 / archive/P0-TWO.md): the public shell loads,
 // and the protected admin route redirects when unauthenticated. Runs across
 // the mobile/tablet/desktop projects declared in web/playwright.config.ts.
 

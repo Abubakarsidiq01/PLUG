@@ -28,7 +28,7 @@ are recorded in [ADR-005](../decisions/ADR-005-phase0-windows-automation-handoff
    running in another terminal. Complete the documented browser test command.
 4. Review `contracts/openapi.yaml`, `contracts/examples/` and `fixtures/` with
    Person One. Record your actual agreement; nobody has signed for you.
-5. Start [P1-TWO](../phases/P1-TWO.md) only after the state has advanced to P1
+5. Start [P1-TWO](../phases/archive/P1-TWO.md) only after the state has advanced to P1
    and the Phase 1 contract is agreed. The existing login placeholder must not
    become a client-only authorization check.
 

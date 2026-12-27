@@ -6,7 +6,7 @@ remains off, and G2 is not signed. The user authorized this Person Two work on t
 Mac; this is not independent Person Two sign-off or Windows evidence.
 
 Source: PLUG Production Master Manual v3, §§7.1–7.2, 19.5–19.6 and 27.3,
-`docs/phases/P2-TWO.md`, `PROJECT_STATE.json`, and `contracts/openapi.yaml`.
+`docs/phases/archive/P2-TWO.md`, `PROJECT_STATE.json`, and `contracts/openapi.yaml`.
 Work branch: `p2.s1-two-fixture-hardening`, based on the existing contract proposal.
 
 ## Findings addressed

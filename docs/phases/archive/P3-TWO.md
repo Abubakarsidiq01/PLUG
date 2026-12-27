@@ -1,6 +1,6 @@
 # P3 · Additional verification and web checklist
 
-Person One owns this work under [the current ownership policy](../OWNERSHIP.md). Earlier staffing assignments below are historical. Complete the iOS flows first.
+Person One owns this work under [the current ownership policy](../../OWNERSHIP.md). Earlier staffing assignments below are historical. Complete the iOS flows first.
 
 **Manual section** §27.4
 
@@ -11,7 +11,7 @@ A matched provider receives the request in their own inbox, sends a real offer w
 > businesses that prefer text, and the in-app inbox for individual providers, who are the
 > point of the product. Both produce the same validated Offer, under one combined fan-out
 > ceiling, and providers get trust score v1. The contract is
-> [0.7.0](../../contracts/CHANGELOG.md), proposed in P3.S1.
+> [0.7.0](../../../contracts/CHANGELOG.md), proposed in P3.S1.
 
 **Why it matters**
 Phase 3 was already the supplier phase. It now carries two channels instead of one. It also touches real people's phones. Every control here — consent, fan-out caps, STOP handling, signature verification, idempotency — exists because getting it wrong means texting a real business that never agreed to hear from you.
@@ -46,7 +46,7 @@ pnpm --filter @plug/web dev          # http://localhost:3000
 pnpm --filter @plug/web test:e2e
 ```
 
-For the database, backend and Bruno CLI, follow [Windows onboarding](../onboarding/windows.md).
+For the database, backend and Bruno CLI, follow [Windows onboarding](../../onboarding/windows.md).
 There is no standing staging URL; use the current checkpoint tunnel as described in
 `tests/api/environments/README.md`.
 
@@ -174,4 +174,4 @@ Store everything under `evidence/P3/`:
 Read `PROJECT_STATE.json` and confirm the current phase, step, owner and next
 accepted task before making changes. Propose contract changes before adding fields, endpoints, enums or error
 codes. Record verification, outstanding work and assumptions in the PR.
-Follow [the contributor workflow](../CONTRIBUTOR_WORKFLOW.md).
+Follow [the contributor workflow](../../CONTRIBUTOR_WORKFLOW.md).

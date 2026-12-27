@@ -1,6 +1,6 @@
 # P6 · Beta hardening and release readiness · web, admin and QA
 
-[Person One](../OWNERSHIP.md) owns both the [main](P6-ONE.md) and [supporting](P6-TWO.md) checklists. Use the main checklist for state tokens. Read PROJECT_STATE.json and manual §27.7 before starting. Retain Windows CI coverage and [physical device verification](../FINAL_DEVICE_CHECKS.md).
+[Person One](../../OWNERSHIP.md) owns both the [main](../P6-ONE.md) and [supporting](P6-TWO.md) checklists. Use the main checklist for state tokens. Read PROJECT_STATE.json and manual §27.7 before starting. Retain Windows CI coverage and [physical device verification](../../FINAL_DEVICE_CHECKS.md).
 
 **Outcome this phase must reach**
 Backup restore proven, rollback rehearsed, load and dependency-failure drills passed, the full security and accessibility sweep clean, and zero open critical or high findings without a dated exception.
@@ -41,7 +41,7 @@ you go, and open one pull request per step or per small group of related steps.
 
 ---
 
-Local verification on December 19, 2026 covered [192 Playwright checks and a local Lighthouse comparison](../../evidence/P6/web-readiness.md) on mobile, tablet and desktop. The metadata and link checks also passed against an isolated build with an HTTPS example origin. See [web configuration](../../web/README.md#public-metadata). Field performance remains open. Confirm the approved origin on the public deployment before launch.
+Local verification on December 19, 2026 covered [192 Playwright checks and a local Lighthouse comparison](../../../evidence/P6/web-readiness.md) on mobile, tablet and desktop. The metadata and link checks also passed against an isolated build with an HTTPS example origin. See [web configuration](../../../web/README.md#public-metadata). Field performance remains open. Confirm the approved origin on the public deployment before launch.
 
 ## 3. Owner review
 
@@ -128,4 +128,4 @@ Store everything under `evidence/P6/`:
 Read `PROJECT_STATE.json` and confirm the current phase, step, owner and next
 accepted task before making changes. Propose contract changes before adding fields, endpoints, enums or error
 codes. Record verification, outstanding work and assumptions in the PR.
-Follow [the contributor workflow](../CONTRIBUTOR_WORKFLOW.md).
+Follow [the contributor workflow](../../CONTRIBUTOR_WORKFLOW.md).

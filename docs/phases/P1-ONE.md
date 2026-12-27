@@ -14,7 +14,7 @@
 | **Your directories** | `/backend, /ios, /infra, /db` |
 | **You never** | nothing is off-limits, but /web, /tests, /fixtures and /design belong to Person Two — request changes there rather than making them |
 | **Manual section** | §27.2 |
-| **Other lane** | `docs/phases/P1-TWO.md` |
+| **Other lane** | `docs/phases/archive/P1-TWO.md` |
 
 **Outcome this phase must reach**
 A real user signs in with Apple on a real device, the session survives a relaunch, logout revokes the session server-side, and no token appears in any log.
