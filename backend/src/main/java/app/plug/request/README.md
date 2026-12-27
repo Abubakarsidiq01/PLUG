@@ -1,12 +1,16 @@
 # request
 
-Asks, requests, matching, offers, reservations, providers, suppliers, SMS, reputation and admin inspection. The largest package.
+Asks, requests, matching, offers, reservations and providers.
 
-- Entry controllers: `AskController` (`/v1/asks`), `RequestV2Controller` (`/v1/requests`, `/v1/bookings`), `ReservationController`, `ProviderController`, `LiveCheckController`, `SupplierController`, `TwilioWebhookController`.
-- Rules: `RequestService`, `AskService`, `MatchService`, `ReservationService`, `ProviderService`, `SupplierService`, `RequestStateMachine`.
+Split out of this package into siblings (they call each other, so shared members are public):
+- `supply.sms`: SMS fan-out, Twilio webhook, `OutboundSmsWorker`, `SmsGateway` with `TwilioSmsGateway` or `SimulatorSmsGateway`, `SupplierController`, `SupplierService`.
+- `livecheck`: `LiveCheckController`, `LiveCheckPolicy`, `LivePlaceReader`, `PlaceWebFeed`.
+- `reputation`: `TrustScore`, `ReputationV2`, `ReputationLedger`, `ReputationWorker`, ratings.
+- `admin`: `Admin*` controllers and services, `*ModerationController`.
+
+- Entry controllers: `AskController` (`/v1/asks`), `RequestV2Controller` (`/v1/requests`, `/v1/bookings`), `ReservationController`, `ProviderController`.
+- Rules: `RequestService`, `AskService`, `MatchService`, `ReservationService`, `ProviderService`, `RequestStateMachine`.
 - Model output: `IntentAdapter`, `ClaudeIntentProvider`, `RestrictedIntentPolicy`, `SkillVocabulary`.
-- Background: `RequestWorker` (scheduled), `OutboundSmsWorker`, `ReputationWorker`.
-- SMS: `SmsGateway` with `TwilioSmsGateway` or `SimulatorSmsGateway`.
-- Staff routes: `Admin*Controller`, `*ModerationController`.
+- Background: `RequestWorker` (scheduled).
 
-Imports `foundation`, `identity` and `security`. Nothing imports it back.
+Imports `foundation`, `identity` and `security`, and the sibling packages above.

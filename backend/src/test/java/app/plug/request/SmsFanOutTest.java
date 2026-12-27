@@ -1,5 +1,12 @@
 package app.plug.request;
 
+import app.plug.request.MatchService;
+import app.plug.request.RequestClock;
+import app.plug.request.RequestService;
+
+import app.plug.supply.sms.OutboundSmsWorker;
+import app.plug.supply.sms.SupplierPhones;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 

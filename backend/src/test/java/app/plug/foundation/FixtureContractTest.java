@@ -1,5 +1,7 @@
 package app.plug.foundation;
 
+import app.plug.reputation.ReputationV2;
+
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;

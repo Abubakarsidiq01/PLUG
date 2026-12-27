@@ -1,5 +1,7 @@
 package app.plug.request;
 
+import app.plug.foundation.ApiException;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;

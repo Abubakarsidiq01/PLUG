@@ -1,5 +1,7 @@
 package app.plug.request;
 
+import app.plug.admin.AdminInspection;
+
 import app.plug.foundation.ApiException;
 import app.plug.foundation.FixedWindowLimiter;
 import app.plug.request.ProviderPayloads.AvailabilityWindow;
@@ -170,7 +172,7 @@ public class ProviderService {
     /// already requires the admin scope and a completed second factor; the role is checked here, against
     /// the staff account, as StaffAccounts checks it for staff management. The per-staff limit runs
     /// first, so a non-owner session cannot make unlimited 403 calls, and before any id lookup.
-    void requireOwner(PlugPrincipal caller, String bucket, int limit) {
+    public void requireOwner(PlugPrincipal caller, String bucket, int limit) {
         if (caller == null) throw ApiException.unauthenticated("Sign in to continue.");
         requests.limit(adminLimiter, bucket + ":" + caller.userId(), limit);
         if (jdbc.queryForObject("SELECT count(*) FROM staff_accounts WHERE user_id=? AND role='owner' AND status='active'",
@@ -181,7 +183,7 @@ public class ProviderService {
 
     /// Newest first, with the same opaque cursors as the other admin pages. Each read is audited. The
     /// controller has checked the owner.
-    AdminInspection.Page<ProviderPayloads.AdminProvider> list(PlugPrincipal caller, String cursor, int limit) {
+    public AdminInspection.Page<ProviderPayloads.AdminProvider> list(PlugPrincipal caller, String cursor, int limit) {
         audit(caller, "admin.read", "providers", "list", null);
         String[] after = cursor == null ? null : AdminInspection.decode(cursor, 2);
         List<String> ids = after == null
@@ -221,7 +223,7 @@ public class ProviderService {
     /// Suspends or reinstates a provider (P3.S14). Suspending withdraws their live offers and releases
     /// their pending reservations first, then the standing changes, the score is recomputed and the
     /// decision is audited with its reason, all in one transaction. The controller has checked the owner.
-    ProviderPayloads.AdminProvider setStanding(PlugPrincipal caller, String userId, String standing, String reason) {
+    public ProviderPayloads.AdminProvider setStanding(PlugPrincipal caller, String userId, String standing, String reason) {
         return transaction.execute(ignored -> {
             // Take the same account lock as deletion and provider writes, then read the
             // latest committed standing. A concurrent suspension may have finished while waiting.
@@ -251,7 +253,7 @@ public class ProviderService {
         });
     }
 
-    ProviderPayloads.AdminProvider setLicenceVerified(PlugPrincipal caller, String userId, boolean verified, String reason) {
+    public ProviderPayloads.AdminProvider setLicenceVerified(PlugPrincipal caller, String userId, boolean verified, String reason) {
         return transaction.execute(ignored -> {
             if (!userId.matches("usr_[A-Za-z0-9-]{1,60}") || jdbc.queryForList(
                     "SELECT id FROM users WHERE id=? AND status='active' FOR UPDATE", userId).isEmpty()) {
@@ -294,7 +296,7 @@ public class ProviderService {
                 reason, org.slf4j.MDC.get("request_id"));
     }
 
-    static int minutes(String clockText) {
+    public static int minutes(String clockText) {
         if (clockText.equals("24:00")) return 1440;
         return Integer.parseInt(clockText.substring(0, 2)) * 60 + Integer.parseInt(clockText.substring(3));
     }
