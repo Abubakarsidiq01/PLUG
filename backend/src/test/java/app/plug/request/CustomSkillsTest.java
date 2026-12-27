@@ -57,4 +57,16 @@ class CustomSkillsTest {
         }
         assertEquals(List.of(), refused);
     }
+
+    @Test
+    void genericSingleWordSkillsAreRejected() {
+        var skills = new CustomSkills(null);
+        var vocab = SkillVocabulary.load();
+        for (String vague : List.of("cleaning", "repair", "painting", "delivery", "tutor")) {
+            var error = org.junit.jupiter.api.Assertions.assertThrows(
+                    app.plug.foundation.ApiException.class,
+                    () -> skills.prepare(List.of(vague), vocab));
+            assertEquals("validation_failed", error.code());
+        }
+    }
 }

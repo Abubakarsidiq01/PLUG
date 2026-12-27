@@ -116,7 +116,12 @@ public class ProviderService {
                     VALUES (?,?,ST_SetSRID(ST_MakePoint(?,?),4326)::geography,?,?,?,?,?,?)
                     ON CONFLICT (user_id) DO UPDATE SET travel_radius_m=EXCLUDED.travel_radius_m,
                         base_location=EXCLUDED.base_location, location_precision=EXCLUDED.location_precision,
-                        time_zone=EXCLUDED.time_zone, accepting=EXCLUDED.accepting, licence_ref=EXCLUDED.licence_ref,
+                        time_zone=EXCLUDED.time_zone, accepting=EXCLUDED.accepting,
+                        licence_verified_at=CASE WHEN provider_profiles.licence_ref IS DISTINCT FROM EXCLUDED.licence_ref
+                            THEN NULL ELSE provider_profiles.licence_verified_at END,
+                        licence_verified_by=CASE WHEN provider_profiles.licence_ref IS DISTINCT FROM EXCLUDED.licence_ref
+                            THEN NULL ELSE provider_profiles.licence_verified_by END,
+                        licence_ref=EXCLUDED.licence_ref,
                         updated_at=EXCLUDED.updated_at
                     """, caller.userId(), setup.travelRadiusM(), location.longitude(), location.latitude(),
                     location.precision(), setup.timeZone(), setup.accepting() == null || setup.accepting(),
@@ -153,11 +158,12 @@ public class ProviderService {
                 (rs, n) -> new AvailabilityWindow(rs.getString(1), clockText(rs.getInt(2)), clockText(rs.getInt(3))), userId);
         var score = requests.scores.compute(userId);
         return jdbc.queryForObject("SELECT travel_radius_m,time_zone,accepting,licence_ref IS NOT NULL AS licensed,"
-                + "created_at,business FROM provider_profiles WHERE user_id=?", (rs, n) -> new ProviderProfile(userId,
-                skills, rs.getInt("travel_radius_m"), availability, rs.getString("time_zone"), rs.getBoolean("accepting"),
-                rs.getBoolean("licensed"), score.score(), score.breakdown(), score.standing(),
-                rs.getTimestamp("created_at").toInstant(), BusinessProfiles.read(rs.getString("business")),
-                customSkills.labels(userId)), userId);
+                + "licence_verified_at IS NOT NULL AS licence_verified,created_at,business FROM provider_profiles WHERE user_id=?",
+                (rs, n) -> new ProviderProfile(userId, skills, rs.getInt("travel_radius_m"), availability,
+                        rs.getString("time_zone"), rs.getBoolean("accepting"), rs.getBoolean("licensed"),
+                        rs.getBoolean("licence_verified"), score.score(), score.breakdown(), score.standing(),
+                        rs.getTimestamp("created_at").toInstant(), BusinessProfiles.read(rs.getString("business")),
+                        customSkills.labels(userId)), userId);
     }
 
     /// Contract 0.7.0 listProviders and setProviderStanding are for an owner only: SecurityConfiguration
@@ -191,7 +197,8 @@ public class ProviderService {
         var vocabulary = intent.vocabulary();
         var items = jdbc.query("""
                 SELECT p.user_id,p.business->>'name' AS display_name,p.travel_radius_m,p.accepting,
-                       p.licence_ref IS NOT NULL AS licensed,p.created_at,
+                       p.licence_ref IS NOT NULL AS licensed,p.licence_verified_at IS NOT NULL AS licence_verified,
+                       p.created_at,
                        ARRAY(SELECT skill_tag FROM provider_skills WHERE user_id=p.user_id ORDER BY skill_tag) AS skills,
                        ARRAY(SELECT label FROM provider_custom_skills WHERE user_id=p.user_id ORDER BY position) AS labels
                 FROM provider_profiles p WHERE p.user_id=ANY(?) AND p.retired_at IS NULL
@@ -203,8 +210,8 @@ public class ProviderService {
                             .map(vocabulary::get).map(SkillTag::of).toList();
                     return new ProviderPayloads.AdminProvider(id, rs.getString("display_name"), skills,
                             List.of((String[]) rs.getArray("labels").getArray()), rs.getInt("travel_radius_m"),
-                            rs.getBoolean("accepting"), rs.getBoolean("licensed"), score.standing(), score.score(),
-                            score.breakdown(), rs.getTimestamp("created_at").toInstant());
+                            rs.getBoolean("accepting"), rs.getBoolean("licensed"), rs.getBoolean("licence_verified"),
+                            score.standing(), score.score(), score.breakdown(), rs.getTimestamp("created_at").toInstant());
                 }, (Object) visible.toArray(String[]::new));
         String next = ids.size() > limit && !items.isEmpty()
                 ? AdminInspection.encode(items.getLast().createdAt().toString(), items.getLast().userId()) : null;
@@ -244,11 +251,41 @@ public class ProviderService {
         });
     }
 
+    ProviderPayloads.AdminProvider setLicenceVerified(PlugPrincipal caller, String userId, boolean verified, String reason) {
+        return transaction.execute(ignored -> {
+            if (!userId.matches("usr_[A-Za-z0-9-]{1,60}") || jdbc.queryForList(
+                    "SELECT id FROM users WHERE id=? AND status='active' FOR UPDATE", userId).isEmpty()) {
+                throw ApiException.notFound("That provider was not found.");
+            }
+            var rows = jdbc.queryForList(
+                    "SELECT licence_ref, licence_verified_at FROM provider_profiles WHERE user_id=? AND retired_at IS NULL",
+                    userId);
+            if (rows.isEmpty()) throw ApiException.notFound("That provider was not found.");
+            if (verified && rows.getFirst().get("licence_ref") == null) {
+                throw ApiException.validation("verified", "no_licence_on_file", "Provider has no licence on file to verify.");
+            }
+            boolean wasVerified = rows.getFirst().get("licence_verified_at") != null;
+            if (wasVerified != verified) {
+                Timestamp now = Timestamp.from(clock.instant());
+                jdbc.update("UPDATE provider_profiles SET licence_verified_at=?, licence_verified_by=? WHERE user_id=?",
+                        verified ? now : null, verified ? caller.userId() : null, userId);
+                jdbc.update("""
+                        INSERT INTO audit_events(occurred_at,actor_id,actor_role,action,resource,resource_id,reason,
+                                                 request_id,previous_state,resulting_state)
+                        VALUES(?,?,'owner','provider.licence_verified','provider',?,?,?,
+                               jsonb_build_object('verified',?::boolean),jsonb_build_object('verified',?::boolean))
+                        """, now, caller.userId(), userId, (verified ? "verified: " : "revoked: ") + reason,
+                        org.slf4j.MDC.get("request_id"), wasVerified, verified);
+            }
+            return admin(userId);
+        });
+    }
+
     private ProviderPayloads.AdminProvider admin(String userId) {
         ProviderProfile p = read(userId);
         return new ProviderPayloads.AdminProvider(userId, p.business() == null ? null : p.business().name(), p.skills(),
-                p.customSkills(), p.travelRadiusM(), p.accepting(), p.licenceOnFile(), p.standing(), p.score(), p.scoreBreakdown(),
-                p.createdAt());
+                p.customSkills(), p.travelRadiusM(), p.accepting(), p.licenceOnFile(), p.licenceVerified(), p.standing(),
+                p.score(), p.scoreBreakdown(), p.createdAt());
     }
 
     private void audit(PlugPrincipal caller, String action, String resource, String resourceId, String reason) {

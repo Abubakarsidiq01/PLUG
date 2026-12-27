@@ -25,8 +25,10 @@ const windowMs = (Number(process.env.PHASE2_RATE_WINDOW_SECONDS) || 60) * 1000 +
 let calls = [];
 let resourceCalls = [];
 const perAccount = new Map();
+const memberTokens = new Set();
 const created = [];
 const sessions = [];
+let phoneSequence = 1000000;
 
 function route(path) { return path.replace(/\/requests\/[^/]+/, '/requests/{request_id}').replace(/\/asks\/[^/]+/, '/asks/{ask_id}').replace(/\/admin\/staff\/usr_[^/]+/, '/admin/staff/{user_id}'); }
 function check(name, fn) {
@@ -37,7 +39,8 @@ async function pace(token) {
   const now = Date.now();
   calls = calls.filter(t => now - t < windowMs);
   const account = (perAccount.get(token) || []).filter(t => now - t < windowMs);
-  const waits = [calls.length >= 29 ? calls[0] + windowMs - now : 0, account.length >= 9 ? account[0] + windowMs - now : 0];
+  const perAccountLimit = memberTokens.has(token) ? 9 : 3;
+  const waits = [calls.length >= 29 ? calls[0] + windowMs - now : 0, account.length >= perAccountLimit ? account[0] + windowMs - now : 0];
   if (Math.max(...waits) > 0) {
     console.log('Waiting for the documented creation limit window.');
     await sleep(Math.max(...waits));
@@ -95,6 +98,26 @@ async function http(name, path, { method = 'GET', token, body, raw, idempotency,
 async function guest(name) {
   const data = await http(name, '/v1/auth/guest', { method: 'POST', body: { consent_version: process.env.PHASE2_CONSENT_VERSION || '2026-09-01' }, expected: 201 });
   check(`${name}: session`, () => validateSchema('Session', data));
+  sessions.push(data.access_token);
+  return data.access_token;
+}
+async function member(name) {
+  const codeFile = process.env.PHASE2_DEV_CODES;
+  if (!codeFile) throw new Error('Set PHASE2_DEV_CODES for disposable member verification checks.');
+  phoneSequence += 1;
+  const phone = `+1555${phoneSequence}`;
+  const start = await http(`${name} phone start`, '/v1/auth/phone/start', { method: 'POST', body: { phone_number: phone }, expected: 202 });
+  const lines = readFileSync(codeFile, 'utf8').trim().split('\n');
+  const match = lines.reverse().find(line => line.split(' ')[1] === phone);
+  const code = match?.split(' ').pop();
+  if (!code) throw new Error(`Check failed: ${name}: dev phone code recorded`);
+  const data = await http(name, '/v1/auth/phone/verify', {
+    method: 'POST',
+    body: { challenge_id: start.challenge_id, code, consent_version: process.env.PHASE2_CONSENT_VERSION || '2026-09-01' },
+    expected: 201,
+  });
+  check(`${name}: member session`, () => validateSchema('Session', data));
+  memberTokens.add(data.access_token);
   sessions.push(data.access_token);
   return data.access_token;
 }
@@ -298,32 +321,36 @@ async function asks() {
   check('answer resolves the same ask', () => { assert.equal(resolved.ask_id, unclear.ask_id); assert.equal(resolved.ask_type, 'service_request'); assert.deepEqual(resolved.request.constraints.skill_tags, ['barber']); });
   await clarify('no second question', owner, 'barber', { expected: 409, error: 'conflict' });
 
-  await http('not a provider yet', '/v1/providers/me', { token: other, expected: 404, error: 'not_found' });
-  const proposal = await http('propose skills', '/v1/providers/skills/propose', { method: 'POST', token: other, body: { description: 'I do knotless braids and wig installs, also crochet locs and chimney sweeping' }, expected: 200 });
+  // Guests cannot register as providers or read provider profiles (Phase A hardening).
+  await http('guest cannot read provider profile', '/v1/providers/me', { token: other, expected: 403, error: 'forbidden' });
+  await http('guest cannot become provider', '/v1/providers/skills', { method: 'POST', token: other, body: {}, expected: 403, error: 'forbidden' });
+  const provider = await member('provider member');
+  await http('not a provider yet', '/v1/providers/me', { token: provider, expected: 404, error: 'not_found' });
+  const proposal = await http('propose skills', '/v1/providers/skills/propose', { method: 'POST', token: provider, body: { description: 'I do knotless braids and wig installs, also crochet locs and chimney sweeping' }, expected: 200 });
   check('proposal uses only vocabulary tags and reports the rest', () => {
     assert.deepEqual(proposal.skills.map(skill => skill.tag).sort(), ['braids', 'locs', 'wig_install']);
     assert.ok(proposal.unmatched.includes('chimney sweeping'));
   });
-  await http('restricted skill description', '/v1/providers/skills/propose', { method: 'POST', token: other, body: { description: 'I sell stolen phones' }, expected: 422, error: 'restricted_intent' });
+  await http('restricted skill description', '/v1/providers/skills/propose', { method: 'POST', token: provider, body: { description: 'I sell stolen phones' }, expected: 422, error: 'restricted_intent' });
   const setup = { skill_tags: ['braids', 'wig_install'], travel_radius_m: 4828, base_location: location, availability: [{ days: 'every_day', from: '08:00', to: '21:00' }], time_zone: 'America/Chicago' };
-  await http('licensed skill without licence', '/v1/providers/skills', { method: 'POST', token: other, body: { ...setup, skill_tags: ['electrical'] }, expected: 400, error: 'validation_failed', detail: 'licence_required' });
-  await http('invented skill tag', '/v1/providers/skills', { method: 'POST', token: other, body: { ...setup, skill_tags: ['wizardry'] }, expected: 400, error: 'validation_failed', detail: 'unknown_skill' });
-  const profile = await http('become a provider', '/v1/providers/skills', { method: 'POST', token: other, body: setup, expected: 200 });
+  await http('licensed skill without licence', '/v1/providers/skills', { method: 'POST', token: provider, body: { ...setup, skill_tags: ['electrical'] }, expected: 400, error: 'validation_failed', detail: 'licence_required' });
+  await http('invented skill tag', '/v1/providers/skills', { method: 'POST', token: provider, body: { ...setup, skill_tags: ['wizardry'] }, expected: 400, error: 'validation_failed', detail: 'unknown_skill' });
+  const profile = await http('become a provider', '/v1/providers/skills', { method: 'POST', token: provider, body: setup, expected: 200 });
   check('same account, new provider is never scored zero', () => {
     assert.equal(profile.score.state, 'new');
     assert.notEqual(profile.score.value, 0);
     assert.ok(profile.accepting);
   });
-  const me = await http('read own provider profile', '/v1/providers/me', { token: other, expected: 200 });
+  const me = await http('read own provider profile', '/v1/providers/me', { token: provider, expected: 200 });
   check('provider profile reads back', () => assert.deepEqual(me, profile));
   // Optional public business details (provider-supplied, never verified, links opened only on a tap).
   const business = { name: 'Studio B', about: 'Knotless braids and wig installs.', links: [{ label: 'Website', url: 'https://example.com/studio-b' }] };
-  await http('business link must be https', '/v1/providers/skills', { method: 'POST', token: other, body: { ...setup, business: { ...business, links: [{ label: 'Website', url: 'http://example.com' }] } }, expected: 400, error: 'validation_failed' });
-  const withBusiness = await http('save business details', '/v1/providers/skills', { method: 'POST', token: other, body: { ...setup, business }, expected: 200 });
+  await http('business link must be https', '/v1/providers/skills', { method: 'POST', token: provider, body: { ...setup, business: { ...business, links: [{ label: 'Website', url: 'http://example.com' }] } }, expected: 400, error: 'validation_failed' });
+  const withBusiness = await http('save business details', '/v1/providers/skills', { method: 'POST', token: provider, body: { ...setup, business }, expected: 200 });
   check('business details read back as sent', () => assert.deepEqual(withBusiness.business, business));
-  const kept = await http('omitting business keeps it', '/v1/providers/skills', { method: 'POST', token: other, body: setup, expected: 200 });
+  const kept = await http('omitting business keeps it', '/v1/providers/skills', { method: 'POST', token: provider, body: setup, expected: 200 });
   check('omitted business is preserved', () => assert.deepEqual(kept.business, business));
-  const cleared = await http('empty business removes it', '/v1/providers/skills', { method: 'POST', token: other, body: { ...setup, business: {} }, expected: 200 });
+  const cleared = await http('empty business removes it', '/v1/providers/skills', { method: 'POST', token: provider, body: { ...setup, business: {} }, expected: 200 });
   check('empty business removes every public detail', () => assert.ok(!cleared.business || Object.keys(cleared.business).length === 0));
   // Staff inspection (P2-TWO.S12) is closed to every identity this phase issues.
   for (const route of ['/v1/admin/skills', '/v1/admin/skills/gaps', '/v1/admin/classifications', '/v1/admin/refusals']) {
@@ -342,14 +369,14 @@ async function asks() {
   await http('staff unknown invitation', '/v1/staff/invites/accept', { method: 'POST', body: { invite_token: 'sti_not-a-real-invitation', password: 'a long and unusual phrase' }, expected: 400, error: 'validation_failed', detail: 'expired' });
   // Skills in the provider's own words (ADR-011), found by an ask's keywords; listed skills always win.
   const ownWords = { ...setup, skill_tags: [], custom_skills: ['chimney sweeping'] };
-  await http('direct licensed skill still requires a licence', '/v1/providers/skills', { method: 'POST', token: other, body: { ...ownWords, custom_skills: ['electrician work'] }, expected: 400, error: 'validation_failed', detail: 'licence_required' });
-  const direct = await http('direct listed skill resolves to vocabulary', '/v1/providers/skills', { method: 'POST', token: other, body: { ...ownWords, custom_skills: ['Wig install'] }, expected: 200 });
+  await http('direct licensed skill still requires a licence', '/v1/providers/skills', { method: 'POST', token: provider, body: { ...ownWords, custom_skills: ['electrician work'] }, expected: 400, error: 'validation_failed', detail: 'licence_required' });
+  const direct = await http('direct listed skill resolves to vocabulary', '/v1/providers/skills', { method: 'POST', token: provider, body: { ...ownWords, custom_skills: ['Wig install'] }, expected: 200 });
   check('direct skill uses canonical matching', () => {
     assert.deepEqual(direct.skills.map(skill => skill.tag), ['wig_install']);
     assert.deepEqual(direct.custom_skills, []);
   });
-  await http('unsafe custom skill refused', '/v1/providers/skills', { method: 'POST', token: other, body: { ...ownWords, custom_skills: ['selling stolen phones'] }, expected: 422, error: 'restricted_intent' });
-  const sweeper = await http('save a skill in own words', '/v1/providers/skills', { method: 'POST', token: other, body: ownWords, expected: 200 });
+  await http('unsafe custom skill refused', '/v1/providers/skills', { method: 'POST', token: provider, body: { ...ownWords, custom_skills: ['selling stolen phones'] }, expected: 422, error: 'restricted_intent' });
+  const sweeper = await http('save a skill in own words', '/v1/providers/skills', { method: 'POST', token: provider, body: ownWords, expected: 200 });
   check('own-words skill reads back', () => { assert.deepEqual(sweeper.custom_skills, ['Chimney sweeping']); assert.equal(sweeper.skills.length, 0); });
   const chimney = await ask('ask finds an own-words skill', owner, 'Can someone sweep my chimney tomorrow?');
   check('ask routed to the provider-described skill', () => {
@@ -395,7 +422,12 @@ async function abuse() {
 async function limits() {
   console.log('Waiting for a clean creation window before rate-limit assertions.');
   await sleep(windowMs);
-  const tokens = await Promise.all(['rate A', 'rate B', 'rate C', 'rate D'].map(guest));
+  const limitedGuest = await guest('rate guest');
+  for (let i = 0; i < 4; i++) await create(`guest limit allowed ${i + 1}`, limitedGuest, input(), { paced: false });
+  await create('guest creation limit', limitedGuest, input(), { paced: false, expected: 429, error: 'rate_limited' });
+  console.log('Waiting for a clean member creation window.');
+  await sleep(windowMs);
+  const tokens = await Promise.all(['rate A', 'rate B', 'rate C', 'rate D'].map(member));
   for (let i = 0; i < 10; i++) await create(`account limit allowed ${i + 1}`, tokens[0], input(), { paced: false });
   await create('account creation limit', tokens[0], input(), { paced: false, expected: 429, error: 'rate_limited' });
   // Start a fresh window so account-denied requests cannot affect address accounting.

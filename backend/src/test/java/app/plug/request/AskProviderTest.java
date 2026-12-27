@@ -161,6 +161,12 @@ class AskProviderTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-09-01\"}"))
                 .andExpect(status().isCreated()), "Session");
         users.add(session.at("/account/user_id").asText());
+        jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", session.at("/account/user_id").asText());
+        session = mapper.readTree(mvc.perform(post("/v1/auth/refresh")
+                .with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refresh_token\":\"" + session.path("refresh_token").asText() + "\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         return session;
     }
     ResultActions send(JsonNode who, String path, String body, boolean keyed) throws Exception {
@@ -471,6 +477,15 @@ class AskProviderTest {
 
         var licensed = guest();
         provide(licensed, "[\"electrical\"]", 8000, near, "every_day", "LA-EL-12345");
+        var unverifiedAsk = guest();
+        var unverifiedElectrical = ask(unverifiedAsk, "Electrician to fix a breaker today").path("request");
+        assertThat(unverifiedElectrical.at("/constraints/licence_required").asBoolean()).isTrue();
+        service.workOnce();
+        assertThat(jdbc.queryForList("SELECT provider_id FROM request_matches WHERE request_id=?", String.class,
+                unverifiedElectrical.path("request_id").asText())).doesNotContain(licensed.at("/account/user_id").asText());
+
+        jdbc.update("UPDATE provider_profiles SET licence_verified_at=now() WHERE user_id=?",
+                licensed.at("/account/user_id").asText());
         var unlicensedAsk = guest();
         var electrical = ask(unlicensedAsk, "Electrician to fix a breaker today").path("request");
         assertThat(electrical.at("/constraints/licence_required").asBoolean()).isTrue();

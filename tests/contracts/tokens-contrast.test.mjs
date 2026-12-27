@@ -58,13 +58,13 @@ test("the self-check matches the WCAG reference ratio", () => {
   assert.equal(ratio("__black", "__white").toFixed(1), "21.0");
 });
 
-test("Signal styles resolve their design tokens and keep AA text contrast", () => {
+test("Web Espresso editorial styles resolve their design tokens without Signal pink", () => {
   const read = path => readFileSync(new URL("../../" + path, import.meta.url), "utf8");
-  const styles = ["web/src/app/globals.css", "web/src/app/signal.css", "design/generated/tokens.css"].map(read).join("\n");
+  const globals = read("web/src/app/globals.css");
+  const styles = [globals, read("design/generated/tokens.css")].join("\n");
   const defined = new Set([...styles.matchAll(/(--[\w-]+)\s*:/g)].map(match => match[1]));
-  defined.add("--font-bricolage"); // next/font
-  for (const [, name] of styles.matchAll(/var\((--[\w-]+)/g)) assert.ok(defined.has(name), name);
-  const { signal } = JSON.parse(read("design/tokens.json")).web;
-  assert.ok(contrast(signal.ink, signal[500]) >= 4.5);
-  assert.ok(contrast(signal.deep, color.paper) >= 4.5);
+  defined.add("--font-newsreader"); // next/font/local
+  defined.add("--font-public-sans"); // next/font/local
+  for (const [, name] of globals.matchAll(/var\((--[\w-]+)/g)) assert.ok(defined.has(name), name);
+  assert.ok(!/--color-signal-|#FF2E8B|#B5064C/i.test(globals), "Signal pink must not be used in globals.css");
 });

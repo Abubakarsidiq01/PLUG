@@ -102,6 +102,11 @@ class BookingOutcomeTest {
         JsonNode json = mapper.readTree(res.getResponse().getContentAsString());
         String id = json.path("account").path("user_id").asText();
         users.add(id);
+        jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", id);
+        var ref = mvc.perform(post("/v1/auth/refresh").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refresh_token\":\"" + json.path("refresh_token").asText() + "\"}"))
+                .andExpect(status().isOk()).andReturn();
+        json = mapper.readTree(ref.getResponse().getContentAsString());
         return new Caller(id, json.path("access_token").asText());
     }
 

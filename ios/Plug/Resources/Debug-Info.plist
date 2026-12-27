@@ -22,6 +22,11 @@
 	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>PLUG uses your approximate location to list places near you and, when you send an ask, to reach people nearby.</string>
+	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
+	<dict>
+		<key>AskNearby</key>
+		<string>PLUG uses your precise location once to find people and places closest to you.</string>
+	</dict>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>PLUG listens only while Voice is on, to write your ask. You can type instead.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

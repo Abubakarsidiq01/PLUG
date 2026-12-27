@@ -1,0 +1,42 @@
+{
+  "user_id": "usr_01JA3PA1C5E9G3J7L1N5Q9S3U7",
+  "display_name": "Spark Electric",
+  "skills": [
+    {
+      "tag": "electrical",
+      "display": "Electrical work",
+      "requires_licence": true
+    }
+  ],
+  "travel_radius_m": 5000,
+  "accepting": true,
+  "licence_on_file": true,
+  "licence_verified": true,
+  "standing": "active",
+  "score": {
+    "state": "new",
+    "completed_jobs": 1
+  },
+  "score_breakdown": {
+    "version": "v1",
+    "completion": {
+      "value": null,
+      "basis": 1
+    },
+    "reliability": {
+      "value": null,
+      "basis": 1
+    },
+    "responsiveness": {
+      "value": null,
+      "basis": 3
+    },
+    "standing": {
+      "value": 100,
+      "basis": 3
+    },
+    "customer_rating": null,
+    "updated_at": "2026-10-01T19:00:00Z"
+  },
+  "created_at": "2026-09-28T12:00:00Z"
+}

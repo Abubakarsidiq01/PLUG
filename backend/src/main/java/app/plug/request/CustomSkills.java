@@ -81,6 +81,11 @@ public class CustomSkills {
     private static final Set<String> VAGUE = Set.of("something", "anything", "everything", "stuff", "thing", "things",
             "whatever", "idea", "ideas", "question", "questions", "favor", "favour", "task", "tasks", "errand", "errands",
             "free", "look", "able", "willing", "really", "very", "around", "here", "there", "right", "time");
+    private static final Set<String> GENERIC_SINGLE = Set.of(
+            "clean", "cleaning", "repair", "drive", "driving", "build", "building", "teach", "teaching",
+            "design", "paint", "painting", "care", "wash", "washing", "cut", "cutting", "move", "moving",
+            "shop", "shopping", "deliver", "delivery", "tutor", "coach", "coaching", "consult", "consulting",
+            "install", "maintenance", "organize", "organizing", "pack", "packing", "lift", "lifting");
     /// Registers the person's own words as a request skill so the request can reference it.
     Optional<Match> register(String label) {
         List<String> keywords = keywords(label);
@@ -126,7 +131,8 @@ public class CustomSkills {
                 throw ApiException.validation("custom_skills", "listed_skill", "That skill is on PLUG's list. Choose it instead.");
             }
             List<String> keywords = keywords(label);
-            if (keywords.isEmpty() || keywords.size() > 8) {
+            if (keywords.isEmpty() || keywords.size() > 8
+                    || (keywords.size() == 1 && GENERIC_SINGLE.contains(keywords.getFirst()))) {
                 throw ApiException.validation("custom_skills", "too_vague", "Name the skill itself, for example \"crochet locs\".");
             }
             String tag = tag(keywords);

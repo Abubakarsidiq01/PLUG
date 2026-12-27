@@ -278,6 +278,7 @@ struct ServiceOffer: Decodable, Equatable, Identifiable {
     let source: Source
     let providerScore: ProviderScore
     var business: BusinessProfile? = nil
+    var estimatedDurationM: Int? = nil
     var businessName: String { business?.name ?? place?.name ?? "A provider nearby" }
     var id: String { offerId }
     struct Place: Decodable, Equatable {
@@ -299,6 +300,10 @@ struct ServiceOffer: Decodable, Equatable, Identifiable {
             case .unknown: return "Unknown. No recent information. You can keep asking."
             case .notVerified: return "Not verified. This came from the web and nobody checked it."
             }
+        }
+        var offerTitle: String { self == .confirmed ? "Verified quote" : title }
+        var offerExplanation: String {
+            self == .confirmed ? "Verified quote. Availability and price were just confirmed by the provider." : explanation
         }
     }
     enum Source: String, Decodable { case seed, sms, portal }
@@ -518,6 +523,7 @@ struct ProviderProfile: Decodable, Equatable {
     let timeZone: String
     let accepting: Bool
     let licenceOnFile: Bool
+    var licenceVerified: Bool? = nil
     let score: ProviderScore
     let createdAt: Date
     var business: BusinessProfile? = nil
@@ -618,6 +624,7 @@ struct ProviderOfferCreate: Encodable, Equatable {
     var currency = "USD"
     let availableAt: Date
     var note: String? = nil
+    var estimatedDurationM: Int? = nil
 }
 
 /// The composer's input and its checks, which mirror the server's (contract ProviderOfferCreate).
@@ -712,4 +719,31 @@ struct ReputationV2: Decodable {
         else { throw APIError.contractViolation(requestID: nil) }
         return self
     }
+}
+
+// MARK: - Booking coordination messages
+
+struct BookingMessage: Decodable, Identifiable, Equatable {
+    enum SenderRole: String, Decodable, Equatable { case customer, provider }
+    enum Kind: String, Codable, Equatable {
+        case text
+        case arrivalStatus = "arrival_status"
+        case addressShare = "address_share"
+    }
+
+    let messageId: String
+    let senderRole: SenderRole
+    let kind: Kind
+    let body: String
+    let createdAt: Date
+    var id: String { messageId }
+}
+
+struct BookingMessageList: Decodable, Equatable {
+    let messages: [BookingMessage]
+}
+
+struct BookingMessageCreate: Encodable, Equatable {
+    let kind: BookingMessage.Kind
+    let body: String
 }

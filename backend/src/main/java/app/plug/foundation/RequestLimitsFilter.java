@@ -1,5 +1,6 @@
 package app.plug.foundation;
 
+import app.plug.identity.CallerAddress;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletException;
@@ -25,16 +26,27 @@ public class RequestLimitsFilter extends OncePerRequestFilter {
     // Shared with the identity module's one-time-code limits through FixedWindowLimiter,
     // so the bucket cap and sweep behaviour are defined in one place.
     private final FixedWindowLimiter limiter = new FixedWindowLimiter(4096);
+    // Dedicated bucket for guest session minting so a guest flood cannot crowd out API callers.
+    private final FixedWindowLimiter guestMintLimiter = new FixedWindowLimiter(4096);
     private final int limit;
+    private final int guestMintLimit;
     private final RateWindow window;
     @Value("${plug.requests-v2.enabled:false}")
     private boolean requestsV2;
     @Value("${plug.supplier-messaging.enabled:false}")
     private boolean supplierMessaging;
 
-    public RequestLimitsFilter(@Value("${plug.requests-per-minute}") int limit, RateWindow window) {
+    public RequestLimitsFilter(int limit, RateWindow window) {
+        this(limit, 5, window);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public RequestLimitsFilter(@Value("${plug.requests-per-minute}") int limit,
+            @Value("${plug.guest-mint-per-minute:5}") int guestMintLimit, RateWindow window) {
         if (limit < 1) throw new IllegalArgumentException("The request limit must be positive.");
+        if (guestMintLimit < 1) throw new IllegalArgumentException("The guest mint limit must be positive.");
         this.limit = limit;
+        this.guestMintLimit = guestMintLimit;
         this.window = window;
     }
 
@@ -44,6 +56,18 @@ public class RequestLimitsFilter extends OncePerRequestFilter {
         // Match the decoded application path, as the controller does. Comparing the
         // raw URI lets /v1/%72equests reach the same controller without these limits.
         String path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
+        if (path.equals("/v1/auth/guest") && request.getMethod().equals("POST")) {
+            String key = CallerAddress.prefixOf(request) + ":guest";
+            if (!guestMintLimiter.tryConsume(key, guestMintLimit, window.length())) {
+                int retryAfter = (int) guestMintLimiter.secondsUntilReset(key, window.length());
+                response.setHeader("Retry-After", String.valueOf(retryAfter));
+                HttpErrors.write(request, response, 429, "rate_limited", "Too many requests. Try again shortly.",
+                        List.of(), retryAfter);
+                return;
+            }
+            chain.doFilter(request, response);
+            return;
+        }
         boolean v2Route = requestsV2 && (path.equals("/v1/reports") || path.equals("/v1/me/privacy")
                 || path.equals("/v1/me/notifications") || path.startsWith("/v1/me/blocks/") || path.equals("/v1/now") || path.startsWith("/v1/scout/")
                 || path.startsWith("/v1/ratings/") || path.equals("/v1/admin/reports") || path.startsWith("/v1/admin/reports/")

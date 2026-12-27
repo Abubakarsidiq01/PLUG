@@ -57,6 +57,11 @@ class ReservationFlagOffTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-09-01\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         user = session.at("/account/user_id").asText();
+        jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", user);
+        session = mapper.readTree(mvc.perform(post("/v1/auth/refresh").with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refresh_token\":\"" + session.path("refresh_token").asText() + "\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         String auth = "Bearer " + session.get("access_token").asText();
         String id = mapper.readTree(mvc.perform(post("/v1/requests").header("Authorization", auth)
                 .header("Idempotency-Key", "flag-off-test-" + UUID.randomUUID()).contentType(MediaType.APPLICATION_JSON)
@@ -72,6 +77,11 @@ class ReservationFlagOffTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-09-01\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         user = session.at("/account/user_id").asText();
+        jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", user);
+        session = mapper.readTree(mvc.perform(post("/v1/auth/refresh").with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refresh_token\":\"" + session.path("refresh_token").asText() + "\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         mvc.perform(post("/v1/providers/me/inbox/mat_" + UUID.randomUUID() + "/reservation")
                 .with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
                 .header("Authorization", "Bearer " + session.get("access_token").asText())
@@ -84,6 +94,11 @@ class ReservationFlagOffTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-09-01\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         user = session.at("/account/user_id").asText();
+        jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", user);
+        session = mapper.readTree(mvc.perform(post("/v1/auth/refresh").with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refresh_token\":\"" + session.path("refresh_token").asText() + "\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         String auth = "Bearer " + session.get("access_token").asText();
         mvc.perform(get("/v1/providers/me/inbox").with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
                 .header("Authorization", auth)).andExpect(status().isNotFound());
@@ -98,6 +113,11 @@ class ReservationFlagOffTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-09-01\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         user = session.at("/account/user_id").asText();
+        jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", user);
+        session = mapper.readTree(mvc.perform(post("/v1/auth/refresh").with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refresh_token\":\"" + session.path("refresh_token").asText() + "\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         mvc.perform(post("/v1/requests/req_" + UUID.randomUUID() + "/offers").with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
                 .header("Authorization", "Bearer " + session.get("access_token").asText())
                 .header("Idempotency-Key", "flag-off-test-" + UUID.randomUUID()).contentType(MediaType.APPLICATION_JSON)
@@ -110,6 +130,11 @@ class ReservationFlagOffTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-09-01\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         user = session.at("/account/user_id").asText();
+        jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", user);
+        session = mapper.readTree(mvc.perform(post("/v1/auth/refresh").with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refresh_token\":\"" + session.path("refresh_token").asText() + "\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         mvc.perform(post("/v1/providers/me/inbox/mat_" + UUID.randomUUID() + "/decline")
                 .with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
                 .header("Authorization", "Bearer " + session.get("access_token").asText())

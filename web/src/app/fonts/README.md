@@ -1,11 +1,11 @@
-# Public Sans
+# Newsreader & Public Sans (Espresso editorial)
 
-The site uses local Public Sans Latin weights 400, 500, 600 and 700, restored from the
-checked-in v4 handoff patch (`@fontsource/public-sans@5.3.0`). Licensed under the SIL Open
-Font License 1.1; see OFL-PublicSans.txt. Local files keep the build free of the Google
-Fonts network dependency and the Windows Turbopack Google-font resolver failure.
+The web site loads local `newsreader-variable.ttf` (copied from `design/fonts/newsreader/Newsreader[opsz,wght].ttf`,
+SIL OFL 1.1; see `OFL-Newsreader.txt`) as `--font-newsreader` for display headings, and local Public Sans
+Latin weights 400, 500, 600 and 700 (`@fontsource/public-sans@5.3.0`, SIL OFL 1.1; see `OFL-PublicSans.txt`)
+as `--font-public-sans` for body text and controls.
 
-# Bricolage Grotesque
+# Bricolage Grotesque (legacy Signal font, kept on disk)
 
 `bricolage-grotesque-variable.ttf` is the display face of the Signal visual system (ADR-015),
 copied unchanged from the official Google Fonts repository,

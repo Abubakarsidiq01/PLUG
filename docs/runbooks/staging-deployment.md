@@ -11,7 +11,7 @@ This checklist prepares the connected Phase 0 proof. It is not evidence of a dep
 7. Configure `PLUG_JWT_ISSUER` and `PLUG_JWT_AUDIENCE` from the agreed identity provider. Request writes require `plug.requests.write` scope.
 8. Bind the process to its private application interface using `PLUG_BIND_ADDRESS`. Do not expose the backend port directly to the Internet.
 9. Add ingress request-size, connection, timeout, and rate limits. The application limiter is per process and uses the immediate peer address, so it is not a replacement for an ingress limit.
-10. Probe `/actuator/health/readiness`, configure alarms for failed readiness, 5xx, latency, database connections, and restart frequency.
+10. Probe `/actuator/health/readiness` on the private management port (`PLUG_MANAGEMENT_PORT`, default 9091; see docs/runbooks/observability.md), configure alarms for failed readiness, 5xx, latency, database connections, and restart frequency.
 11. Run the app on a physical phone with the real HTTPS URL. Record success, network failure, invalid-response handling, build, screenshot, and correlation IDs in the tracker.
 
 Required environment variables:

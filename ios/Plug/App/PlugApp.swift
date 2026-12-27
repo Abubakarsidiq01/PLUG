@@ -108,10 +108,13 @@ struct RootView: View {
                                                                   userId: session.account.userId),
                                           location: scoutLocation, requestedTask: link.id)
                                     .id(session.account.userId)
-                                    .toolbar { Button("Done") { scoutLink = nil } }
+                                    .modifier(FlatToolbarButton(label: "Close", showsTitle: true) { scoutLink = nil })
                             } else {
-                                Text("Sign in to your Scout account to open this question.")
-                                    .padding().toolbar { Button("Done") { scoutLink = nil } }
+                                PlugEmptyState(title: "Sign in to open this question.")
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                    .padding(PlugTokens.Space.s6)
+                                    .background(PlugTokens.Color.paper)
+                                    .modifier(FlatToolbarButton(label: "Close", showsTitle: true) { scoutLink = nil })
                             }
                         }
                     }
@@ -174,7 +177,8 @@ struct RootView: View {
         TabView(selection: $selectedTab) {
             Group {
                 if environment.requestsEnabled {
-                    AskView(model: requestModel, provider: provider?.userId == session.account.userId ? provider : nil, service: requests) { provider = $0 }
+                    AskView(model: requestModel, provider: provider?.userId == session.account.userId ? provider : nil,
+                            service: requests, isGuest: session.account.isGuest) { provider = $0 }
                         .id(session.account.userId)
                 } else {
                     foundationPage("Ask", detail: "Requests aren’t available right now.")
@@ -182,11 +186,14 @@ struct RootView: View {
             }
             .plugTab("Ask")
             if environment.liveChecksEnabled {
-                NavigationStack {
-                    LiveChecksView(service: requests, location: scoutLocation)
+                KnowBeforeSheet(location: scoutLocation, liveService: requests) { question in
+                    // The Ask screen sends it through its own ask(): location prompt and text errors included.
+                    requestModel.text = question
+                    requestModel.pendingSubmit = true
+                    selectedTab = "Ask"
                 }
                 .id("now-" + session.account.userId)
-                .plugTab("Now")
+                .plugTab("Places")
             }
             if environment.requestsEnabled, let provider {
                 InboxView(service: requests, profile: provider, onChange: { self.provider = $0 },
@@ -200,11 +207,14 @@ struct RootView: View {
                          visible: selectedTab == "Activity" && scenePhase == .active) { select("Ask") }
                 .plugTab("Activity")
             ProfileView(model: model, session: session, environment: environment, client: client,
-                        hasActiveAsk: requestModel.hasActiveAsk)
+                        hasActiveAsk: requestModel.hasActiveAsk,
+                        provider: provider?.userId == session.account.userId ? provider : nil,
+                        onProviderChange: { provider = $0 })
                 .plugTab("Profile")
         }
         // One bar over every tab, so the selected key can travel between items.
         .overlay(alignment: .bottom) { navigationBar.ignoresSafeArea(.keyboard, edges: .bottom) }
+        .sensoryFeedback(.selection, trigger: selectedTab)
         .tint(PlugColor.brand)
         .task(id: scenePhase == .active && (selectedTab == "Ask" || selectedTab == "Activity")) {
             let active = scenePhase == .active && (selectedTab == "Ask" || selectedTab == "Activity")
@@ -223,13 +233,13 @@ struct RootView: View {
 
     private func select(_ tab: String) { selectedTab = tab }
 
-    /// The active tab uses the filled symbol and brand color.
+    /// The active tab uses the filled symbol, brand color, and a crisp 2pt top indicator.
     private var navigationBar: some View {
         VStack(spacing: 0) {
             PlugDivider()
             HStack(spacing: 0) {
                 navigationItem("Ask", symbol: "house")
-                if environment.liveChecksEnabled { navigationItem("Now", symbol: "mappin.circle") }
+                if environment.liveChecksEnabled { navigationItem("Places", symbol: "mappin.circle") }
                 navigationItem("Activity", symbol: "list.bullet.rectangle")
                 if environment.requestsEnabled, provider != nil {
                     navigationItem("Inbox", symbol: "tray")
@@ -237,21 +247,31 @@ struct RootView: View {
                 navigationItem("Profile", symbol: "person")
             }
             .padding(.horizontal, PlugTokens.Space.s2)
-            .padding(.top, PlugTokens.Space.s1)
         }
-        .background(PlugTokens.Color.paper.ignoresSafeArea(edges: .bottom))
+        .background(PlugTokens.Color.card.ignoresSafeArea(edges: .bottom))
     }
 
     private func navigationItem(_ title: String, symbol: String) -> some View {
         let selected = selectedTab == title
         let label = title == "Ask" ? "Home" : title
         return Button { select(title) } label: {
-            VStack(spacing: 3) {
-                Image(systemName: selected ? symbol + ".fill" : symbol)
-                    .font(.system(size: tabGlyph, weight: selected ? .medium : .regular)).frame(height: tabGlyph + PlugTokens.Space.s1)
-                Text(label).font(.system(size: PlugTokens.TypeSize.caption, weight: .medium))
+            VStack(spacing: 0) {
+                Rectangle()
+                    .fill(selected ? PlugTokens.Color.brandGreen : Color.clear)
+                    .frame(height: PlugShape.focusRule)
+                    .padding(.horizontal, PlugTokens.Space.s3)
+                VStack(spacing: PlugTokens.Space.s1) {
+                    Image(systemName: selected ? symbol + ".fill" : symbol)
+                        .font(.system(size: tabGlyph, weight: selected ? .medium : .regular))
+                        .frame(height: tabGlyph + PlugTokens.Space.s1)
+                    Text(label)
+                        .plugText(.caption)
+                        .fontWeight(selected ? .semibold : .medium)
+                }
+                .padding(.top, PlugTokens.Space.s2)
+                .padding(.bottom, PlugTokens.Space.s1)
             }
-            .frame(maxWidth: .infinity, minHeight: PlugShape.buttonHeight - 4)
+            .frame(maxWidth: .infinity, minHeight: PlugShape.buttonHeight - PlugTokens.Space.s1)
             // ink.400 is under 4.5:1 on cream, so unselected labels use ink.600.
             .foregroundStyle(selected ? PlugTokens.Color.brandGreen : PlugTokens.Color.ink600)
             .contentShape(Rectangle())
@@ -260,33 +280,33 @@ struct RootView: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityShowsLargeContentViewer { Label(label, systemImage: symbol) }
         .accessibilityLabel(label)
-        .accessibilityIdentifier("navigation-" + title.lowercased())
+        .accessibilityIdentifier(title == "Places" ? "navigation-now" : "navigation-" + title.lowercased())
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func foundationPage(_ title: String, detail: String) -> some View {
         NavigationStack {
             ScrollView {
-                Text(detail)
-                    .foregroundStyle(PlugTokens.Color.ink600)
-                    .fixedSize(horizontal: false, vertical: true)
+                PlugEmptyState(title: title, message: detail)
                     .padding(PlugSpacing.large)
             }
+            .background(PlugTokens.Color.paper)
             .navigationTitle(title)
         }
     }
 }
 
 enum PlugNavigationBar {
-    /// Bar height (48 pt items, hairline, top padding) plus a gap.
-    static let reserved: CGFloat = PlugTokens.Layout.tabReserve
+    /// Bar height (48 pt items, hairline, top padding) plus a gap. The token alone left the last
+    /// control of a long page under the taller bar, so it carries one more step of space.
+    static let reserved: CGFloat = PlugTokens.Layout.tabReserve + PlugTokens.Space.s6
 }
 
 private extension View {
     /// One page of the bottom navigation: no system tab bar, and a bottom margin on every scroll
     /// view in the tab (pushed pages included) so its last control can always scroll clear of the
-    /// bar. A safe-area inset applied here did not reach scroll views inside the tab's navigation
-    /// stack on iOS 26.
+    /// bar. A safe-area inset on the TabView does not reach scroll views inside the tab's
+    /// navigation stack on iOS 26 (checked: scroll views stay full height under the bar).
     func plugTab(_ name: String) -> some View {
         toolbar(.hidden, for: .tabBar)
             .contentMargins(.bottom, PlugNavigationBar.reserved, for: .scrollContent)
@@ -337,10 +357,10 @@ private struct ActivityView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
                     PageTitle(title: "Your requests")
                     if !enabled {
-                        caption("Requests aren’t available right now.")
+                        PlugNotice(message: "Requests aren’t available right now.")
                     } else {
                         Picker("Booking history", selection: Binding(get: { scope }, set: { next in
                             guard next != scope else { return }
@@ -355,25 +375,47 @@ private struct ActivityView: View {
                             Text("Active").tag(BookingScope.active)
                             Text("Past").tag(BookingScope.past)
                             Text("Canceled").tag(BookingScope.canceled)
-                        }.pickerStyle(.segmented)
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityLabel("Booking history")
                         bookingList
                     }
                     if enabled && scope == .active && !signedOut && model.hasAsk {
-                        VStack(alignment: .leading, spacing: 14) {
-                            HStack {
+                        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+                            HStack(spacing: PlugTokens.Space.s3) {
                                 SymbolTile(name: model.placeQuestion.map { PlaceKind.resolve($0.placeName ?? $0.text).rawValue }
-                                           ?? "briefcase.fill")
-                                Text(model.statusTitle).font(.headline).foregroundStyle(PlugTokens.Color.brandGreen)
+                                           ?? "briefcase.fill", size: 44)
+                                Text(model.statusTitle)
+                                    .plugText(.title3)
+                                    .foregroundStyle(PlugTokens.Color.brandGreen)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
-                            Text(model.askedText).plugText(.title2)
+                            Text(model.askedText)
+                                .plugText(.title2)
+                                .fixedSize(horizontal: false, vertical: true)
                             PlugDivider()
                             if let place = model.placeQuestion {
-                                Label("\(place.progress.answered) replies from \(place.progress.notified) invited", systemImage: "bubble.left.and.bubble.right")
+                                Label("\(place.progress.answered) \(place.progress.answered == 1 ? "reply" : "replies") from \(place.progress.notified) invited", systemImage: "bubble.left.and.bubble.right")
+                                    .plugText(.bodySmall)
+                                    .monospacedDigit()
+                                    .foregroundStyle(PlugTokens.Color.ink600)
+                                    .fixedSize(horizontal: false, vertical: true)
                             } else if let request = model.request {
-                                Label("\(request.progress.replied) replies · \(model.offers.count) offers", systemImage: "tray.fill")
+                                Label("\(request.progress.replied) \(request.progress.replied == 1 ? "reply" : "replies") · \(model.offers.count) \(model.offers.count == 1 ? "offer" : "offers")", systemImage: "tray.fill")
+                                    .plugText(.bodySmall)
+                                    .monospacedDigit()
+                                    .foregroundStyle(PlugTokens.Color.ink600)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
-                            if model.isCached { caption("Showing the last update. Pull down to refresh.") }
-                            if let error = model.errorMessage { Text(error).foregroundStyle(PlugTokens.Color.alert600) }
+                            if model.isCached {
+                                caption("Showing your last update. Pull down to refresh.")
+                            }
+                            if let error = model.errorMessage {
+                                Text(error)
+                                    .plugText(.bodySmall)
+                                    .foregroundStyle(PlugTokens.Color.alert600)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                             Button("View request") { model.openAnswer = true; goToAsk() }
                                 .buttonStyle(FlowActionStyle(primary: true))
                             if canStartAnother {
@@ -383,38 +425,56 @@ private struct ActivityView: View {
                                 }
                                 .buttonStyle(FlowActionStyle(primary: false))
                                 .disabled(model.isWorking)
-                                caption("Your booking stays in Activity.")
+                                caption("Your booking stays here in Activity.")
                             }
                         }.plugCard()
                     } else if enabled && scope == .active && bookings?.isEmpty == true && !loadFailed {
-                        VStack(alignment: .leading, spacing: 14) {
-                            SymbolTile(name: "tray", size: 58)
+                        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+                            SymbolTile(name: "tray", size: 52)
                             Text("No current request").plugText(.title)
-                            caption("Ask about a place or find a service. Track replies here and return to your upcoming bookings.")
-                            Button("Start a request", action: goToAsk).buttonStyle(FlowActionStyle(primary: true))
+                            caption("Ask about a place or find a service nearby. Replies and upcoming bookings will appear here.")
+                            Button("Start a request", action: goToAsk)
+                                .buttonStyle(FlowActionStyle(primary: true))
+                                .padding(.top, PlugTokens.Space.s1)
                         }.plugCard()
                     }
                     if enabled && scope == .active && !signedOut && !model.recent.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Earlier this session").plugText(.title2)
-                            caption("Past and closed items from this session only.")
-                        }
-                        ForEach(model.recent) { item in
-                            HStack {
-                                SymbolTile(name: item.symbol, size: 42)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(item.title).font(.headline)
-                                    Text(item.status).font(.subheadline)
-                                    Text(item.at, style: .time).font(.caption).foregroundStyle(PlugTokens.Color.ink600)
-                                }
-                                Spacer()
-                                Button {
-                                    withAnimation(reduceMotion ? nil : .snappy) { model.removeSummary(item.id) }
-                                } label: {
-                                    Image(systemName: "xmark").frame(width: 44, height: 44)
-                                }.accessibilityLabel("Hide \(item.title) from this session")
+                        VStack(alignment: .leading, spacing: 0) {
+                            VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
+                                Text("Earlier this session").plugText(.title2).accessibilityAddTraits(.isHeader)
+                                caption("Closed items from this session only.")
                             }
-                            .transition(.plugRemoval(reduceMotion: reduceMotion))
+                            .padding(.bottom, PlugTokens.Space.s3)
+                            PlugDivider()
+                            ForEach(model.recent) { item in
+                                HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
+                                    SymbolTile(name: item.symbol, size: 40)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.title).plugText(.title3)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                        Text(item.status).plugText(.bodySmall)
+                                            .foregroundStyle(PlugTokens.Color.ink600)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                        Text(item.at, style: .time).plugText(.caption)
+                                            .foregroundStyle(PlugTokens.Color.ink600)
+                                    }
+                                    Spacer(minLength: PlugTokens.Space.s2)
+                                    Button {
+                                        withAnimation(reduceMotion ? nil : .snappy) { model.removeSummary(item.id) }
+                                    } label: {
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: PlugTokens.TypeSize.label, weight: .medium))
+                                            .foregroundStyle(PlugTokens.Color.ink600)
+                                            .frame(width: PlugTokens.minTouchTarget, height: PlugTokens.minTouchTarget)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Hide \(item.title) from this session")
+                                }
+                                .padding(.vertical, PlugTokens.Space.s3)
+                                .transition(.plugRemoval(reduceMotion: reduceMotion))
+                                PlugDivider()
+                            }
                         }
                     }
                 }
@@ -445,6 +505,14 @@ private struct ActivityView: View {
                 }
             }
             .background(PlugTokens.Color.paper)
+            .overlay(alignment: .top) {
+                GeometryReader { proxy in
+                    PlugTokens.Color.paper
+                        .frame(height: proxy.safeAreaInsets.top)
+                        .offset(y: -proxy.safeAreaInsets.top)
+                }
+                .allowsHitTesting(false)
+            }
             .toolbar(.hidden, for: .navigationBar)
         }
     }
@@ -457,42 +525,64 @@ private struct ActivityView: View {
     @ViewBuilder private var bookingList: some View {
         let other = (bookings ?? []).filter { scope != .active || $0.id != model.request?.requestId }
         if signedOut {
-            Text("Your session ended. Sign in again to see your bookings.")
-                .foregroundStyle(PlugTokens.Color.alert600)
+            PlugNotice(
+                title: "Session ended",
+                message: "Sign in again to see your bookings.",
+                tone: .alert
+            )
         } else if loadFailed {
-            Text((bookings ?? []).isEmpty ? "We couldn’t check your bookings." : "These bookings may be out of date.")
-                .foregroundStyle(PlugTokens.Color.alert600)
-            Button("Check bookings again") { Task { await loadBookings() } }
-                .disabled(loading)
+            PlugNotice(
+                message: (bookings ?? []).isEmpty ? "We couldn’t check your bookings right now." : "These bookings may be out of date.",
+                tone: .alert,
+                actionTitle: "Check bookings again",
+                actionDisabled: loading
+            ) {
+                Task { await loadBookings() }
+            }
         } else if bookings == nil {
             ProgressView("Checking bookings…")
+                .plugText(.bodySmall)
+                .foregroundStyle(PlugTokens.Color.ink600)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, PlugTokens.Space.s2)
         }
         if scope != .active {
             if bookings?.isEmpty == true && !loadFailed {
-                caption(scope == .past ? "No past bookings yet." : "No canceled bookings.")
+                VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+                    SymbolTile(name: scope == .past ? "clock.arrow.circlepath" : "xmark.circle", size: 52)
+                    Text(scope == .past ? "No past bookings yet" : "No canceled bookings")
+                        .plugText(.title)
+                    caption(scope == .past
+                            ? "Completed and expired bookings will show up here."
+                            : "Any request you cancel will stay listed here for reference.")
+                }
+                .plugCard()
             }
             ForEach(other) { booking in bookingRow(booking) }
         } else if !other.isEmpty {
             let confirmed = other.filter { $0.request.status == .confirmed }
             let pending = other.filter { $0.request.status != .confirmed }
             if !confirmed.isEmpty && !pending.isEmpty {
-                Text("Upcoming").plugText(.title2)
+                Text("Upcoming").plugText(.title2).accessibilityAddTraits(.isHeader)
                 ForEach(confirmed) { booking in bookingRow(booking) }
-                Text("Waiting for confirmation").plugText(.title2)
+                Text("Waiting for confirmation").plugText(.title2).accessibilityAddTraits(.isHeader)
                 ForEach(pending) { booking in bookingRow(booking) }
             } else {
-                Text(confirmed.isEmpty ? "Waiting for confirmation" : "Upcoming").plugText(.title2)
+                Text(confirmed.isEmpty ? "Waiting for confirmation" : "Upcoming").plugText(.title2).accessibilityAddTraits(.isHeader)
                 ForEach(other) { booking in bookingRow(booking) }
             }
         }
         if nextCursor != nil && !loadFailed && !signedOut {
             if pageFailed {
                 Text("We couldn’t load more bookings. Your earlier results are still here.")
+                    .plugText(.bodySmall)
                     .foregroundStyle(PlugTokens.Color.alert600)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Button(loading ? "Loading…" : (pageFailed ? "Try loading more again" : "Load more bookings")) {
                 Task { await loadBookings(append: true) }
             }
+            .buttonStyle(PlugButtonStyle(kind: .outline))
             .accessibilityIdentifier("bookings-load-more")
             .disabled(loading)
         }
@@ -513,9 +603,14 @@ private struct ActivityView: View {
             List {
                 Section {
                     statusLabel(booking)
-                    Text(booking.offer.businessName).font(.headline)
-                    Text(booking.offer.serviceName)
+                        .plugText(.bodySmall).fontWeight(.semibold)
+                        .foregroundStyle(booking.request.status == .completed || booking.request.status == .confirmed
+                                         ? PlugTokens.Color.brandGreen : PlugTokens.Color.ink600)
+                    Text(booking.offer.businessName).plugText(.title3).foregroundStyle(PlugTokens.Color.ink900)
+                    Text(booking.offer.serviceName).plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
                 }
+                .listRowBackground(PlugTokens.Color.card)
+                .listRowSeparatorTint(PlugTokens.Color.rule200)
                 Section("Original offer") {
                     LabeledContent("Price", value: booking.offer.price)
                     LabeledContent("Scheduled", value: booking.offer.availableAt.formatted(date: .abbreviated, time: .shortened))
@@ -529,25 +624,54 @@ private struct ActivityView: View {
                         .accessibilityIdentifier("history-reference")
                     }
                 }
+                .listRowBackground(PlugTokens.Color.card)
+                .listRowSeparatorTint(PlugTokens.Color.rule200)
             }
+            .scrollContentBackground(.hidden)
+            .background(PlugTokens.Color.paper)
             .navigationTitle("Booking details")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(PlugTokens.Color.paper, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar { Button("Done") { selected = nil } }
         }
+        .tint(PlugTokens.Color.ink900)
+        .presentationBackground(PlugTokens.Color.paper)
+        .presentationCornerRadius(PlugShape.sheet)
     }
 
     private func bookingRow(_ booking: CustomerBooking) -> some View {
         Button { selected = booking } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                statusLabel(booking)
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(PlugTokens.Color.brandGreen)
-                Text(booking.offer.businessName).plugText(.title2)
-                Text(booking.offer.serviceName + " · " + booking.offer.price)
-                Text(booking.offer.availableAt.formatted(date: .abbreviated, time: .shortened))
-                Label("View booking", systemImage: "chevron.right").font(.headline)
+            HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
+                VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
+                    statusLabel(booking)
+                        .plugText(.label).fontWeight(.semibold)
+                        .foregroundStyle(PlugTokens.Color.brandGreen)
+                    Text(booking.offer.businessName)
+                        .plugText(.title2)
+                        .foregroundStyle(PlugTokens.Color.ink900)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(booking.offer.serviceName + " · " + booking.offer.price)
+                        .plugText(.bodySmall)
+                        .foregroundStyle(PlugTokens.Color.ink900)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(booking.offer.availableAt.formatted(date: .abbreviated, time: .shortened))
+                        .plugText(.bodySmall)
+                        .foregroundStyle(PlugTokens.Color.ink600)
+                }
+                Spacer(minLength: PlugTokens.Space.s2)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: PlugTokens.TypeSize.label, weight: .medium))
+                    .foregroundStyle(PlugTokens.Color.brandGreen)
+                    .accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .plugCard()
-        }.buttonStyle(.plain).accessibilityIdentifier("activity-booking")
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PlugPressStyle())
+        .accessibilityHint("View booking")
+        .accessibilityIdentifier("activity-booking")
     }
 
     private func loadBookings(append: Bool = false) async {
@@ -594,23 +718,26 @@ private struct ActivityView: View {
 /// offered the upgrade, because a limit nobody can see is a limit that feels like a bug.
 struct ProfileView: View {
     @State private var showingSettings = false
+    @State private var showingProvider = false
     @State private var confirmingGuestSwitch = false
+    @StateObject private var providerLocation = RequestLocationModel()
     @ObservedObject var model: AuthenticationModel
     let session: Session
     let environment: AppEnvironment
     let client: APIClient
     var hasActiveAsk: Bool = false
+    var provider: ProviderProfile? = nil
+    var onProviderChange: (ProviderProfile) -> Void = { _ in }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
                     PageTitle(title: "Profile")
-                    AppearanceControl()
-                    HStack(alignment: .center, spacing: PlugTokens.Space.s4) {
+                    HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
                         PlugMark(ink: PlugTokens.Color.paper)
-                            .padding(PlugTokens.Space.s4 + 2)
-                            .frame(width: PlugTokens.Layout.portrait, height: PlugTokens.Layout.portrait)
+                            .padding(PlugTokens.Space.s3)
+                            .frame(width: PlugTokens.Layout.portraitMedium, height: PlugTokens.Layout.portraitMedium)
                             .background(PlugTokens.Color.brandGreen, in: Circle())
                         VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
                             Text("Your corner of PLUG")
@@ -625,15 +752,40 @@ struct ProfileView: View {
                         PlugDivider()
                         detailRow("Signed in with", description(of: session.account.type))
                         PlugDivider()
-                        detailRow("Terms accepted", session.consent.acceptedVersion ?? "Not yet")
-                        PlugDivider()
+                    }
+                    AppearanceControl()
+                    if environment.requestsEnabled {
+                        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+                            HStack(spacing: PlugTokens.Space.s3) {
+                                SymbolTile(name: "briefcase.fill", size: 48)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(provider == nil ? "Offer a service" : "Your services")
+                                        .plugText(.title3)
+                                        .foregroundStyle(PlugTokens.Color.ink900)
+                                    Text(provider == nil
+                                         ? "Share your skills, hours, and service area."
+                                         : "Update your skills, hours, and availability.")
+                                        .plugText(.bodySmall)
+                                        .foregroundStyle(PlugTokens.Color.ink600)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            Button(provider == nil ? "Get started" : "Manage your services") {
+                                showingProvider = true
+                            }
+                            .buttonStyle(FlowActionStyle(primary: false))
+                            .accessibilityIdentifier("profile-provider-action")
+                        }
+                        .plugCard()
                     }
                     if session.account.isGuest {
                         VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
                             Text("Make yourself at home")
                                 .plugText(.title)
-                            Text("Create an account to keep your guest requests. Signing in to an existing account switches "
-                                 + "accounts; guest activity is not merged into that account.")
+                            Text("Save your requests. Sign in so you don’t lose them.")
+                                .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink900)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text("Guest activity is not merged into an existing account.")
                                 .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
                                 .fixedSize(horizontal: false, vertical: true)
                             Button("Create account or sign in") {
@@ -654,36 +806,104 @@ struct ProfileView: View {
                         .foregroundStyle(PlugTokens.Color.ink900)
                         .plugCard(PlugTokens.Color.sunk)
                     }
-                    Button("Settings and help") { showingSettings = true }
-                        .buttonStyle(FlowActionStyle(primary: false))
+                    VStack(spacing: 0) {
+                        PlugDivider()
+                        detailRow("Terms accepted", formattedConsentDate(session.consent.acceptedVersion))
+                        PlugDivider()
+                        Button { showingSettings = true } label: {
+                            HStack(spacing: PlugTokens.Space.s3) {
+                                Image(systemName: "gearshape")
+                                    .foregroundStyle(PlugTokens.Color.ink600)
+                                    .frame(width: PlugTokens.Layout.icon)
+                                    .accessibilityHidden(true)
+                                Text("Settings and help")
+                                    .plugText(.body)
+                                    .foregroundStyle(PlugTokens.Color.ink900)
+                                Spacer(minLength: PlugTokens.Space.s2)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: PlugTokens.TypeSize.label, weight: .medium))
+                                    .foregroundStyle(PlugTokens.Color.ink600)
+                                    .accessibilityHidden(true)
+                            }
+                            .padding(.vertical, PlugTokens.Space.s3)
+                            .frame(minHeight: PlugTokens.minTouchTarget)
+                            .contentShape(Rectangle())
+                            .overlay(alignment: .bottom) { PlugDivider() }
+                        }
+                        .buttonStyle(PlugPressStyle())
                         .sheet(isPresented: $showingSettings) {
                             AccountSettings(userId: session.account.userId, matches: environment.requestsEnabled,
-                                member: !session.account.isGuest, service: RequestService(client: client,
-                                    sessions: model.sessions, userId: session.account.userId))
+                                            member: !session.account.isGuest,
+                                            service: RequestService(client: client, sessions: model.sessions,
+                                                                    userId: session.account.userId),
+                                            authModel: model)
                                 .id(session.account.userId)
                         }
-                    #if DEBUG
-                    NavigationLink { HealthView(client: client) } label: {
-                        HStack {
-                            Label("Developer tools", systemImage: "wrench.and.screwdriver.fill")
-                            Spacer(minLength: PlugTokens.Space.s2)
-                            Image(systemName: "chevron.right").fontWeight(.medium)
-                        }.plugText(.body).foregroundStyle(PlugTokens.Color.ink900)
-                        .padding(.vertical, PlugTokens.Space.s3)
-                        .overlay(alignment: .bottom) { PlugDivider() }
-                    }.buttonStyle(PlugPressStyle())
-                    #endif
+                        #if DEBUG
+                        NavigationLink { HealthView(client: client) } label: {
+                            HStack(spacing: PlugTokens.Space.s3) {
+                                Image(systemName: "wrench.and.screwdriver.fill")
+                                    .foregroundStyle(PlugTokens.Color.ink600)
+                                    .frame(width: PlugTokens.Layout.icon)
+                                    .accessibilityHidden(true)
+                                Text("Developer tools")
+                                    .plugText(.body)
+                                    .foregroundStyle(PlugTokens.Color.ink900)
+                                Spacer(minLength: PlugTokens.Space.s2)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: PlugTokens.TypeSize.label, weight: .medium))
+                                    .foregroundStyle(PlugTokens.Color.ink600)
+                                    .accessibilityHidden(true)
+                            }
+                            .padding(.vertical, PlugTokens.Space.s3)
+                            .frame(minHeight: PlugTokens.minTouchTarget)
+                            .contentShape(Rectangle())
+                            .overlay(alignment: .bottom) { PlugDivider() }
+                        }
+                        .buttonStyle(PlugPressStyle())
+                        #endif
+                    }
                     Button("Sign out", role: .destructive) { Task { await model.signOut() } }
                         .buttonStyle(FlowActionStyle(destructive: true))
-                        .accessibilityHint("Ends this session on PLUG's servers as well as on this device")
+                        .padding(.top, PlugTokens.Space.s4)
+                        .accessibilityHint("Ends this session on PLUG’s servers as well as on this device")
                 }
                 .foregroundStyle(PlugTokens.Color.ink900)
                 .frame(maxWidth: PlugTokens.Layout.measure, alignment: .leading).frame(maxWidth: .infinity)
                 .padding(.horizontal, PlugTokens.Space.s6).padding(.vertical, PlugTokens.Space.s4)
             }
             .background(PlugTokens.Color.paper)
+            .overlay(alignment: .top) {
+                GeometryReader { proxy in
+                    PlugTokens.Color.paper
+                        .frame(height: proxy.safeAreaInsets.top)
+                        .offset(y: -proxy.safeAreaInsets.top)
+                }
+                .allowsHitTesting(false)
+            }
             .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $showingProvider) {
+                ProviderOnboardingView(
+                    service: RequestService(client: client, sessions: model.sessions, userId: session.account.userId),
+                    location: providerLocation,
+                    current: provider,
+                    isGuest: session.account.isGuest
+                ) { updated in
+                    showingProvider = false
+                    onProviderChange(updated)
+                }
+            }
         }
+    }
+
+    private func formattedConsentDate(_ raw: String?) -> String {
+        guard let raw else { return "Not yet" }
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.timeZone = TimeZone.current
+        parser.dateFormat = "yyyy-MM-dd"
+        guard let date = parser.date(from: raw) else { return raw }
+        return date.formatted(date: .abbreviated, time: .omitted)
     }
 
     /// A label and its value, side by side while that fits and stacked when it does not, so
@@ -728,14 +948,19 @@ private struct AccountSettings: View {
     @AppStorage private var muted: Bool
     @State private var document: LegalDocument?
     @State private var permission = "Checking…"
+    @State private var confirmingDelete = false
+    @State private var deleting = false
+    @State private var deleteError: String?
     let matches: Bool
 
     let member: Bool
     let service: RequestService
+    let authModel: AuthenticationModel
 
-    init(userId: String, matches: Bool, member: Bool, service: RequestService) {
+    init(userId: String, matches: Bool, member: Bool, service: RequestService, authModel: AuthenticationModel) {
         self.member = member
         self.service = service
+        self.authModel = authModel
         _muted = AppStorage(wrappedValue: false, LocalMatchAlertCoordinator.muteKey(for: userId))
         self.matches = matches
     }
@@ -752,34 +977,93 @@ private struct AccountSettings: View {
                     Button("Open iPhone settings") {
                         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                     }
+                    .foregroundStyle(PlugTokens.Color.brandGreen)
                 } header: {
                     Text("Notifications")
                 } footer: {
                     if matches {
-                        Text("Mute affects local match alerts for this account on this iPhone. You can still review requests in Inbox.")
+                        Text("Muting turns off local match alerts for this account on this iPhone. You can still check Inbox anytime.")
+                            .foregroundStyle(PlugTokens.Color.ink600)
                     }
                 }
+                .listRowBackground(PlugTokens.Color.card)
+                .listRowSeparatorTint(PlugTokens.Color.rule200)
                 if matches && RequestService.safetyEnabled {
                     AccountControls(service: service)
+                        .listRowBackground(PlugTokens.Color.card)
+                        .listRowSeparatorTint(PlugTokens.Color.rule200)
                 }
                 if member {
                     Section("Security") {
                         NavigationLink("Active sessions") { ActiveSessionsView(service: service) }
                     }
+                    .listRowBackground(PlugTokens.Color.card)
+                    .listRowSeparatorTint(PlugTokens.Color.rule200)
                 }
                 Section("Privacy and support") {
                     Button("Privacy Policy") { document = .privacy }
+                        .foregroundStyle(PlugTokens.Color.ink900)
                     Button("Terms of Service") { document = .terms }
+                        .foregroundStyle(PlugTokens.Color.ink900)
                     Button("Help with PLUG") { document = .help }
+                        .foregroundStyle(PlugTokens.Color.ink900)
                 }
+                .listRowBackground(PlugTokens.Color.card)
+                .listRowSeparatorTint(PlugTokens.Color.rule200)
                 Section("Account and data removal") {
-                    Text("During private testing, contact the person who invited you to request deletion. Signing out keeps your account and server records.")
+                    if member {
+                        Text("Permanently deletes your PLUG account and personal records from our servers. This can’t be undone.")
+                            .plugText(.bodySmall)
+                            .foregroundStyle(PlugTokens.Color.ink600)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let deleteError {
+                            Text(deleteError)
+                                .plugText(.bodySmall)
+                                .foregroundStyle(PlugTokens.Color.alert600)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Button(deleting ? "Deleting account…" : "Delete account", role: .destructive) {
+                            confirmingDelete = true
+                        }
+                        .disabled(deleting)
+                        .accessibilityIdentifier("delete-account")
+                    } else {
+                        Text("Guest sessions stay only on this device. Signing out removes it from this iPhone.")
+                            .plugText(.bodySmall)
+                            .foregroundStyle(PlugTokens.Color.ink600)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                .listRowBackground(PlugTokens.Color.card)
+                .listRowSeparatorTint(PlugTokens.Color.rule200)
             }
+            .scrollContentBackground(.hidden)
+            .background(PlugTokens.Color.paper)
             .navigationTitle("Settings and help")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbarBackground(PlugTokens.Color.paper, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(deleting) } }
+            .interactiveDismissDisabled(deleting)
             .sheet(item: $document) { LegalDocumentView(document: $0) }
+            .alert("Delete account permanently?", isPresented: $confirmingDelete) {
+                Button("Delete account", role: .destructive) {
+                    Task {
+                        deleting = true
+                        deleteError = nil
+                        do {
+                            try await authModel.deleteAccount()
+                            dismiss()
+                        } catch {
+                            deleting = false
+                            deleteError = (error as? APIError)?.message ?? "Couldn’t delete your account. Please try again."
+                        }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Your account, profile, and personal history will be permanently deleted and you’ll be signed out.")
+            }
             .task(id: phase) {
                 guard phase == .active else { return }
                 switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
@@ -792,7 +1076,9 @@ private struct AccountSettings: View {
                 }
             }
         }
-        .tint(PlugTokens.Color.ink900)
+        .tint(PlugTokens.Color.brandGreen)
+        .presentationBackground(PlugTokens.Color.paper)
+        .presentationCornerRadius(PlugShape.sheet)
     }
 }
 
@@ -808,27 +1094,51 @@ private struct ActiveSessionsView: View {
         List {
             if busy && rows.isEmpty {
                 ProgressView("Checking sessions…")
+                    .plugText(.bodySmall)
+                    .foregroundStyle(PlugTokens.Color.ink600)
+                    .listRowBackground(PlugTokens.Color.card)
             } else if let failure {
-                Text(failure)
-                Button("Check again") { Task { await refresh() } }
+                Section {
+                    Text(failure)
+                        .plugText(.bodySmall)
+                        .foregroundStyle(PlugTokens.Color.alert600)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Check again") { Task { await refresh() } }
+                        .foregroundStyle(PlugTokens.Color.brandGreen)
+                }
+                .listRowBackground(PlugTokens.Color.card)
+                .listRowSeparatorTint(PlugTokens.Color.rule200)
             } else if rows.isEmpty {
                 Text("No active sessions found.")
+                    .plugText(.bodySmall)
+                    .foregroundStyle(PlugTokens.Color.ink600)
+                    .listRowBackground(PlugTokens.Color.card)
             } else {
                 ForEach(rows) { row in
                     Section {
-                        Text(row.current ? "This session" : "Other session").font(.headline)
-                        LabeledContent("Signed in", value: row.createdAt.formatted())
-                        LabeledContent("Last used", value: row.lastUsedAt.formatted())
-                        LabeledContent("Expires", value: row.expiresAt.formatted())
+                        Text(row.current ? "This session" : "Other session")
+                            .plugText(.title3)
+                            .foregroundStyle(row.current ? PlugTokens.Color.brandGreen : PlugTokens.Color.ink900)
+                        LabeledContent("Signed in", value: row.createdAt.formatted(date: .abbreviated, time: .shortened))
+                        LabeledContent("Last used", value: row.lastUsedAt.formatted(date: .abbreviated, time: .shortened))
+                        LabeledContent("Expires", value: row.expiresAt.formatted(date: .abbreviated, time: .shortened))
                         if !row.current {
                             Button("Sign out this session", role: .destructive) { pending = row }
+                                .frame(minHeight: PlugTokens.minTouchTarget - 8, alignment: .leading)
                         }
                     }
+                    .listRowBackground(PlugTokens.Color.card)
+                    .listRowSeparatorTint(PlugTokens.Color.rule200)
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(PlugTokens.Color.paper)
         .disabled(busy)
         .navigationTitle("Active sessions")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(PlugTokens.Color.paper, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .task { await refresh() }
         .refreshable { await refresh() }
         .alert("Sign out this session?", isPresented: Binding(get: { pending != nil },
@@ -836,7 +1146,7 @@ private struct ActiveSessionsView: View {
             Button("Sign out", role: .destructive) { Task { await refresh(revoking: row) } }
             Button("Cancel", role: .cancel) {}
         } message: { row in
-            Text("The session started on \(row.createdAt.formatted()) will lose access. You’ll stay signed in here.")
+            Text("The session started on \(row.createdAt.formatted(date: .abbreviated, time: .shortened)) will lose access. You’ll stay signed in here.")
         }
     }
 

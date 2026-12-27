@@ -34,15 +34,24 @@ server:
     include-message: never
     include-stacktrace: never
 management:
+  # Private port: health and prometheus are never served on the public port.
+  server:
+    port: ${PLUG_MANAGEMENT_PORT:9091}
+    address: ${PLUG_MANAGEMENT_ADDRESS:127.0.0.1}
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
   endpoint:
     health:
       show-details: never
       probes:
         enabled: true
+sentry:
+  # Empty DSN: Sentry is disabled (local runs and tests).
+  dsn: ${SENTRY_DSN:}
+  send-default-pii: false
+  environment: ${PLUG_ENVIRONMENT:local}
 logging:
   level:
     root: INFO
@@ -55,14 +64,15 @@ plug:
     web-feed-url: ${PLUG_PLACE_WEB_FEED_URL:}
   environment: ${PLUG_ENVIRONMENT:local}
   requests-per-minute: 60
+  guest-mint-per-minute: ${PLUG_GUEST_MINT_PER_MINUTE:5}
   # The per-minute limits' window, in seconds. Only a disposable local run may shorten it.
   rate-window-seconds: ${PLUG_RATE_WINDOW_SECONDS:60}
   requests-v2:
     enabled: ${PLUG_REQUESTS_V2_ENABLED:false}
     # Intent extraction (ADR-009). Empty key: the built-in rules extract everything.
     anthropic-api-key: ${ANTHROPIC_API_KEY:}
-    anthropic-model: ${PLUG_ANTHROPIC_MODEL:claude-sonnet-5-5}
-    intent-timeout: ${PLUG_INTENT_TIMEOUT:6s}
+    anthropic-model: ${PLUG_ANTHROPIC_MODEL:claude-haiku-5-5}
+    intent-timeout: ${PLUG_INTENT_TIMEOUT:3s}
   request-recovery:
     enabled: ${PLUG_REQUEST_RECOVERY_ENABLED:false}
   account-safety:

@@ -20,28 +20,36 @@ struct CodeEntryView: View {
         VStack(alignment: .leading, spacing: PlugSpacing.medium) {
             Text("Enter the code we sent you")
                 .plugText(.title)
+                .fixedSize(horizontal: false, vertical: true)
             if let expiresAt {
-                Text("It expires \(expiresAt.formatted(date: .omitted, time: .shortened)).")
+                Text("Expires at \(expiresAt.formatted(date: .omitted, time: .shortened)).")
                     .plugText(.bodySmall)
                     .foregroundStyle(PlugTokens.Color.ink600)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             PlugTextField(title: "Six-digit code", text: $code)
                 .keyboardType(.numberPad)
                 .textContentType(.oneTimeCode)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
                 .onChange(of: code) { _, value in code = String(value.filter { "0123456789".contains($0) }.prefix(6)) }
 
             if let problem {
                 StateMessage(title: title(for: problem), detail: detail(for: problem),
                              systemImage: "exclamationmark.triangle")
             } else if let attemptsRemaining {
-                Text("You have \(attemptsRemaining) attempts.")
+                Text("\(attemptsRemaining) \(attemptsRemaining == 1 ? "attempt" : "attempts") left.")
                     .plugText(.bodySmall)
+                    .monospacedDigit()
                     .foregroundStyle(PlugTokens.Color.ink600)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if code.count != 6 && problem != .expired {
                 Text("Enter all six digits to continue.")
-                    .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+                    .plugText(.bodySmall)
+                    .foregroundStyle(PlugTokens.Color.ink600)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if problem == .expired {
@@ -52,16 +60,20 @@ struct CodeEntryView: View {
             }
 
             if problem != .expired {
-                Button("Resend code", action: onResend)
-                    .disabled(!canResend)
-                    .buttonStyle(AuthActionStyle())
-                if !canResend {
-                    Text("You can request another code after 30 seconds.")
-                        .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+                VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
+                    Button("Resend code", action: onResend)
+                        .disabled(!canResend)
+                        .buttonStyle(PlugButtonStyle(kind: .outline))
+                    if !canResend {
+                        Text("You can request a new code after 30 seconds.")
+                            .plugText(.bodySmall)
+                            .foregroundStyle(PlugTokens.Color.ink600)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             Button("Change phone number", action: onStartOver)
-                .buttonStyle(AuthActionStyle())
+                .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
 
         }
         .accessibilityElement(children: .contain)
@@ -83,7 +95,7 @@ struct CodeEntryView: View {
     private func detail(for problem: AuthenticationState.CodeRejection) -> String {
         switch problem {
         case .invalid: return "Check the message and enter the six digits again."
-        case .expired: return "Codes are only good for a few minutes. Ask for a new one."
+        case .expired: return "Codes expire after a few minutes. Request a new one to continue."
         }
     }
 }

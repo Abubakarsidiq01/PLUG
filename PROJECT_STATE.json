@@ -1,7 +1,7 @@
 {
   "schema_version": "plug-state/1",
   "product": "PLUG",
-  "updated_at": "2026-12-21T01:51:49+00:00",
+  "updated_at": "2026-12-25",
   "updated_by": "person_one (sole owner, iOS first)",
   "completed_phases": [
     "P0",
@@ -9,7 +9,7 @@
     "P2"
   ],
   "current_phase": "P5",
-  "current_step": "P5.S1",
+  "current_step": "P5.UX1",
   "current_step_title": "Draft iOS trust, account controls, moderation and audit contracts",
   "manual_section": "27.6",
   "readme": "docs/phases/P5-ONE.md",
@@ -154,6 +154,13 @@
     "live_checks": "Disabled by default. Local pilot only with requests_v2 and PLUG_LIVE_CHECKS_ENABLED. Debug iOS requires YES."
   },
   "next_actions": [
+    {
+      "id": "P5.UX1",
+      "owner": "person_one",
+      "manual_section": "16.8",
+      "task": "Owner-authorized iOS audit and polish pass (2026-12-25): harsh user critique of every screen, fix shared components and screens keeping the Espresso theme colors, feasibility and system-design review, resumable strategic plan at docs/plans/STRATEGIC_PLAN.md.",
+      "acceptance": "Every iOS screen passes the 16.8 design gate in before/after screenshots, iOS unit tests pass, and docs/plans/STRATEGIC_PLAN.md lets any AI resume from the last finished task."
+    },
     {
       "id": "P5.S1",
       "owner": "person_one",
@@ -338,6 +345,7 @@
   ],
   "do_not_touch": [],
   "open_risks": [
+    "B6 backend observability is in (private management port 9091, Prometheus, Sentry with scrubber). iOS Sentry is not done: it needs a DSN and an owner decision. Staging must scrape and probe health on the management port, not the public one.",
     "Know before you go (PR #64): place search text and the approximate coordinates of a nearby search go to Apple MapKit on the phone, before any ask is sent. The private iOS and web drafts now disclose this. Final privacy approval and consent review remain open.",
     "Bruno audit exception (approved by the owner 2026-11-17, review 2026-12-01): GHSA-fc5q-39xc-vjpf picomatch ReDoS has no patched release. tools/bruno/audit-gate.cjs allows only this ID. It is not reachable: Bruno uses jscodeshift's core API, and picomatch is loaded only by jscodeshift's CLI Runner. Remove when picomatch ships a patched release.",
     "Own-words skills (ADR-011) are matched by simple keywords and are not reviewed; a provider can describe a lawful skill vaguely or misleadingly. The restricted-intent policy and listed-skill rule guard them, but popular labels should be reviewed and promoted into skills.yaml through vocabulary_gaps.",
@@ -398,7 +406,9 @@
     "P3.S9: a row whose 5-minute lease runs out mid-send (process died) is dead-lettered, never resent, so a crash can lose a text but never double-send it.",
     "P3.S9: the 24-hour once-per-template limit on stop_confirm, pause_confirm and help counts texts with a provider sid created in the last 24 hours; two workers sending the same template to one number in the same instant could both send.",
     "P3.S9: pause_confirm's until is formatted in the supplier's time_zone, or UTC when staff have not recorded one.",
-    "P3.S9: GET /v1/admin/messages lists an inbound text from a number with no supplier row by its stored last two digits (V18); one whose sender does not end in two digits (alphanumeric) is left out, because AdminMessage requires phone_masked."
+    "P3.S9: GET /v1/admin/messages lists an inbound text from a number with no supplier row by its stored last two digits (V18); one whose sender does not end in two digits (alphanumeric) is left out, because AdminMessage requires phone_masked.",
+    "P5.UX1 iOS pass is local on branch p5.ux1-one-ios-audit and not pushed. B18 UI failures are fixed and the 8-test smoke tier passes in 423 s on 2 shards; the full screenshot suite was not rerun after the location-grant and shot-lifetime changes.",
+    "Location accuracy refinement (200 m, Near <city> when Precise Location is off) is untested on a real device."
   ],
   "environments": {
     "staging": "ephemeral — cloudflared Quick Tunnel started per checkpoint session, see ADR-004; no standing URL",

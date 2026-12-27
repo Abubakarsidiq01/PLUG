@@ -203,9 +203,10 @@ class LiveCheckDatabaseTest {
     void onlyNearbyScoutsGetInvitesAndHourlyCapIncludesSkippedTasks() throws Exception {
         approve();
         String user = guest(false);
+        String farScout = guest(true);
         String scout = guest(true);
         String preference = "{\"enabled\":true,\"initials\":\"AB\",\"latitude\":30,\"longitude\":-97}";
-        send(put("/v1/scout/preferences").content(preference.replace("-97", "-95")), scout, 200);
+        send(put("/v1/scout/preferences").content(preference.replace("-97", "-95")), farScout, 200);
         assertThat(start(user, UUID.randomUUID().toString(), "line", 201).at("/progress/notified").asInt()).isZero();
         send(put("/v1/scout/preferences").content(preference), scout, 200);
         for (String topic : new String[]{"busy","open"}) {
@@ -343,5 +344,16 @@ class LiveCheckDatabaseTest {
         var empty = send(get(path + "/" + id), user, 200);
         assertThat(empty.at("/result/status").asText()).isEqualTo("unknown");
         assertThat(empty.at("/result/web_answer").isNull()).isTrue();
+    }
+
+    @Test
+    void scoutImpossibleTravelIsRejected() throws Exception {
+        String scout = guest(true);
+        send(put("/v1/scout/preferences")
+                .content("{\"enabled\":true,\"initials\":\"TT\",\"latitude\":30.0,\"longitude\":-97.0}"), scout, 200);
+        // Teleport ~200 km east in < 1 second -> must be rejected.
+        var rejected = send(put("/v1/scout/preferences")
+                .content("{\"enabled\":true,\"initials\":\"TT\",\"latitude\":30.0,\"longitude\":-95.0}"), scout, 400);
+        assertThat(rejected.at("/error/details/0/code").asText()).isEqualTo("impossible_travel");
     }
 }

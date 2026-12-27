@@ -58,6 +58,30 @@ public class AdminProviderController {
                 .body(providers.setStanding(caller, userId, standing.asText(), text));
     }
 
+    @PostMapping("/v1/admin/providers/{userId}/licence")
+    ResponseEntity<ProviderPayloads.AdminProvider> licence(@AuthenticationPrincipal PlugPrincipal caller,
+            @PathVariable String userId, @RequestBody(required = false) StandingBody decision) {
+        providers.requireOwner(caller, "admin-licence", 10);
+        JsonNode body = decision == null ? null : decision.json;
+        if (body == null || !body.isObject()) throw ApiException.validation("body", "invalid", "Send a verification decision and a reason.");
+        body.fieldNames().forEachRemaining(field -> {
+            if (!List.of("verified", "reason").contains(field)) {
+                throw ApiException.validation(field, "invalid", "That field is not part of a licence decision.");
+            }
+        });
+        JsonNode verified = body.get("verified");
+        if (verified == null || !verified.isBoolean()) {
+            throw ApiException.validation("verified", "invalid", "Choose true or false.");
+        }
+        JsonNode reason = body.get("reason");
+        if (reason == null || reason.isNull()) throw ApiException.validation("reason", "required", "Give a reason.");
+        String text = reason.isTextual() ? reason.asText().strip() : "";
+        int length = text.codePointCount(0, text.length());
+        if (length < 3 || length > 300) throw ApiException.validation("reason", "invalid", "Give a reason of 3 to 300 characters.");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(providers.setLicenceVerified(caller, userId, verified.booleanValue(), text));
+    }
+
     /// Spring MVC logs a decoded body through toString at DEBUG level; the reason must not reach the log.
     static final class StandingBody {
         final JsonNode json;

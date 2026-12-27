@@ -78,6 +78,12 @@ class OwnWordsWithModelTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-09-01\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         users.add(session.at("/account/user_id").asText());
+        jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", session.at("/account/user_id").asText());
+        session = mapper.readTree(mvc.perform(post("/v1/auth/refresh")
+                .with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refresh_token\":\"" + session.path("refresh_token").asText() + "\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         return session;
     }
     ResultActions send(JsonNode who, String path, String body) throws Exception {

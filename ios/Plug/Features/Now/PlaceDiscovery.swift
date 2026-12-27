@@ -72,7 +72,6 @@ struct PlaceDirectory: View {
     let service: RequestService?
     let nearby: [NearbyPlace]
     let openNearby: (NearbyPlace) -> Void
-    let search: () -> Void
     let select: (LiveSelection) -> Void
     @Binding var places: [LivePlace]
     @State private var answers: [String: NowResult] = [:]
@@ -80,6 +79,7 @@ struct PlaceDirectory: View {
     @State private var directoryFailed = false
     @State private var reportsFailed = false
     @State private var reportRetry = 0
+    @State private var failedIds: Set<String> = []
     private struct ReportsKey: Equatable {
         let placeIds: [String]
         let retry: Int
@@ -89,80 +89,121 @@ struct PlaceDirectory: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !nearby.isEmpty || !places.isEmpty {
-                HStack {
-                    Text(nearby.isEmpty ? "Places now" : "Nearby now").font(.system(.title, design: .serif, weight: .bold))
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    Button(action: search) {
-                        Text("See all").font(.headline).frame(minHeight: 44)
-                    }
-                    .foregroundStyle(PlugTokens.Color.brandGreen)
-                }
+            if !places.isEmpty {
+                Text("Places now").plugText(.title)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.bottom, PlugTokens.Space.s1)
+            }
+            if loading && places.isEmpty && (service?.client.environment.liveChecksEnabled == true) {
+                ProgressView().padding(.vertical)
+            }
+            ForEach(featured, id: \.placeId) { place in
+                Button { select(LiveSelection(place: place, topic: nil)) } label: {
+                    placeRow(name: place.name, detail: place.primaryTopic.label,
+                             answer: answers[place.placeId]?.answer, status: status(for: place.placeId))
+                }.buttonStyle(.plain)
+                    .accessibilityIdentifier("directory-" + place.placeId)
+                PlugDivider()
+            }
+            if !places.isEmpty && (directoryFailed || reportsFailed) {
+                Button("Couldn’t load all reports. Retry") {
+                    if directoryFailed { reload += 1 } else { reportRetry += 1 }
+                }.frame(minHeight: 44)
             }
             if !nearby.isEmpty {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Nearby in Maps").plugText(.title2)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Text("Apple Maps").plugText(.caption).foregroundStyle(PlugTokens.Color.ink600)
+                }
+                .padding(.top, PlugTokens.Space.s4)
+                .padding(.bottom, PlugTokens.Space.s1)
                 ForEach(nearby, id: \.self) { place in
                     Button { openNearby(place) } label: {
                         placeRow(name: place.name, category: place.category,
                                  detail: [place.metres.map { distance(Int($0)) }, place.category]
-                                    .compactMap { $0 }.joined(separator: " · "), answer: nil)
+                                    .compactMap { $0 }.joined(separator: ", "), answer: nil)
                     }.buttonStyle(.plain)
                     PlugDivider()
-                }
-            } else {
-                if loading && places.isEmpty { ProgressView().padding(.vertical) }
-                ForEach(featured, id: \.placeId) { place in
-                    Button { select(LiveSelection(place: place, topic: nil)) } label: {
-                        placeRow(name: place.name, detail: place.primaryTopic.label,
-                                 answer: answers[place.placeId]?.answer,
-                                 detailOnlyWhenCurrent: true)
-                    }.buttonStyle(.plain)
-                        .accessibilityIdentifier("directory-" + place.placeId)
-                    PlugDivider()
-                }
-                if directoryFailed || reportsFailed {
-                    Button("Couldn’t load all reports. Retry") {
-                        if directoryFailed { reload += 1 } else { reportRetry += 1 }
-                    }.frame(minHeight: 44)
                 }
             }
         }
-        // Search still uses the directory when nearby results replace the featured rows.
+        // Search still uses the directory when nearby results are also shown.
         .task(id: reload) { await loadDirectory() }
-        .task(id: ReportsKey(placeIds: nearby.isEmpty ? featured.map(\.placeId).sorted() : [], retry: reportRetry)) {
-            guard nearby.isEmpty, let service, service.client.environment.liveChecksEnabled else { return }
+        .task(id: ReportsKey(placeIds: featured.map(\.placeId).sorted(), retry: reportRetry)) {
+            guard let service, service.client.environment.liveChecksEnabled else { return }
             reportsFailed = false
+            failedIds = []
             let visible = featured
             answers = answers.filter { id, _ in visible.contains { $0.placeId == id } }
             await FeaturedReports.load(visible) { place in
                 try await service.nowResult(place.placeId, topic: place.primaryTopic)
             } receive: { id, report in
                 answers[id] = report
-                if report == nil { reportsFailed = true }
+                if report == nil { reportsFailed = true; failedIds.insert(id) }
+            }
+        }
+    }
+
+    private enum RowStatus { case none, loading, failed, unknown }
+
+    private func status(for id: String) -> RowStatus {
+        guard service?.client.environment.liveChecksEnabled == true else { return .none }
+        if failedIds.contains(id) { return .failed }
+        guard let result = answers[id] else { return .loading }
+        return result.status == .unknown ? .unknown : .none
+    }
+
+    /// A server value keeps the value style; every other state is visibly not an answer.
+    @ViewBuilder private func trailing(current: PlaceAnswer?, status: RowStatus) -> some View {
+        if let current {
+            Text(current.value).plugText(.title3).foregroundStyle(PlugTokens.Color.brandGreen).fixedSize()
+        } else {
+            switch status {
+            case .loading:
+                Text("Loading").plugText(.title3).redacted(reason: .placeholder).fixedSize()
+                    .accessibilityLabel("Loading")
+            case .failed:
+                Text("Couldn’t load").plugText(.label).foregroundStyle(PlugTokens.Color.ink600).fixedSize()
+            case .unknown:
+                TruthBadge(label: .unknown)
+            case .none:
+                HStack(spacing: PlugTokens.Space.s1) {
+                    Text("Ask").plugText(.label)
+                    Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
+                }
+                .foregroundStyle(PlugTokens.Color.ink600).fixedSize()
             }
         }
     }
 
     private func placeRow(name: String, category: String? = nil, detail: String, answer: PlaceAnswer?,
-                          detailOnlyWhenCurrent: Bool = false) -> some View {
-        return HStack(spacing: 14) {
+                          status: RowStatus = .none) -> some View {
+        HStack(spacing: PlugTokens.Space.s3) {
             SymbolTile(name: PlaceKind.resolve(name, category: category).rawValue, size: 52)
             PlaceAnswerClock(deadline: answer?.expiresAt) { now in
                 let current = answer?.current(at: now)
-                let shownDetail = detailOnlyWhenCurrent ? (current == nil ? "" : detail) : detail
-                let title = VStack(alignment: .leading, spacing: 5) {
-                    Text(name).font(.system(.title3, design: .serif, weight: .bold))
-                    if !shownDetail.isEmpty { Text(shownDetail).font(.subheadline).foregroundStyle(PlugTokens.Color.ink600) }
-                }
-                let status = Text(current?.value ?? "Check")
-                    .font(.headline).foregroundStyle(PlugTokens.Color.brandGreen)
-                ViewThatFits(in: .horizontal) {
-                    HStack { title.fixedSize(); Spacer(minLength: 4); status.fixedSize() }
-                    VStack(alignment: .leading, spacing: 4) { title; status }
+                HStack(alignment: .center, spacing: PlugTokens.Space.s2) {
+                    VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
+                        Text(name)
+                            .plugText(.title3)
+                            .fixedSize(horizontal: false, vertical: true)
+                        // The fallback states that nothing is known; it is shown only when the server sent no value.
+                        let text = detail.isEmpty && current == nil && status != .loading ? "No recent answer" : detail
+                        if !text.isEmpty {
+                            Text(text)
+                                .plugText(.bodySmall)
+                                .foregroundStyle(PlugTokens.Color.ink600)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    trailing(current: current, status: status)
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, PlugTokens.Space.s3)
         .contentShape(Rectangle()).multilineTextAlignment(.leading)
     }
 
@@ -207,6 +248,7 @@ private struct HourlyChart: View {
     let topic: LiveTopic
     let now: Date
     @State private var selected: Int?
+    private static let barMax = PlugTokens.Space.s16 + PlugTokens.Space.s3
 
     // Anchor the UTC buckets to today's device offset, including half-hour time zones.
     private var start: Date {
@@ -219,25 +261,26 @@ private struct HourlyChart: View {
     private var current: Int { (Int(floor(now.timeIntervalSince(start) / 3600)) + 24) % 24 }
     private func summary(_ index: Int) -> String {
         let value = level(index).map { topic.options[$0].1 } ?? "No reports"
-        return time(index).formatted(date: .omitted, time: .shortened) + " · " + value
+        return time(index).formatted(date: .omitted, time: .shortened) + ", " + value
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .bottom, spacing: 3) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
+            HStack(alignment: .bottom, spacing: PlugTokens.Space.s1) {
                 ForEach(0..<24, id: \.self) { index in
-                    let height = level(index).map { CGFloat($0 + 1) * 76 / CGFloat(topic.options.count) } ?? 0
+                    let height = level(index).map { CGFloat($0 + 1) * Self.barMax / CGFloat(topic.options.count) } ?? 0
                     let focus = index == (selected ?? current)
-                    VStack(spacing: 4) {
-                        RoundedRectangle(cornerRadius: 3)
+                    VStack(spacing: PlugTokens.Space.s1) {
+                        RoundedRectangle(cornerRadius: PlugTokens.Radius.badge / 2, style: .continuous)
                             .fill(PlugTokens.Color.brandGreen.opacity(focus ? 1 : 0.38))
                             .frame(height: height)
-                        Capsule().fill(index == current ? PlugTokens.Color.brandGreen : PlugTokens.Color.rule300)
-                            .frame(height: 3)
+                        RoundedRectangle(cornerRadius: PlugTokens.Radius.badge / 2, style: .continuous)
+                            .fill(index == current ? PlugTokens.Color.brandGreen : PlugTokens.Color.rule300)
+                            .frame(height: PlugTokens.Space.s1)
                     }
                 }
             }
-            .frame(height: 84, alignment: .bottom)
+            .frame(height: Self.barMax + PlugTokens.Space.s2, alignment: .bottom) // tallest bar + gap + baseline rule
             .contentShape(Rectangle())
             .overlay {
                 GeometryReader { geo in
@@ -250,12 +293,12 @@ private struct HourlyChart: View {
                 ForEach([0, 6, 12, 18], id: \.self) { index in
                     Text(time(index), format: .dateTime.hour()).frame(maxWidth: .infinity, alignment: .leading)
                 }
-            }.font(.caption).foregroundStyle(PlugTokens.Color.ink600)
-            Text((selected == nil ? "Now · " : "") + summary(selected ?? current)).font(.subheadline.bold())
-            caption("Typical ranges over 28 days in your time zone. Tap a bar for details. Gaps mean too few reports.")
+            }.plugText(.caption).foregroundStyle(PlugTokens.Color.ink600)
+            Text((selected == nil ? "Now, " : "") + summary(selected ?? current)).plugText(.title3)
+            caption("Typical ranges in your time zone. Tap a bar for details. Gaps mean too few reports.")
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Typical ranges by hour over 28 days")
+        .accessibilityLabel("Typical ranges by hour")
         .accessibilityValue(summary(selected ?? current))
         .accessibilityAdjustableAction { direction in
             selected = ((selected ?? current) + (direction == .increment ? 1 : 23)) % 24
@@ -263,7 +306,7 @@ private struct HourlyChart: View {
     }
 }
 
-/// Matches the discrete ranges Scouts can actually report. A shorter wait also
+/// Matches the discrete ranges people nearby can actually report. A shorter wait also
 /// satisfies a maximum, but crowd, parking and opening states are exact.
 struct WatchGoal: Identifiable, Equatable {
     let topic: LiveTopic
@@ -328,17 +371,18 @@ struct VisitWatch: View {
             if topic.hasHistory {
                 PlugDivider()
                 Text(topic == .busy ? "Typical crowd by hour" : "Typical wait by hour")
-                    .font(.system(.title3, design: .serif, weight: .bold))
+                    .plugText(.title2)
                 if let levels, !levels.isEmpty {
                     TimelineView(.everyMinute) { context in
                         HourlyChart(levels: levels, topic: topic, now: context.date)
                     }
                 } else if failed {
-                    Button("Retry hourly reports") { retry += 1 }.frame(minHeight: 44)
+                    Button("Retry hourly reports") { retry += 1 }
+                        .buttonStyle(PlugButtonStyle(kind: .secondary, fullWidth: false))
                 } else if levels == nil {
                     ProgressView()
                 } else {
-                    caption("Not enough history yet. Each hour needs reports from at least 3 Scouts across 3 days.")
+                    caption("Not enough history yet. Each hour needs reports from several people nearby over several days.")
                 }
             }
             if let goal, let deadline {
@@ -360,10 +404,10 @@ struct VisitWatch: View {
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("\(name) · \(topic.label). Only recent or confirmed Scout reports trigger alerts.")
+                    Text("\(name), \(topic.label). Only recent or confirmed reports from people nearby trigger alerts.")
                 }
             }
-            caption(message ?? "Checks every minute for 15 minutes. Leaving this screen or changing the question ends the alert.")
+            caption(message ?? "Checks every minute for a short while. Leaving this screen or changing the question ends the alert.")
         }
         .task(id: retry) {
             guard topic.hasHistory else { return }
@@ -400,7 +444,7 @@ struct VisitWatch: View {
         .alert("Report for \(name)", isPresented: Binding(get: { matched != nil }, set: { if !$0 { matched = nil } })) {
             Button("OK") { matched = nil }
         } message: {
-            if let matched { Text("\(topic.label) · \(matched.value) · \(matched.truthLabel.title)") }
+            if let matched { Text("\(topic.label), \(matched.value), \(matched.truthLabel.title)") }
         }
     }
 

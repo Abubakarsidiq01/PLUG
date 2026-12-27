@@ -172,14 +172,12 @@ final class RequestScreenshotTests: XCTestCase {
             app.buttons["sheet-close"].tap()
             XCTAssertFalse(app.navigationBars["Your ask"].exists)
             XCTAssertNotEqual(app.textFields["request-text"].value as? String, "Someone to do knotless braids, $120 max")
-            let place = app.buttons["ask-example-place"]
-            reveal(place, in: app)
-            place.tap()
+            app.buttons["navigation-now"].tap()
             XCTAssertTrue(app.descendants(matching: .any)["kbg-search"].waitForExistence(timeout: 20))
-            // The sheet finds the device location on open, so the first run may ask for permission.
+            // The Places tab finds the device location on open, so the first run may ask for permission.
             allowLocation(unless: { app.buttons["kbg-place-0"].exists || app.buttons["kbg-use-location"].exists })
             capture("visual-know-before-\(suffix)")
-            if largest { app.buttons["sheet-close"].tap(); continue }
+            if largest { continue }
             // A typed place, one question, and the sheet's own send reach the answer screen.
             let search = app.descendants(matching: .any).matching(identifier: "kbg-search").firstMatch
             search.tap()
@@ -254,21 +252,16 @@ final class RequestScreenshotTests: XCTestCase {
         enterGuest(app)
         func audit(_ screen: String) throws { try self.audit(app, screen) }
         try audit("ask-home")
-        // The place tile sits under the bottom bar at first; audit it again once it is in view.
-        let placeTile = app.buttons["ask-example-place"]
-        // A full flick can leave the example heading half behind the navigation bar.
-        // Bring the lower tile into view while keeping the heading fully visible.
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.81))
-        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -230)),
-                    withVelocity: .slow, thenHoldForDuration: 0.4)
-        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
-        XCTAssertTrue(placeTile.isHittable)
+        // Places is its own tab now; audit it once its search field is up.
+        app.buttons["navigation-now"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["kbg-search"].waitForExistence(timeout: 20))
         capture("audit-examples")
-        try audit("ask-home-scrolled")
+        try audit("places")
+        app.buttons["navigation-ask"].tap()
         try submit(app, text: "business sorting barber under $35")
         XCTAssertTrue(app.buttons["offer-row"].firstMatch.waitForExistence(timeout: 20))
         // Offers fade up one after another; audit once they have landed, not mid-fade.
-        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        waitUntilStill(app.buttons["offer-row"].firstMatch, max: 1.5)
         // The "Ask sent" toast sits over the band for about two seconds; audit the screen under it.
         XCTAssertTrue(app.staticTexts["Ask sent"].waitForNonExistence(timeout: 10))
         try audit("results")
@@ -277,7 +270,7 @@ final class RequestScreenshotTests: XCTestCase {
         details.tap()
         XCTAssertTrue(app.navigationBars["Offer"].waitForExistence(timeout: 20))
         // The offer is a sheet; audit it once its spring has settled, not mid-flight.
-        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        waitUntilStill(app.navigationBars["Offer"], max: 1.5)
         try audit("offer-detail")
         closeOffer(app)
         app.buttons["navigation-activity"].tap()
@@ -313,7 +306,7 @@ final class RequestScreenshotTests: XCTestCase {
         open.tap()
         XCTAssertTrue(app.buttons["offer-send"].waitForExistence(timeout: 20))
         // The compact date picker is present before the navigation transition finishes.
-        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        waitUntilStill(app.buttons["offer-send"], max: 1)
         capture("audit-open-request")
         try audit(app, "inbox-item-open")
         let start = app.buttons["offer-start"]
@@ -384,29 +377,25 @@ final class RequestScreenshotTests: XCTestCase {
         let app = launch(largest: false, live: true, scout: true)
         // Only the loopback fixture issues a synthetic member session at this entry point.
         enterGuest(app)
-        let place = app.buttons["ask-example-place"]
-        reveal(place, in: app)
-        place.tap()
+        app.buttons["navigation-now"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["kbg-search"].waitForExistence(timeout: 20))
         allowLocation(unless: { app.buttons["kbg-place-0"].exists || app.buttons["kbg-use-location"].exists })
-        for title in ["open-live-checks", "open-scout"] {
-            let button = app.buttons[title]
-            XCTAssertTrue(button.waitForExistence(timeout: 10))
-            reveal(button, in: app)
-            button.tap()
-        }
+        let scout = app.buttons["open-scout"]
+        XCTAssertTrue(scout.waitForExistence(timeout: 10))
+        reveal(scout, in: app)
+        scout.tap()
         let useLocation = app.buttons["Use my location"]
         if useLocation.waitForExistence(timeout: 3) {
             reveal(useLocation, in: app)
             useLocation.tap()
-            allowLocation(unless: { app.buttons["Be a Scout for 10 minutes"].exists })
+            allowLocation(unless: { app.buttons["Answer questions nearby for a while"].exists })
         }
         let field = app.textFields["scout-initials"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         field.typeText("AB")
         field.typeText("\n")
-        let join = app.buttons["Be a Scout for 10 minutes"]
+        let join = app.buttons["Answer questions nearby for a while"]
         XCTAssertTrue(join.waitForExistence(timeout: 10))
         reveal(join, in: app)
         capture("live-scout")
@@ -419,8 +408,8 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertTrue(notice.waitForExistence(timeout: 10))
         XCTAssertEqual(notice.label, "Answer sent. You earned 1 credit.")
         capture("live-credit")
-        app.buttons["Turn off Scout"].tap()
-        let off = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Scout is off.'"), object: notice)
+        app.buttons["Stop answering"].tap()
+        let off = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'You’re no longer answering.'"), object: notice)
         XCTAssertEqual(XCTWaiter().wait(for: [off], timeout: 10), .completed)
     }
 
@@ -440,7 +429,7 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Is parking easy?"].exists)
         XCTAssertFalse(app.buttons["Stop Live Check"].exists)
         capture("live-branch-review")
-        app.buttons["Done"].tap()
+        app.buttons["Close"].tap()
         XCTAssertTrue(south.waitForExistence(timeout: 10))
     }
 
@@ -455,7 +444,7 @@ final class RequestScreenshotTests: XCTestCase {
         result.tap()
         XCTAssertTrue(app.staticTexts["Checkout wait"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Stop Live Check"].exists)
-        app.buttons["Done"].tap()
+        app.buttons["Close"].tap()
         XCTAssertTrue(app.buttons["ask-submit"].waitForExistence(timeout: 8))
     }
 
@@ -503,7 +492,7 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertTrue(watch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Checkout wait"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["1–5 min"].exists)
-        XCTAssertTrue(app.descendants(matching: .any)["Typical ranges by hour over 28 days"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["Typical ranges by hour"].waitForExistence(timeout: 5))
         capture("place-wait")
         app.buttons["Save place"].tap()
         XCTAssertTrue(app.buttons["Remove saved place"].waitForExistence(timeout: 5))
@@ -513,8 +502,11 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["Stop watching"].waitForExistence(timeout: 5))
         app.buttons["Stop watching"].tap()
         XCTAssertFalse(app.buttons["Stop Live Check"].exists)
-        app.buttons["Done"].tap()
+        app.buttons["Close"].tap()
         app.buttons["navigation-now"].tap()
+        let row = app.buttons["place-result-plc_demo"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
         XCTAssertTrue(app.buttons["check-topic-open"].waitForExistence(timeout: 10))
     }
 
@@ -528,15 +520,18 @@ final class RequestScreenshotTests: XCTestCase {
             button.tap()
         }
         XCTAssertTrue(app.buttons["Stop Live Check"].waitForExistence(timeout: 10))
-        app.buttons["Done"].tap()
+        app.buttons["Close"].tap()
         market.tap()
         let parking = app.buttons["check-topic-parking"]
         guard parking.waitForExistence(timeout: 10) else { XCTFail("Stuck on the previous question"); return }
         parking.tap()
         XCTAssertTrue(app.buttons["Set an alert"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Start Live Check"].exists)
-        app.buttons["Done"].tap()
+        app.buttons["Close"].tap()
         app.buttons["navigation-now"].tap()
+        let row = app.buttons["place-result-plc_demo"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
         let stop = app.buttons["Stop Live Check"]
         XCTAssertTrue(stop.waitForExistence(timeout: 10))
         reveal(stop, in: app)
@@ -544,10 +539,11 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["live-notice"].waitForExistence(timeout: 10))
     }
 
-    func testComparePlacesWithoutInvitingScouts() {
+    func testComparePlacesWithoutInvitingScouts() throws {
         let app = launch(largest: false, live: true)
         enterGuest(app)
-        for title in ["ask-example-place", "open-live-checks", "check-topic-busy", "compare-place", "East Market", "Compare now"] {
+        app.buttons["navigation-now"].tap()
+        for title in ["open-compare-places", "check-topic-busy", "compare-place", "East Market", "Compare now"] {
             let button = title == "East Market"
                 ? app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
                 : app.buttons[title].firstMatch
@@ -557,20 +553,17 @@ final class RequestScreenshotTests: XCTestCase {
         }
         XCTAssertTrue(app.staticTexts["Quiet"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Unknown"].exists)
-        XCTAssertTrue(app.staticTexts["Live Check for Market Square"].exists)
+        XCTAssertTrue(app.staticTexts["Ask people at Market Square"].exists)
         XCTAssertFalse(app.buttons["Stop Live Check"].exists)
     }
 
     func testLiveCheckUnknownBeforeWeb() {
         let app = launch(largest: false, live: true, closed: true)
         enterGuest(app)
-        let place = app.buttons["ask-example-place"]
-        reveal(place, in: app)
-        place.tap()
+        app.buttons["navigation-now"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["kbg-search"].waitForExistence(timeout: 20))
-        allowLocation(unless: { app.buttons["kbg-place-0"].exists || app.buttons["kbg-use-location"].exists })
         let headline = app.staticTexts["Usually quiet in the afternoon"]
-        for title in ["open-live-checks", "check-topic-busy", "Start Live Check"] {
+        for title in ["place-result-plc_demo", "check-topic-busy", "Start Live Check"] {
             let button = app.buttons[title].firstMatch
             XCTAssertTrue(button.waitForExistence(timeout: 12))
             XCTAssertFalse(headline.exists)
@@ -593,12 +586,9 @@ final class RequestScreenshotTests: XCTestCase {
     func testLiveCheckStartAndStop() {
         let app = launch(largest: false, live: true)
         enterGuest(app)
-        let place = app.buttons["ask-example-place"]
-        reveal(place, in: app)
-        place.tap()
+        app.buttons["navigation-now"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["kbg-search"].waitForExistence(timeout: 20))
-        allowLocation(unless: { app.buttons["kbg-place-0"].exists || app.buttons["kbg-use-location"].exists })
-        for title in ["open-live-checks", "check-topic-busy", "Start Live Check", "Stop Live Check"] {
+        for title in ["place-result-plc_demo", "check-topic-busy", "Start Live Check", "Stop Live Check"] {
             let button = app.buttons[title].firstMatch
             guard button.waitForExistence(timeout: 12) else { XCTFail("Missing " + title); return }
             reveal(button, in: app)
@@ -606,7 +596,7 @@ final class RequestScreenshotTests: XCTestCase {
             if title == "Stop Live Check" {
                 capture("live-asking")
                 app.navigationBars.buttons.element(boundBy: 0).tap()
-                let reopen = app.buttons["open-live-checks"]
+                let reopen = app.buttons["place-result-plc_demo"]
                 XCTAssertTrue(reopen.waitForExistence(timeout: 8))
                 reopen.tap()
                 XCTAssertTrue(button.waitForExistence(timeout: 8))
@@ -614,7 +604,7 @@ final class RequestScreenshotTests: XCTestCase {
             button.tap()
         }
         XCTAssertTrue(app.staticTexts["live-notice"].waitForExistence(timeout: 10))
-        XCTAssertEqual(app.staticTexts["live-notice"].label, "Live Check stopped.")
+        XCTAssertEqual(app.staticTexts["live-notice"].label, "Stopped asking.")
     }
 
     func testRepliesWithoutConsensusDoNotClaimNobodyAnswered() throws {
@@ -622,7 +612,7 @@ final class RequestScreenshotTests: XCTestCase {
         enterGuest(app)
         try submit(app, text: "How busy is Walmart? mixed replies")
         XCTAssertTrue(app.staticTexts["No current answer"].waitForExistence(timeout: 25))
-        XCTAssertTrue(app.staticTexts["3 notified · 2 answered"].exists)
+        XCTAssertTrue(app.staticTexts["3 notified, 2 answered"].exists)
         XCTAssertFalse(app.staticTexts["No replies yet"].exists)
         XCTAssertFalse(app.staticTexts["From the web"].exists)
     }
@@ -723,14 +713,22 @@ final class RequestScreenshotTests: XCTestCase {
             viewRequest.tap()
             XCTAssertTrue(app.staticTexts["Sharp Cuts Studio"].waitForExistence(timeout: 20))
             swipeBack(app)
-            let stop = app.buttons["ask-stop"]
+            // Home keeps one slim row for the running ask; stopping is on the answer screen.
+            let resume = app.buttons["ask-resume"]
+            XCTAssertTrue(resume.waitForExistence(timeout: 20))
+            capture("business-home-active-\(suffix)")
+            resume.tap()
+            let stop = app.buttons["request-cancel"]
             XCTAssertTrue(stop.waitForExistence(timeout: 20))
             reveal(stop, in: app)
-            capture("business-home-active-\(suffix)")
             stop.tap()
-            XCTAssertTrue(app.staticTexts["Ask stopped"].waitForExistence(timeout: 20))
-            XCTAssertFalse(app.buttons["ask-stop"].exists)
+            swipeBack(app)
+            // A stopped ask leaves Home and is kept in Activity.
+            XCTAssertTrue(app.buttons["ask-resume"].waitForNonExistence(timeout: 20))
+            XCTAssertFalse(app.staticTexts["Ask stopped"].exists)
             capture("business-home-stopped-\(suffix)")
+            app.buttons["navigation-activity"].tap()
+            XCTAssertTrue(app.staticTexts["Ask stopped"].waitForExistence(timeout: 20))
             app.buttons["navigation-profile"].tap()
             let upgrade = app.buttons["Create account or sign in"]
             reveal(upgrade, in: app)
@@ -755,9 +753,9 @@ final class RequestScreenshotTests: XCTestCase {
         let submit = app.buttons["submit-rating"]
         XCTAssertTrue(submit.waitForExistence(timeout: 45))
         XCTAssertFalse(submit.isEnabled)
-        let slider = app.sliders.firstMatch
-        reveal(slider, in: app)
-        slider.adjust(toNormalizedSliderPosition: 0.9)
+        let star = app.buttons["rating-star-5"]
+        reveal(star, in: app)
+        star.tap()
         reveal(submit, in: app)
         capture("job-rating")
         submit.tap()
@@ -812,12 +810,12 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["Set an alert"].exists)
         XCTAssertFalse(app.staticTexts["Checkout wait"].exists)
         capture("gym-local")
-        app.buttons["Done"].tap()
+        app.buttons["Close"].tap()
         app.buttons["directory-plc_pilot"].tap()
         app.buttons["check-topic-line"].tap()
         XCTAssertTrue(app.staticTexts["Checkout wait"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Set an alert"].exists)
-        app.buttons["Done"].tap()
+        app.buttons["Close"].tap()
     }
 
     private func localBookingApp(latitude: Double) throws -> XCUIApplication {
@@ -929,7 +927,7 @@ final class RequestScreenshotTests: XCTestCase {
         startAnother.tap()
         XCTAssertTrue(app.staticTexts["ask-home-title"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["ask-resume"].exists)
-        XCTAssertFalse(app.buttons["ask-stop"].exists)
+        XCTAssertFalse(app.buttons["request-cancel"].exists)
         activity.tap()
         let row = app.buttons["activity-booking"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20))
@@ -968,7 +966,10 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertFalse(rawRef.isEmpty)
         let requestID = try latestRequestID()
         swipeBack(app)
-        let stop = app.buttons["ask-stop"]
+        let resume = app.buttons["ask-resume"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 20))
+        resume.tap()
+        let stop = app.buttons["request-cancel"]
         XCTAssertTrue(stop.waitForExistence(timeout: 20))
         XCTAssertEqual(stop.label, "Cancel booking")
         reveal(stop, in: app)
@@ -980,9 +981,6 @@ final class RequestScreenshotTests: XCTestCase {
                       "Expected cancel confirmation alert to include booking ref \(rawRef)")
         keep.tap()
         XCTAssertEqual(try cancelCount(for: requestID), 0)
-        let resume = app.buttons["ask-resume"]
-        XCTAssertTrue(resume.waitForExistence(timeout: 10))
-        resume.tap()
         XCTAssertTrue(confirmed.waitForExistence(timeout: 10))
         XCTAssertTrue(reference.waitForExistence(timeout: 10))
         XCTAssertEqual(reference.label, original)
@@ -1118,7 +1116,8 @@ final class RequestScreenshotTests: XCTestCase {
         reveal(submit, in: app)
         capture("dispute-reason")
         submit.tap()
-        XCTAssertTrue(app.staticTexts["Under review · Not counted"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Under review"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Not counted"].exists)
         XCTAssertFalse(dispute.exists)
         capture("dispute-held")
     }
@@ -1168,7 +1167,7 @@ final class RequestScreenshotTests: XCTestCase {
             XCTAssertTrue(limited.waitForExistence(timeout: 20))
             XCTAssertTrue(app.buttons["Try again"].exists)
             capture("inbox-rate-limited-\(suffix)")
-            let failed = app.staticTexts["We could not load your inbox."]
+            let failed = app.staticTexts["We couldn’t load your inbox."]
             reload(until: failed)
             XCTAssertTrue(failed.waitForExistence(timeout: 20))
             capture("inbox-error-\(suffix)")
@@ -1624,9 +1623,9 @@ final class RequestScreenshotTests: XCTestCase {
         close.tap()
         XCTAssertTrue(app.staticTexts[text].waitForNonExistence(timeout: 10))
     }
-    /// The offer is a sheet over the results; its Done button closes it.
+    /// The offer is a sheet over the results; its Close button closes it.
     private func closeOffer(_ app: XCUIApplication) {
-        let done = app.navigationBars["Offer"].buttons["Done"]
+        let done = app.navigationBars["Offer"].buttons["Close"]
         XCTAssertTrue(done.waitForExistence(timeout: 10))
         done.tap()
         XCTAssertTrue(app.navigationBars["Offer"].waitForNonExistence(timeout: 10))
@@ -1681,10 +1680,18 @@ final class RequestScreenshotTests: XCTestCase {
                 return !candidate.frame.isEmpty
             }, object: element)
         _ = XCTWaiter().wait(for: [settled], timeout: 5)
-        // Page content may scroll beneath the bottom navigation, as on any iOS tab bar, so a
-        // control counts as reachable only when it is hittable and clear of that bar.
+        // Page content may scroll beneath the bottom navigation, as on any iOS tab bar, and
+        // beneath the top navigation bar, which XCTest still reports as hittable; a tap there
+        // lands on the bar. A control counts as reachable only when it is clear of both bars.
         func clear() -> Bool {
             guard element.isHittable else { return false }
+            // Navigation bars end well above 200 pt; skip their queries for anything lower. A tap
+            // lands mid-way down the visible part, so only that point has to clear the bar.
+            let visible = element.frame.intersection(app.frame)
+            if visible.minY < 200 {
+                let top = app.navigationBars.allElementsBoundByIndex.filter { $0.isHittable }.map(\.frame)
+                if top.contains(where: { !$0.contains(element.frame) && visible.midY < $0.maxY }) { return false }
+            }
             let bar = app.buttons["navigation-ask"]
             guard bar.exists, !bar.frame.isEmpty else { return true }
             return element.frame.midY < bar.frame.minY - 4
@@ -1692,17 +1699,32 @@ final class RequestScreenshotTests: XCTestCase {
         for direction in [upward, !upward] {
             for _ in 0..<24 where !clear() {
                 // Keep tall Dynamic Type cards in view instead of flicking past their buttons,
-                // dragging in the trailing paper gutter outside cards and disclosures.
-                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: direction ? 0.73 : 0.3))
+                // dragging in the leading paper gutter outside cards and disclosures. Not the
+                // trailing edge: a press there lands on the visible scroll indicator once its thumb
+                // reaches the start point, and the drag then scrubs the page back to the top.
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: direction ? 0.73 : 0.3))
                 let delta = app.frame.height * (direction ? -0.4 : 0.4)
                 start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: delta)),
                             withVelocity: .slow, thenHoldForDuration: 0.3)
             }
             if clear() { return }
         }
-        XCTAssertTrue(clear(), "Expected control to remain reachable when scrolling")
+        let bar = app.buttons["navigation-ask"]
+        XCTAssertTrue(clear(), "Expected control to remain reachable when scrolling: element \(element.frame) hittable \(element.isHittable), bar \(bar.exists ? "\(bar.frame) hittable \(bar.isHittable)" : "absent"), window \(app.frame)")
     }
     private var lastCapture: Data?
+
+    /// Polls until the element's frame is unchanged for two reads, or `max` seconds pass (the old fixed wait).
+    private func waitUntilStill(_ element: XCUIElement, max: TimeInterval) {
+        let end = Date().addingTimeInterval(max)
+        var last = element.frame
+        while Date() < end {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+            let now = element.frame
+            if now == last { return }
+            last = now
+        }
+    }
 
     /// A second view of the same state is kept only when the screen moved. At default text size
     /// the lower part is often already on screen, and an identical file is not evidence of anything.
@@ -1713,7 +1735,8 @@ final class RequestScreenshotTests: XCTestCase {
         let attachment = XCTAttachment(screenshot: shot)
         let prefix = name.hasPrefix("settings-") ? "synthetic-p5" : (name.hasPrefix("place-") || name.hasPrefix("live-")) ? "synthetic-p4" : name.contains("-local") ? "local-p3" : "synthetic-p2"
         attachment.name = "\(prefix)-\(name).png"
-        attachment.lifetime = .keepAlways
+        // Gate evidence exports these from the result bundle; smoke runs drop them when the test passes.
+        attachment.lifetime = ProcessInfo.processInfo.environment["PLUG_UI_KEEP_SHOTS"] == "1" ? .keepAlways : .deleteOnSuccess
         add(attachment)
     }
 }

@@ -479,4 +479,24 @@ extension RequestService {
         endpoint.idempotencyKey = key
         return try await owned(endpoint, as: SafetyReceipt.self)
     }
+
+    func deleteAccount() async throws {
+        let endpoint = Endpoint.delete("v1/me", accessToken: try await token())
+        try await client.sendExpectingNoContent(endpoint)
+        guard await sessions.current()?.account.userId == userId else { throw APIError.signedOut() }
+    }
+
+    func bookingMessages(_ id: String) async throws -> [BookingMessage] {
+        var endpoint = Endpoint.get(try path(id) + "/messages", accessToken: try await token())
+        endpoint.maximumResponseBytes = 65_536
+        return try await owned(endpoint, as: BookingMessageList.self).messages
+    }
+
+    func sendBookingMessage(_ id: String, kind: BookingMessage.Kind, body: String, key: String) async throws -> BookingMessage {
+        var endpoint = try Endpoint.post(try path(id) + "/messages",
+                                         body: BookingMessageCreate(kind: kind, body: body),
+                                         accessToken: await token())
+        endpoint.idempotencyKey = key
+        return try await owned(endpoint, as: BookingMessage.self)
+    }
 }

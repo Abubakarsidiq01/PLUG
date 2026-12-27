@@ -109,11 +109,14 @@ public final class RequestPayloads {
     /// no public place; it equals place.distance_m when there is one. note is portal only.
     public record Offer(String offerId, Place place, int distanceM, String note, String serviceName, int priceCents,
             String currency, Instant availableAt, Instant expiresAt, Instant observedAt, String truthLabel, String source,
-            ProviderScore providerScore, ProviderPayloads.BusinessProfile business) {
+            ProviderScore providerScore, ProviderPayloads.BusinessProfile business, Integer estimatedDurationM) {
         @Override public String toString() { return "Offer[redacted]"; }
     }
     /// Contract 0.7.1 ProviderOfferCreate, after the controller validated its shape.
-    public record OfferCreate(int priceCents, String currency, Instant availableAt, String note) {
+    public record OfferCreate(int priceCents, String currency, Instant availableAt, String note, Integer estimatedDurationM) {
+        public OfferCreate(int priceCents, String currency, Instant availableAt, String note) {
+            this(priceCents, currency, availableAt, note, null);
+        }
         @Override public String toString() { return "OfferCreate[redacted]"; }
     }
     public record Booking(Resource request, Offer offer) {}

@@ -3,11 +3,13 @@ package app.plug.request;
 import com.anthropic.client.AnthropicClient;
 import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import com.anthropic.core.JsonValue;
+import com.anthropic.models.messages.CacheControlEphemeral;
 import com.anthropic.models.messages.JsonOutputFormat;
 import com.anthropic.models.messages.Message;
 import com.anthropic.models.messages.MessageCreateParams;
 import com.anthropic.models.messages.OutputConfig;
 import com.anthropic.models.messages.StopReason;
+import com.anthropic.models.messages.TextBlockParam;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -67,16 +69,18 @@ final class ClaudeIntentProvider implements IntentAdapter.Provider {
 
     @Override
     public String extract(String text, Instant now, ZoneId zone, Duration deadline) {
+        String sanitizedText = text.replaceAll("(?i)</?request\\s*>", " ");
         MessageCreateParams params = MessageCreateParams.builder()
                 .model(model)
-                .maxTokens(4000L)
-                .system(system)
+                .maxTokens(512L)
+                .systemOfTextBlockParams(List.of(TextBlockParam.builder().text(system)
+                        .cacheControl(CacheControlEphemeral.builder().build()).build()))
                 .outputConfig(OutputConfig.builder()
                         .effort(OutputConfig.Effort.LOW)
                         .format(JsonOutputFormat.builder().schema(SCHEMA).build())
                         .build())
                 .addUserMessage("Current time: " + now.atZone(zone) + " (time zone " + zone.getId() + ")\n"
-                        + "<request>\n" + text + "\n</request>")
+                        + "<request>\n" + sanitizedText + "\n</request>")
                 .build();
         Message message = client.messages().create(params);
         if (message.stopReason().map(StopReason.REFUSAL::equals).orElse(false)) {

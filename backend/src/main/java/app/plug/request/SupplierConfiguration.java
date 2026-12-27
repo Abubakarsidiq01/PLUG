@@ -22,6 +22,10 @@ import org.springframework.transaction.PlatformTransactionManager;
 // P3.S9: the outbound worker's tick must not depend on requests-v2 enabling scheduling.
 @EnableScheduling
 public class SupplierConfiguration {
+    @Bean SmsQueueGauges smsQueueGauges(io.micrometer.core.instrument.MeterRegistry meters, JdbcTemplate jdbc, Clock clock) {
+        return new SmsQueueGauges(meters, jdbc, clock);
+    }
+
     @Bean SupplierPhones supplierPhones(@Value("${plug.identity.pepper:}") String pepper,
             @Value("${plug.supplier-messaging.phone-key:}") String key) {
         return new SupplierPhones(pepper, key);

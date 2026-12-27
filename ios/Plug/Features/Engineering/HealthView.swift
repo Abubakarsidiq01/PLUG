@@ -8,36 +8,55 @@ struct HealthView: View {
     @State private var retryTask: Task<Void, Never>?
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
-                    Text("API Status").font(.title2.bold())
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
+                Text("API Status").plugText(.display).accessibilityAddTraits(.isHeader)
 
+                VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
                     if isLoading {
-                        ProgressView("Connecting…")
+                        ProgressView("Connecting…").tint(PlugTokens.Color.brandGreen)
                     } else if let check {
                         Label("Connected", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
+                            .plugText(.title3)
+                            .foregroundStyle(PlugTokens.Color.brandGreen)
+                        PlugDivider()
                         LabeledContent("Version", value: check.response.version)
+                            .plugText(.body)
                         if let commit = check.response.commit {
                             LabeledContent("Commit", value: commit)
+                                .plugText(.body)
                         }
                     } else if let errorMessage {
-                        Label("Not connected", systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                        Text(errorMessage).font(.footnote).foregroundStyle(.secondary)
+                        Label("Not connected", systemImage: "exclamationmark.triangle")
+                            .plugText(.title3)
+                            .foregroundStyle(PlugTokens.Color.alert600)
+                        Text(errorMessage)
+                            .plugText(.bodySmall)
+                            .foregroundStyle(PlugTokens.Color.ink600)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-
-                    Button("Retry", action: load).buttonStyle(.borderedProminent)
-                        .frame(minHeight: PlugTokens.minTouchTarget).disabled(isLoading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .plugCard(errorMessage != nil && check == nil ? PlugTokens.Color.alert50 : PlugTokens.Color.card)
+                .overlay {
+                    if errorMessage != nil && check == nil {
+                        RoundedRectangle(cornerRadius: PlugShape.tile, style: .continuous)
+                            .strokeBorder(PlugTokens.Color.alertBorder, lineWidth: PlugShape.rule)
+                    }
+                }
+
+                Button("Retry", action: load)
+                    .buttonStyle(PlugButtonStyle(kind: .primary))
+                    .disabled(isLoading)
             }
-            .padding()
-            .navigationTitle("PLUG")
-            .task { await loadHealth() }
-            .onDisappear { retryTask?.cancel() }
+            .foregroundStyle(PlugTokens.Color.ink900)
+            .padding(PlugTokens.Space.s6)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .background(PlugTokens.Color.paper)
+        .navigationTitle("API Status")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await loadHealth() }
+        .onDisappear { retryTask?.cancel() }
     }
 
     private func load() {

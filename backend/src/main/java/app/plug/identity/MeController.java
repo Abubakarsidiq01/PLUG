@@ -50,6 +50,12 @@ class MeController {
         return ResponseEntity.ok(MeResponse.from(accounts.describe(caller)));
     }
 
+    @DeleteMapping
+    ResponseEntity<Void> deleteMe(@AuthenticationPrincipal PlugPrincipal caller) {
+        accounts.deleteAccount(caller);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/consent")
     ResponseEntity<ConsentResponse> acceptConsent(@AuthenticationPrincipal PlugPrincipal caller,
             @Valid @RequestBody ConsentAcceptance request, HttpServletRequest http) {

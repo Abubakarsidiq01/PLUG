@@ -104,6 +104,12 @@ class ReservationTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-09-01\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         users.add(session.at("/account/user_id").asText());
+        jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", session.at("/account/user_id").asText());
+        session = mapper.readTree(mvc.perform(MockMvcRequestBuilders.post("/v1/auth/refresh")
+                .with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refresh_token\":\"" + session.path("refresh_token").asText() + "\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         return session;
     }
     String userId(JsonNode session) { return session.at("/account/user_id").asText(); }
@@ -661,7 +667,7 @@ class ReservationTest {
         assertThat(item.path("currency").asText()).isEqualTo("USD");
         assertThat(item.has("budget_cents")).isTrue();
         assertThat(item.has("needed_by")).isTrue();
-        assertThat(item.path("distance_m").asInt()).isEqualTo(1200);
+        assertThat(item.path("distance_m").asInt()).isEqualTo(1000);
         assertThat(instant(item, "/notified_at")).isEqualTo(START);
         assertThat(instant(item, "/respond_by")).isEqualTo(START.plus(Duration.ofMinutes(5)));
         assertThat(item.at("/offer/offer_id").asText()).isEqualTo(s.offer().path("offer_id").asText());

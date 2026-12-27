@@ -29,9 +29,11 @@ struct ConsentNotice: View {
     }
 
     private func documentButton(_ title: String, _ value: LegalDocument) -> some View {
-        Button { document = value } label: { Text(title).underline(true, color: PlugTokens.Color.ink400) }
+        Button { document = value } label: {
+            Text(title).underline(true, color: PlugTokens.Color.brandGreen.opacity(0.45))
+        }
             .buttonStyle(.plain).plugText(.label)
-            .foregroundStyle(PlugTokens.Color.ink900)
+            .foregroundStyle(PlugTokens.Color.brandGreen)
             .frame(minHeight: PlugTokens.minTouchTarget)
     }
 }

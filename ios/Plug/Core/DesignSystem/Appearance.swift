@@ -35,8 +35,8 @@ struct AppearanceControl: View {
                     AppearanceButton(option: option, selection: $appearance, reduceMotion: reduceMotion)
                 }
             }
-            .padding(4)
-            .background(PlugTokens.Color.sunk, in: RoundedRectangle(cornerRadius: 14))
+            .padding(PlugTokens.Space.s1)
+            .background(PlugTokens.Color.sunk, in: RoundedRectangle(cornerRadius: PlugShape.control + PlugTokens.Space.s1, style: .continuous))
         }
         .sensoryFeedback(.selection, trigger: appearance)
     }
@@ -62,7 +62,7 @@ private struct AppearanceButton: View {
             .foregroundStyle(selected ? PlugTokens.Color.paper : PlugTokens.Color.ink900)
             .frame(maxWidth: .infinity, minHeight: 54)
             .padding(.vertical, 6)
-            .background(selected ? PlugTokens.Color.brandGreen : .clear, in: RoundedRectangle(cornerRadius: 11))
+            .background(selected ? PlugTokens.Color.brandGreen : .clear, in: RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous))
             .background(WipeAnchor(view: anchor).allowsHitTesting(false))
             .contentShape(Rectangle())
         }

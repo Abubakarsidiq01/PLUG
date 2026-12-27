@@ -18,6 +18,8 @@ final class RequestModel: ObservableObject {
     private var draftRevision = 0
     private var submittedDraftRevision: Int?
     var openAnswer = false
+    /// Set by the Places tab: the Ask screen sends the current text through its own ask() once.
+    @Published var pendingSubmit = false
     struct Summary: Identifiable {
         let id = UUID()
         let title: String
@@ -77,6 +79,7 @@ final class RequestModel: ObservableObject {
     @Published private(set) var retryAfter: Date?
     /// The server answered select with 404: its provider_inbox flag is off, so choosing is hidden.
     @Published private(set) var bookingUnavailable = false
+    @Published private(set) var requiresMemberUpgrade = false
     private enum Operation { case read, mutation, cancel }
     private var operation: Operation?
     private let service: RequestServing
@@ -291,6 +294,12 @@ final class RequestModel: ObservableObject {
         resetComposer()
     }
 
+    func prepareRetweak(text: String) {
+        startAgain()
+        guard !isWorking, !hasActiveAsk else { return }
+        self.text = text
+    }
+
     /// Only detach a booking once Activity has verified it can reopen the server record.
     func leaveBookingForNewRequest() {
         guard !isWorking, request?.status == .confirmed || request?.status == .userSelected else { return }
@@ -301,6 +310,7 @@ final class RequestModel: ObservableObject {
         openAnswer = false
         text = ""
         bookingUnavailable = false
+        requiresMemberUpgrade = false
         polling?.cancel()
         revision = UUID()
         request = nil
@@ -338,6 +348,7 @@ final class RequestModel: ObservableObject {
         isWorking = true
         self.operation = operation
         isCanceling = (operation == .cancel)
+        requiresMemberUpgrade = false
         if !keepCooldown || (retryAfter.map { now() >= $0 } ?? false) {
             cooldown?.cancel()
             cooldown = nil
@@ -444,6 +455,9 @@ final class RequestModel: ObservableObject {
                 }
             } else if api.fieldCode == "consent_required" {
                 errorMessage = "Accept the current terms in your account before making a request. Nothing was created."
+            } else if api.code == "forbidden" {
+                requiresMemberUpgrade = true
+                errorMessage = api.message
             } else if api.code == "restricted_intent" || api.code == "validation_failed" {
                 if creating { draftError = true }
                 if api.code == "restricted_intent" {

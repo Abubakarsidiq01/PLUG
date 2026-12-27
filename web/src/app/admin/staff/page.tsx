@@ -147,7 +147,7 @@ export default async function StaffPage({ searchParams }: PageProps<"/admin/staf
         </div>
       </div>
       <div className="container inspector-body">
-        {message && !problem ? <p className="card inspector-empty" role="status">{message}</p> : null}
+        {message && !problem ? <p className="form-status" role="status">{message}</p> : null}
         {problem ? (
           <p className="form-error" role="alert">
             {problem}
