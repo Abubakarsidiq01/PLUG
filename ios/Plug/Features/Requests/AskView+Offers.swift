@@ -37,12 +37,12 @@ extension AskView {
                     .id(request.requestId)
             }
             if model.offers.contains(where: { $0.source == .seed }) { caption(Self.exampleNote) }
-            let sortLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+            let sortLayout = typeSize >= .xxxLarge ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
             sortLayout {
                 Text("\(model.offers.count) \(model.offers.count == 1 ? "offer" : "offers")")
                     .plugText(.title2)
                 if model.offers.count > 1 {
-                    if !typeSize.isAccessibilitySize { Spacer() }
+                    if typeSize < .xxxLarge { Spacer() }
                     if model.offers.count > 2 {
                         Button("Compare offers") { comparingOffers = true }
                             .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))

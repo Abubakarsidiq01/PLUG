@@ -106,6 +106,7 @@ struct OfferDetailView: View {
                     .background(PlugTokens.Color.paper)
             }
             .task(id: offer.expiresAt) {
+                expiredNow = false
                 let wait = offer.expiresAt.timeIntervalSinceNow
                 if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
                 if !Task.isCancelled { expiredNow = true }

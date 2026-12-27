@@ -267,6 +267,7 @@ struct OfferDetails: View {
             }
             detailSection("Timing") {
                 DetailTimeline(steps: [
+                    .init(title: "Information recorded", value: moment(offer.observedAt)),
                     .init(title: "Earliest", value: moment(offer.availableAt), done: offer.availableAt <= Date()),
                     .init(title: "Offer ends", value: moment(offer.expiresAt), done: offer.expiresAt <= Date())
                 ])
