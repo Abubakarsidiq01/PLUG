@@ -120,9 +120,6 @@ extension AskView {
                               || !model.canRetry || ((model.isWorking || location.isWorking) && !sending))
                     .allowsHitTesting(!sending)
                     .sensoryFeedback(.impact(weight: .medium), trigger: sending) { _, now in now }
-                if model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !sending {
-                    caption("Describe what you need first")
-                }
                 if !model.text.isEmpty || textFocused || sending || location.errorMessage != nil {
                     if let note = voice.message { caption(note) }
                     if showValidation, let error = model.textError { fieldError(error) }
@@ -137,6 +134,7 @@ extension AskView {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s8) {
             if !stillAsking {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
+                    caption("Try")
                     // (title, symbol, its example asks, test identifier).
                     let categories = [("Haircuts", "scissors", Example.hairBeauty, "ask-example-barber"),
                                       ("Repairs", "wrench.and.screwdriver.fill", Example.homeHelp, "ask-example-home"),
@@ -163,7 +161,7 @@ extension AskView {
             VStack(spacing: 0) {
                 PlugDivider()
                 PlugRow(title: provider == nil ? "Offer your services" : "Your services",
-                        subtitle: "Get requests from people nearby and send offers.", showsChevron: true,
+                        showsChevron: true,
                         action: { offeringService = true }, leading: { SymbolTile(name: "briefcase.fill") })
                     .disabled(model.isWorking)
                     .accessibilityIdentifier("offer-service")

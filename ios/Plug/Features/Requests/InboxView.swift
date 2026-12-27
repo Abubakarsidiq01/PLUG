@@ -569,8 +569,8 @@ struct InboxItemView: View {
         switch item.status {
         case .open: composer(item); declineSection(item)
         case .offered:
-            if let offer = item.offer { sentOffer(offer, title: "Offer sent",
-                line: "They see your offer next to any others. If they choose it, you confirm it here.") }
+            if let offer = item.offer { sentOffer(offer, title: nil,
+                line: "If they choose it, you confirm it here.") }
         case .declined:
             PlugNotice(title: "You declined", message: "Declining is free. It never counts against you.")
         case .expired:
@@ -626,9 +626,6 @@ struct InboxItemView: View {
                 .keyboardType(.decimalPad)
                 .onChange(of: draft.price) { _, _ in model.clearFieldError(.price) }
                 .accessibilityIdentifier("offer-price")
-            if item.budgetCents != nil {
-                caption("You can quote above their budget. They’ll see your price before choosing.")
-            }
             if latest > now {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
                     DisclosureGroup {
@@ -670,7 +667,7 @@ struct InboxItemView: View {
                     .accessibilityIdentifier("offer-send")
                 }
             }
-            caption("They see your price, time, and note. Leave out phone numbers, emails, and links. Contact happens after the booking is confirmed.")
+            caption("Leave out phone numbers, emails, and links. Contact happens after booking.")
         }
         .plugCard()
     }
@@ -688,7 +685,7 @@ struct InboxItemView: View {
                 .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
                 .disabled(model.isWorking)
                 .accessibilityIdentifier("inbox-decline")
-            caption("Declining is free and never counts against you. Not replying does.")
+            caption("Declining never counts against you.")
         }
         .confirmationDialog("Decline this request?", isPresented: $declining, titleVisibility: .visible) {
             ForEach(DeclineReason.allCases) { reason in
@@ -703,9 +700,9 @@ struct InboxItemView: View {
 
     // MARK: Offer and booking
 
-    private func sentOffer(_ offer: ServiceOffer, title: String, line: String?, showExpiry: Bool = true) -> some View {
+    private func sentOffer(_ offer: ServiceOffer, title: String?, line: String?, showExpiry: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-            Text(title).plugText(.title2)
+            if let title { Text(title).plugText(.title2) }
             Text(money(offer.priceCents, offer.currency)).plugDisplay(PlugTokens.TypeSize.hero, weight: 500).monospacedDigit()
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1).minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.35)
             VStack(spacing: 0) {

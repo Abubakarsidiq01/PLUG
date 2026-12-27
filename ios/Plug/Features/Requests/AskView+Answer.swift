@@ -158,16 +158,14 @@ extension AskView {
     @ViewBuilder var progressCard: some View {
         if model.askQuestion == nil, let request = model.request, request.nextAction == .waitForOffers {
             progressBox(deadline: request.expiresAt) {
-                PeopleProgress(contacted: request.progress.contacted, replied: request.progress.replied,
-                               note: "Offers from people nearby show up here.")
+                PeopleProgress(contacted: request.progress.contacted, replied: request.progress.replied)
             }
             .accessibilityIdentifier("request-progress")
         } else if let place = model.placeQuestion, place.status == .asking {
             progressBox(deadline: place.expiresAt) {
                 PeopleProgress(contacted: place.progress.notified, replied: place.progress.answered,
                                summary: "\(place.progress.notified) notified, \(place.progress.opened) opened, \(place.progress.answered) answered",
-                               spokenCounts: "\(place.progress.opened) opened, \(place.progress.answered) answered",
-                               note: "Checking with people nearby.")
+                               spokenCounts: "\(place.progress.opened) opened, \(place.progress.answered) answered")
             }
             .accessibilityIdentifier("place-progress")
         }
@@ -186,10 +184,7 @@ extension AskView {
 
     func questionCard(_ question: ServiceRequest.Clarification) -> some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
-            VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
-                Text(question.question).plugText(.display).fixedSize(horizontal: false, vertical: true)
-                Text("One quick detail to find the right help.").plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
-            }
+            Text(question.question).plugText(.display).fixedSize(horizontal: false, vertical: true)
             ForEach(question.options, id: \.value) { option in
                 Button { Task { await model.answer(option.value) } } label: {
                     HStack {
@@ -281,7 +276,6 @@ extension AskView {
     func quickTweakChips(for request: ServiceRequest) -> some View {
         let base = request.text
         return VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
-            Text("Try adjusting").plugText(.label).foregroundStyle(PlugTokens.Color.ink600)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: PlugTokens.Space.s2) {
                     if let cents = request.constraints.budgetCents {
@@ -367,11 +361,9 @@ extension AskView {
                         Button { openURL(url) } label: {
                             Label("Open in Maps", systemImage: "map")
                         }
-                        .buttonStyle(PlugButtonStyle(kind: .outline))
+                        .buttonStyle(PlugButtonStyle(kind: .tertiary))
                     }
                 }
-            } else if !confirmed {
-                caption("If they can't make it, you can choose from your other offers.")
             }
         }
         .plugCard()
