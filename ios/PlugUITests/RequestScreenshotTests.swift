@@ -498,6 +498,46 @@ final class RequestScreenshotTests: XCTestCase {
         }
     }
 
+    func testNeighborMessagesAfterAccept() throws {
+        for largest in [false, true] {
+            let app = launch(largest: largest, scout: true, neighbors: true)
+            enterGuest(app)
+            try submit(app, text: "neighbor barber")
+            let accept = app.buttons["neighbor-accept"].firstMatch
+            XCTAssertTrue(accept.waitForExistence(timeout: 30))
+            reveal(accept, in: app)
+            accept.tap()
+            let open = app.buttons["neighbor-thread-open"]
+            XCTAssertTrue(open.waitForExistence(timeout: 10))
+            XCTAssertFalse(app.buttons["neighbor-accept"].exists)
+            reveal(open, in: app)
+            open.tap()
+            XCTAssertTrue(app.staticTexts[Self.neighborBanner].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["No messages yet. Say when and where you can meet."].waitForExistence(timeout: 10))
+            let field = app.descendants(matching: .any)["neighbor-message-field"].firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 10))
+            field.tap()
+            field.typeText("See you at 3 by the library.")
+            let send = app.buttons["neighbor-message-send"]
+            XCTAssertTrue(send.isHittable)
+            send.tap()
+            let sent = app.descendants(matching: .any)["neighbor-message"].firstMatch
+            XCTAssertTrue(sent.waitForExistence(timeout: 10))
+            XCTAssertTrue(sent.label.hasPrefix("You: See you at 3 by the library."))
+            dismissKeyboard(app)
+            let close = app.buttons["neighbor-message-close"]
+            reveal(close, in: app)
+            close.tap()
+            let confirm = app.sheets.buttons["Close chat"]
+            XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+            confirm.tap()
+            XCTAssertTrue(app.staticTexts["This chat is closed."].waitForExistence(timeout: 10))
+            XCTAssertFalse(app.descendants(matching: .any)["neighbor-message-field"].exists)
+            XCTAssertFalse(app.buttons["neighbor-message-send"].exists)
+            app.terminate()
+        }
+    }
+
     func testAskDisambiguatesBeforeLiveCheck() throws {
         let app = launch(largest: false, live: true)
         enterGuest(app)

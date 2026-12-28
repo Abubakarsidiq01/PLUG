@@ -69,6 +69,7 @@ class Handler(BaseHTTPRequestHandler):
     neighbor_prefs = {}
     neighbor_asks = {}
     neighbor_accepted = {}
+    neighbor_threads = {}
     counter = 0
     lock = threading.RLock()
 
@@ -345,6 +346,61 @@ class Handler(BaseHTTPRequestHandler):
             chosen = next(item for item in items if item["reply_id"] == reply_id)
         return self.respond(chosen)
 
+    def thread_for(self, reply_id):
+        """The caller's thread for an accepted reply on a request they own, or None (uniform 404)."""
+        owned = any(accepted == reply_id and Handler.requests.get(identifier, {}).get("owner") == self.caller()
+                    for identifier, accepted in Handler.neighbor_accepted.items())
+        if not owned:
+            return None
+        return Handler.neighbor_threads.setdefault(reply_id, {"items": [], "closed": False, "keys": {}})
+
+    def get_neighbor_messages(self, reply_id, after):
+        # Shapes follow fixtures/neighbors.messages.
+        with Handler.lock:
+            thread = self.thread_for(reply_id)
+            if thread is None:
+                return self.respond(fixture("neighbors.messages", "not-found"), 404)
+            items = thread["items"]
+            if after is not None:
+                ids = [item["message_id"] for item in items]
+                if after not in ids:
+                    return self.respond(fixture("neighbors.messages", "validation-error"), 400)
+                items = items[ids.index(after) + 1:]
+            response = {"items": copy.deepcopy(items), "closed": thread["closed"]}
+        return self.respond(response)
+
+    def send_neighbor_message(self, reply_id, body):
+        # Shapes follow fixtures/neighbors.sendMessage.
+        key = self.headers.get("Idempotency-Key")
+        text = body.get("body")
+        if not key or set(body) != {"body"} or not isinstance(text, str) or not text.strip() or len(text) > 500:
+            return self.respond(fixture("neighbors.sendMessage", "validation-error"), 400)
+        if re.search(r"@|https?:|www\.|\d{3}[ -.]?\d{3}[ -.]?\d{4}", text):
+            return self.respond(fixture("neighbors.sendMessage", "contact-details"), 400)
+        with Handler.lock:
+            thread = self.thread_for(reply_id)
+            if thread is None:
+                return self.respond(fixture("neighbors.sendMessage", "not-found"), 404)
+            if key in thread["keys"]:
+                return self.respond(copy.deepcopy(thread["keys"][key]), 201)
+            if thread["closed"]:
+                return self.respond(fixture("neighbors.sendMessage", "messages-closed"), 409)
+            message = {"message_id": "nmg_ui-%d" % Handler.next_id(), "sender_role": "asker", "body": text,
+                       "created_at": stamp(datetime.now(timezone.utc))}
+            thread["items"].append(message)
+            thread["keys"][key] = message
+        return self.respond(copy.deepcopy(message), 201)
+
+    def close_neighbor_messages(self, reply_id):
+        with Handler.lock:
+            thread = self.thread_for(reply_id)
+            if thread is None:
+                return self.respond(fixture("neighbors.closeMessages", "not-found"), 404)
+            thread["closed"] = True
+        self.send_response(204)
+        self.send_header("X-Request-Id", "req_ios-fixture")
+        self.end_headers()
+
     def do_DELETE(self):
         path = urlparse(self.path).path
         if path == "/v1/me":
@@ -546,6 +602,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.post_neighbor_reply(parts[5], body)
         if len(parts) == 7 and parts[:3] == ["", "v1", "requests"] and parts[4] == "neighbor-replies" and parts[6] == "accept":
             return self.accept_neighbor(parts[3], parts[5])
+        if len(parts) in (6, 7) and parts[:4] == ["", "v1", "neighbors", "replies"] and parts[5] == "messages":
+            if len(parts) == 6:
+                return self.send_neighbor_message(parts[4], body)
+            if parts[6] == "close":
+                return self.close_neighbor_messages(parts[4])
         if len(parts) < 4 or parts[1] != "v1" or parts[2] != "requests" or not parts[3]:
             return self.respond({}, 404)
         identifier = parts[3]
@@ -667,6 +728,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(saved or fixture("neighbors.getPreference", "off"))
         if path == "/v1/neighbors/me/asks":
             return self.get_neighbor_asks()
+        parts = path.split("/")
+        if len(parts) == 6 and parts[:4] == ["", "v1", "neighbors", "replies"] and parts[5] == "messages":
+            after = parse_qs(urlparse(self.path).query).get("after", [None])[0]
+            return self.get_neighbor_messages(parts[4], after)
         if path.startswith("/v1/requests/") and path.endswith("/neighbor-replies") and len(path.split("/")) == 5:
             return self.get_neighbor_replies(path.split("/")[3])
         if path == "/v1/scout/preferences":

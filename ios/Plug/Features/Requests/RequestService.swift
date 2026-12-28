@@ -290,6 +290,33 @@ extension RequestService {
         return reply
     }
 
+    private func messagesPath(_ replyId: String) throws -> String {
+        guard NeighborHelp.validReplyId(replyId) else { throw APIError.contractViolation(requestID: nil) }
+        return "v1/neighbors/replies/\(replyId)/messages"
+    }
+
+    func neighborMessages(_ replyId: String, after: String?) async throws -> NeighborMessageList {
+        var endpoint = Endpoint.get(try messagesPath(replyId), accessToken: try await token())
+        if let after { endpoint.queryItems = [URLQueryItem(name: "after", value: after)] }
+        let list = try await owned(endpoint, as: NeighborMessageList.self)
+        guard list.items.count <= 100, list.items.allSatisfy(\.isValid) else { throw APIError.contractViolation(requestID: nil) }
+        return list
+    }
+
+    func sendNeighborMessage(_ replyId: String, body: String, key: String) async throws -> NeighborMessage {
+        var endpoint = try Endpoint.post(messagesPath(replyId), body: NeighborMessageBody(body: body), accessToken: await token())
+        endpoint.idempotencyKey = key
+        let message = try await owned(endpoint, as: NeighborMessage.self)
+        guard message.isValid else { throw APIError.contractViolation(requestID: nil) }
+        return message
+    }
+
+    func closeNeighborMessages(_ replyId: String) async throws {
+        let endpoint = Endpoint.post(try messagesPath(replyId) + "/close", accessToken: try await token())
+        try await client.sendExpectingNoContent(endpoint)
+        guard await sessions.current()?.account.userId == userId else { throw APIError.signedOut() }
+    }
+
     func scoutTasks() async throws -> [ScoutTask] {
         struct Inbox: Decodable { let tasks: [ScoutTask] }
         let endpoint = Endpoint.get("v1/scout/tasks", accessToken: try await token())

@@ -11,17 +11,62 @@ struct NeighborAsk: Decodable, Hashable, Identifiable {
     let distanceM: Int
     let expiresAt: Date
     let replied: Bool
+    /// 0.15.0: set once the asker accepted this helper's reply; it opens the message thread.
+    var replyId: String? = nil
+    var accepted: Bool? = nil
     var id: String { askId }
+
+    /// The thread to open, or nil while the reply is not accepted.
+    var threadReplyId: String? { accepted == true ? replyId : nil }
 
     var isValid: Bool {
         NeighborHelp.matches(askId, "^nbr_[A-Za-z0-9-]{1,60}$") && (1...80).contains(serviceName.count)
             && NeighborHelp.validDistance(distanceM)
+            && (replyId.map(NeighborHelp.validReplyId) ?? true)
     }
 }
 
+// MARK: Step 5, messages after accept (contract 0.15.0)
+
+struct NeighborMessage: Decodable, Equatable, Identifiable {
+    enum Role: String, Decodable { case asker, helper }
+    let messageId: String
+    let senderRole: Role
+    let body: String
+    let createdAt: Date
+    var id: String { messageId }
+
+    var isValid: Bool {
+        NeighborHelp.matches(messageId, "^nmg_[A-Za-z0-9-]{1,60}$") && !body.isEmpty
+            && body.unicodeScalars.count <= NeighborHelp.messageLimit
+    }
+}
+
+struct NeighborMessageList: Decodable { let items: [NeighborMessage]; let closed: Bool }
+
+/// What the thread screen holds. The poll cursor moves only on a GET: a sent message is appended
+/// locally, and using its id as `after` would skip a message the other party sent just before it.
+struct NeighborThread: Equatable {
+    private(set) var messages: [NeighborMessage] = []
+    private(set) var cursor: String?
+
+    mutating func received(_ list: NeighborMessageList) {
+        let known = Set(messages.map(\.messageId))
+        messages += list.items.filter { !known.contains($0.messageId) }
+        messages.sort { $0.createdAt < $1.createdAt }
+        cursor = list.items.last?.messageId ?? cursor
+    }
+
+    mutating func sent(_ message: NeighborMessage) {
+        if !messages.contains(where: { $0.messageId == message.messageId }) { messages.append(message) }
+    }
+}
+
+struct NeighborMessageBody: Encodable, Equatable { let body: String }
+
 struct NeighborAskList: Decodable { let items: [NeighborAsk] }
 
-struct NeighborReply: Decodable, Equatable, Identifiable {
+struct NeighborReply: Decodable, Hashable, Identifiable {
     let replyId: String
     let initials: String?
     let distanceM: Int
@@ -120,6 +165,247 @@ enum NeighborHelp {
     }
 
     static func unavailable(_ error: APIError) -> Bool { error.code == "not_found" || error.code == "forbidden" }
+
+    static func validReplyId(_ id: String) -> Bool { matches(id, "^nrp_[A-Za-z0-9-]{1,60}$") }
+
+    // Messages copy (PM, docs/design/neighbor-help-v1.md, Messages).
+    static let messageLimit = 500
+    static let messageCounterFrom = 450
+    static let messagesEmpty = "No messages yet. Say when and where you can meet."
+    static let messageContact = "Phone numbers, links and handles aren’t allowed in messages."
+    static let messageTooFast = "You’re sending too fast. Try again in a minute."
+    static let messageTooLong = "Keep it to 500 characters."
+    static let messageFailed = "Couldn’t send. Please try again."
+    static let chatClosed = "This chat is closed."
+    static let closeConfirm = "Close this chat? Neither of you can send more messages."
+    static let messagePollSeconds = 10
+
+    /// The contract refuses control characters, so every line break becomes one space.
+    static func oneLine(_ draft: String) -> String {
+        draft.replacingOccurrences(of: "\r\n|[\n\r\u{0085}\u{2028}\u{2029}]", with: " ", options: .regularExpression)
+    }
+
+    /// The one-line trimmed body to send, or nil when it is empty or over the limit (code points, like the contract).
+    static func sendable(_ draft: String) -> String? {
+        let trimmed = oneLine(draft).trimmingCharacters(in: .whitespaces)
+        return trimmed.isEmpty || trimmed.unicodeScalars.count > messageLimit ? nil : trimmed
+    }
+
+    static func messageError(for error: APIError) -> String {
+        switch (error.code, error.fieldCode) {
+        case ("validation_failed", "contact_details"): messageContact
+        case ("validation_failed", _): messageTooLong
+        case ("rate_limited", _): messageTooFast
+        case ("conflict", "messages_closed"): chatClosed
+        default: messageFailed
+        }
+    }
+
+    /// Reads the thread every 10 s with `after` = the newest id the screen holds, until cancelled
+    /// or the thread is not there (404, 403) or the session ended. A 429 waits Retry-After.
+    @MainActor static func pollMessages(cursor: () -> String?,
+                             fetch: (String?) async throws -> NeighborMessageList,
+                             received: (NeighborMessageList) -> Void,
+                             stopped: (APIError) -> Void,
+                             sleep: (Int) async throws -> Void) async {
+        while !Task.isCancelled {
+            var wait = messagePollSeconds
+            do {
+                let list = try await fetch(cursor())
+                guard !Task.isCancelled else { return }
+                received(list)
+            } catch let error as APIError {
+                if unavailable(error) || error.code == "unauthenticated" { stopped(error); return }
+                if error.code == "rate_limited" { wait = max(wait, error.retryAfterSeconds ?? 60) }
+            } catch is CancellationError {
+                return
+            } catch {}
+            do { try await sleep(wait) } catch { return }
+        }
+    }
+}
+
+/// The thread between the asker and the helper of an accepted reply. Polls only while on screen.
+struct NeighborThreadView: View {
+    let service: RequestService
+    let replyId: String
+    let myRole: NeighborMessage.Role
+    let title: String
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var thread = NeighborThread()
+    @State private var loaded = false
+    @State private var closed = false
+    @State private var unavailable = false
+    @State private var draft = ""
+    @State private var pending: (body: String, key: String)?
+    @State private var sending = false
+    @State private var failure = ""
+    @State private var confirmingClose = false
+    @State private var closing = false
+    @FocusState private var focused: Bool
+
+    private var count: Int { NeighborHelp.oneLine(draft).trimmingCharacters(in: .whitespaces).unicodeScalars.count }
+    private var live: Bool { phase == .active && !unavailable && !closed }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
+                NeighborSafetyBanner()
+                if unavailable {
+                    PlugNotice(message: "This chat isn’t available.").accessibilityIdentifier("neighbor-thread-unavailable")
+                } else if !loaded {
+                    ProgressView().accessibilityLabel("Loading messages")
+                } else if thread.messages.isEmpty {
+                    Text(NeighborHelp.messagesEmpty).plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("neighbor-messages-empty")
+                }
+                if !unavailable { ForEach(thread.messages) { bubble($0) } }
+                if closed {
+                    PlugNotice(message: NeighborHelp.chatClosed).accessibilityIdentifier("neighbor-thread-closed")
+                } else if loaded && !unavailable {
+                    Button(closing ? "Closing…" : "Close chat") { confirmingClose = true }
+                        .buttonStyle(PlugButtonStyle(kind: .outline))
+                        .disabled(closing)
+                        .accessibilityHint("Ends this chat for both of you.")
+                        .accessibilityIdentifier("neighbor-message-close")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(PlugTokens.Space.s6)
+        }
+        .defaultScrollAnchor(.bottom)
+        .scrollDismissesKeyboard(.interactively)
+        .background(PlugTokens.Color.paper)
+        // The field and Send stay in view while the thread scrolls.
+        .safeAreaInset(edge: .bottom) {
+            if loaded && !closed && !unavailable {
+                composer
+                    .padding(.horizontal, PlugTokens.Space.s6)
+                    .padding(.vertical, PlugTokens.Space.s3)
+                    .frame(maxWidth: .infinity)
+                    .background(PlugTokens.Color.paper)
+            }
+        }
+        .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(NeighborHelp.closeConfirm, isPresented: $confirmingClose, titleVisibility: .visible) {
+            Button("Close chat", role: .destructive) { close() }
+            Button("Keep chatting", role: .cancel) {}
+        }
+        .onChange(of: draft) { _, _ in failure = "" }
+        .task(id: live) {
+            guard live else { return }
+            await NeighborHelp.pollMessages(cursor: { thread.cursor },
+                                            fetch: { try await service.neighborMessages(replyId, after: $0) },
+                                            received: merge,
+                                            stopped: { _ in unavailable = true },
+                                            sleep: { try await Task.sleep(for: .seconds($0)) })
+        }
+    }
+
+    private var composer: some View {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
+            let tooLong = count > NeighborHelp.messageLimit
+            Text("Message").plugText(.label).foregroundStyle(PlugTokens.Color.ink600)
+            TextField("", text: $draft, axis: .vertical)
+                .plugText(.body).lineLimit(2...4)
+                .padding(PlugTokens.Space.s3)
+                .frame(minHeight: PlugTokens.minTouchTarget)
+                .background(PlugTokens.Color.card, in: RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous)
+                    .strokeBorder(tooLong && !focused ? PlugTokens.Color.alert600
+                                  : focused ? PlugTokens.Color.brandGreen : PlugTokens.Color.ruleControl,
+                                  lineWidth: focused ? PlugShape.focusRule : PlugShape.rule))
+                .focused($focused)
+                .accessibilityLabel("Message")
+                .accessibilityIdentifier("neighbor-message-field")
+            if tooLong {
+                Label(NeighborHelp.messageTooLong, systemImage: "exclamationmark.triangle")
+                    .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.alert600)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if count >= NeighborHelp.messageCounterFrom && !tooLong {
+                Text("\(count) of \(NeighborHelp.messageLimit)").plugText(.caption).foregroundStyle(PlugTokens.Color.ink600)
+                    .accessibilityIdentifier("neighbor-message-counter")
+            }
+            if !failure.isEmpty {
+                Text(failure).plugText(.bodySmall).foregroundStyle(PlugTokens.Color.alert600)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("neighbor-message-error")
+            }
+            Button(sending ? "Sending…" : "Send") { send() }
+                .buttonStyle(PlugButtonStyle(kind: .primary))
+                .disabled(sending || NeighborHelp.sendable(draft) == nil)
+                .accessibilityHint("Sends your message.")
+                .accessibilityIdentifier("neighbor-message-send")
+        }
+    }
+
+    private func bubble(_ message: NeighborMessage) -> some View {
+        let mine = message.senderRole == myRole
+        return HStack {
+            if mine { Spacer(minLength: typeSize.isAccessibilitySize ? 0 : PlugTokens.Space.s12) }
+            VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
+                Text(verbatim: message.body).plugText(.body).foregroundStyle(PlugTokens.Color.ink900)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(moment(message.createdAt)).plugText(.caption).foregroundStyle(PlugTokens.Color.ink600)
+            }
+            .padding(PlugTokens.Space.s3)
+            .background(mine ? PlugTokens.Color.sunk : PlugTokens.Color.card,
+                        in: RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous)
+                .strokeBorder(PlugTokens.Color.rule200, lineWidth: PlugShape.rule))
+            if !mine { Spacer(minLength: typeSize.isAccessibilitySize ? 0 : PlugTokens.Space.s12) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(mine ? "You" : "Neighbor"): \(message.body), \(moment(message.createdAt))")
+        .accessibilityIdentifier("neighbor-message")
+    }
+
+    private func merge(_ list: NeighborMessageList) {
+        thread.received(list)
+        closed = closed || list.closed
+        loaded = true
+    }
+
+    private func send() {
+        guard !sending, let body = NeighborHelp.sendable(draft) else { return }
+        // Same unsent text keeps its key, so a retry cannot post it twice.
+        if pending?.body != body { pending = (body, UUID().uuidString) }
+        guard let attempt = pending else { return }
+        sending = true
+        failure = ""
+        Task {
+            defer { sending = false }
+            do {
+                let sent = try await service.sendNeighborMessage(replyId, body: attempt.body, key: attempt.key)
+                pending = nil
+                draft = ""
+                thread.sent(sent)
+            } catch let error as APIError {
+                if error.code == "not_found" || error.code == "forbidden" { unavailable = true; return }
+                if error.fieldCode == "messages_closed" { closed = true }
+                if error.code == "validation_failed" || error.code == "conflict" { pending = nil }
+                failure = NeighborHelp.messageError(for: error)
+            } catch {
+                failure = NeighborHelp.messageFailed
+            }
+        }
+    }
+
+    private func close() {
+        guard !closing else { return }
+        closing = true
+        Task {
+            defer { closing = false }
+            do {
+                try await service.closeNeighborMessages(replyId)
+                closed = true
+            } catch let error as APIError {
+                if NeighborHelp.unavailable(error) { unavailable = true } else { failure = NeighborHelp.messageFailed }
+            } catch { failure = NeighborHelp.messageFailed }
+        }
+    }
 }
 
 struct NeighborSafetyBanner: View {
@@ -139,6 +425,7 @@ struct NeighborAsksView: View {
     @State private var failure = ""
     @State private var replied: Set<String> = []
     @State private var selected: NeighborAsk?
+    @State private var thread: NeighborAsk?
 
     var body: some View {
         ScrollView {
@@ -173,6 +460,11 @@ struct NeighborAsksView: View {
         .navigationDestination(item: $selected) { ask in
             NeighborReplyView(service: service, ask: ask) { replied.insert($0) }
         }
+        .navigationDestination(item: $thread) { ask in
+            if let replyId = ask.threadReplyId {
+                NeighborThreadView(service: service, replyId: replyId, myRole: .helper, title: ask.serviceName)
+            }
+        }
         .refreshable { await load() }
         .task(id: phase == .active) {
             guard phase == .active else { return }
@@ -182,6 +474,16 @@ struct NeighborAsksView: View {
 
     @ViewBuilder private func row(_ ask: NeighborAsk) -> some View {
         let done = ask.replied || replied.contains(ask.askId)
+        if ask.threadReplyId != nil {
+            PlugRow(title: ask.serviceName,
+                    subtitle: "Within \(distance(ask.distanceM)), until \(moment(ask.expiresAt))",
+                    showsChevron: true,
+                    action: { thread = ask },
+                    leading: { EmptyView() },
+                    trailing: { Text("Accepted").plugText(.label).foregroundStyle(PlugTokens.Color.ink900) })
+                .accessibilityHint("Opens your messages with this neighbor.")
+                .accessibilityIdentifier("neighbor-thread-open")
+        } else {
         PlugRow(title: ask.serviceName,
                 subtitle: "Within \(distance(ask.distanceM)), until \(moment(ask.expiresAt))",
                 showsChevron: !done,
@@ -189,6 +491,7 @@ struct NeighborAsksView: View {
                 leading: { EmptyView() },
                 trailing: { if done { Text("Replied").plugText(.label).foregroundStyle(PlugTokens.Color.ink600) } })
             .accessibilityIdentifier("neighbor-ask-row")
+        }
     }
 
     private func load() async {
@@ -302,6 +605,7 @@ struct NeighborRepliesSection: View {
     @State private var notice = ""
     @State private var accepting: String?
     @State private var keys: [String: String] = [:]
+    @State private var thread: NeighborReply?
 
     private var accepted: Bool { replies.contains(where: \.accepted) }
 
@@ -329,6 +633,9 @@ struct NeighborRepliesSection: View {
             }
         }
         .accessibilityElement(children: .contain)
+        .navigationDestination(item: $thread) { reply in
+            NeighborThreadView(service: service, replyId: reply.replyId, myRole: .asker, title: "Message")
+        }
         .task(id: phase == .active) {
             guard phase == .active else { return }
             while !Task.isCancelled {
@@ -348,6 +655,10 @@ struct NeighborRepliesSection: View {
                 // Initials arrive only once the reply is accepted.
                 Text(reply.initials.map { "Accepted, \($0)" } ?? "Accepted").plugText(.label)
                     .accessibilityIdentifier("neighbor-accepted")
+                Button("Message") { thread = reply }
+                    .buttonStyle(PlugButtonStyle(kind: .primary))
+                    .accessibilityHint("Opens your messages with this neighbor.")
+                    .accessibilityIdentifier("neighbor-thread-open")
             } else if !accepted {
                 Button("Accept") { accept(reply) }
                     .buttonStyle(PlugButtonStyle(kind: .outline))
