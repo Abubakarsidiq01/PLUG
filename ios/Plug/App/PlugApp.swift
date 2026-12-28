@@ -83,7 +83,6 @@ private struct LaunchSplash: View {
 struct RootView: View {
     @State private var scoutLink: ScoutLink?
     @State private var neighborPollEpoch = 0
-    @StateObject private var scoutLocation = RequestLocationModel()
     @State private var hasRestored = false
     @State private var provider: ProviderProfile?
     @State private var selectedTab = "Ask"
@@ -101,24 +100,27 @@ struct RootView: View {
         Group {
             switch model.state {
             case .signedIn(let session):
-                signedIn(session)
-                    .sheet(item: $scoutLink) { link in
-                        NavigationStack {
-                            if !session.account.isGuest {
-                                ScoutView(service: RequestService(client: client, sessions: model.sessions,
-                                                                  userId: session.account.userId),
-                                          location: scoutLocation, requestedTask: link.id)
-                                    .id(session.account.userId)
-                                    .modifier(FlatToolbarButton(label: "Close", showsTitle: true) { scoutLink = nil })
-                            } else {
-                                PlugEmptyState(title: "Sign in to open this question.")
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                                    .padding(PlugTokens.Space.s6)
-                                    .background(PlugTokens.Color.paper)
-                                    .modifier(FlatToolbarButton(label: "Close", showsTitle: true) { scoutLink = nil })
+                LocationScope { scoutLocation in
+                    signedIn(session, scoutLocation: scoutLocation)
+                        .sheet(item: $scoutLink) { link in
+                            NavigationStack {
+                                if !session.account.isGuest {
+                                    ScoutView(service: RequestService(client: client, sessions: model.sessions,
+                                                                      userId: session.account.userId),
+                                              location: scoutLocation, requestedTask: link.id)
+                                        .id(session.account.userId)
+                                        .modifier(FlatToolbarButton(label: "Close", showsTitle: true) { scoutLink = nil })
+                                } else {
+                                    PlugEmptyState(title: "Sign in to open this question.")
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                        .padding(PlugTokens.Space.s6)
+                                        .background(PlugTokens.Color.paper)
+                                        .modifier(FlatToolbarButton(label: "Close", showsTitle: true) { scoutLink = nil })
+                                }
                             }
                         }
-                    }
+                }
+                .id(session.account.userId)
             default:
                 WelcomeView(model: model, environment: environment)
                     // Reset while signed out, so every sign-in starts on Ask and nothing changes
@@ -167,23 +169,24 @@ struct RootView: View {
         }
     }
 
-    private func signedIn(_ session: Session) -> some View {
+    private func signedIn(_ session: Session, scoutLocation: RequestLocationModel) -> some View {
         let requests = RequestService(client: client, sessions: model.sessions, userId: session.account.userId)
         // The system tab bar is hidden from inside each tab, where SwiftUI applies it; hidden on the
         // TabView itself it stayed in the layout and kept taking taps at the bottom of every page.
         // Each tab reserves the custom bar's height, so nothing scrolls out of reach beneath it.
         return RequestScope(service: requests) { requestModel in
-            tabs(session, requests: requests, requestModel: requestModel)
+            tabs(session, requests: requests, requestModel: requestModel, scoutLocation: scoutLocation)
         }.id(session.account.userId)
     }
 
-    private func tabs(_ session: Session, requests: RequestService, requestModel: RequestModel) -> some View {
+    private func tabs(_ session: Session, requests: RequestService, requestModel: RequestModel,
+                      scoutLocation: RequestLocationModel) -> some View {
         TabView(selection: $selectedTab) {
             Group {
                 if environment.requestsEnabled {
                     AskView(model: requestModel, provider: provider?.userId == session.account.userId ? provider : nil,
                             service: requests, isGuest: session.account.isGuest,
-                            onSeeAllPlaces: { openPlaces(near: $0) }) { provider = $0 }
+                            onSeeAllPlaces: { openPlaces(near: $0, scoutLocation: scoutLocation) }) { provider = $0 }
                         .id(session.account.userId)
                 } else {
                     foundationPage("Ask", detail: "Requests aren’t available right now.")
@@ -258,7 +261,7 @@ struct RootView: View {
 
     /// Opens Places on the area Home shows: a chosen address is copied; for a device area, Places
     /// takes its own fix unless it already has a fresh one. This link never raises a location prompt.
-    private func openPlaces(near area: RequestLocationModel) {
+    private func openPlaces(near area: RequestLocationModel, scoutLocation: RequestLocationModel) {
         if let chosen = area.location {
             if area.fixedAt == nil, let label = area.label {
                 scoutLocation.setResolvedLocation(label: label, latitude: chosen.latitude, longitude: chosen.longitude,
@@ -371,6 +374,15 @@ struct PageTitle: View {
         Text(title).plugText(.hero).accessibilityAddTraits(.isHeader)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
+
+/// The Places and Scout search area. It lives only while one account is signed in, so the next
+/// person never sees the last one's address or area.
+private struct LocationScope<Content: View>: View {
+    @StateObject private var location = RequestLocationModel()
+    @ViewBuilder let content: (RequestLocationModel) -> Content
+
+    var body: some View { content(location) }
 }
 
 /// One in-memory request per signed-in account, shared by Home and Activity.
