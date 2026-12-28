@@ -154,11 +154,28 @@ class AskProviderTest {
         }
     }
 
+    @Test void answeringAClarificationNeedsTheCurrentConsent() throws Exception {
+        var person = guest();
+        var unclear = ask(person, "Something");
+        String user = person.at("/account/user_id").asText();
+        String answer = "{\"clarification_id\":\"" + unclear.at("/clarification/clarification_id").asText()
+                + "\",\"value\":\"barber\"}";
+        jdbc.update("UPDATE consents SET version='2026-09-01' WHERE user_id=?", user);
+        send(person, "/v1/providers/skills/propose", "{\"description\":\"I cut hair\"}", false).andExpect(status().isForbidden());
+        // The refusal comes before the lookup, so an id that is not the caller's gets the same answer.
+        for (String path : java.util.List.of("/v1/asks/" + unclear.path("ask_id").asText(), "/v1/asks/ask_" + UUID.randomUUID(),
+                "/v1/requests/req_" + UUID.randomUUID())) {
+            var refused = body(send(person, path + "/clarifications", answer, true).andExpect(status().isForbidden()), "Error");
+            assertThat(refused.at("/error/details/0/code").asText()).isEqualTo("consent_required");
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM requests WHERE user_id=?", Integer.class, user)).isZero();
+    }
+
     static final String HERE = "{\"latitude\":32.528,\"longitude\":-92.714,\"precision\":\"coarse\"}";
 
     JsonNode guest() throws Exception {
         JsonNode session = body(mvc.perform(post("/v1/auth/guest").with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
-                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-09-01\"}"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-28\"}"))
                 .andExpect(status().isCreated()), "Session");
         users.add(session.at("/account/user_id").asText());
         jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", session.at("/account/user_id").asText());

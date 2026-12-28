@@ -4,7 +4,7 @@
 
 ### Review status
 
-Revised September 28, 2026. This is a review draft for the current private-testing service, not an effective public-launch policy. The retention schedule, teen safeguards and deletion procedures require the work listed in the implementation appendix. The existing app consent version has not been changed.
+Revised September 28, 2026. This is a review draft for the current private-testing service, not an effective public-launch policy. The retention schedule and deletion procedures require the work listed in the implementation appendix. The age text was updated on December 28, 2026, and the current app consent version is 2026-12-28.
 
 ### 1. Who is responsible
 
@@ -108,7 +108,7 @@ The current private-test app has no Delete Account screen or completed automated
 
 ### 9. Permissions, age and international processing
 
-The current test features do not request the planned location, camera, photos or notification permissions. Before those features launch, PLUG must explain why a permission is requested and the available alternative. PLUG is intended for people aged 15 or older. Users aged 15 to 17 need permission from a parent or legal guardian. We do not knowingly collect information from children under 15; contact us if you believe this has occurred so we can investigate and arrange appropriate removal. The current test app has no implemented age-assurance or parental-permission process; do not admit minors until these safeguards are in place. PLUG is operated in the United States. Providers may process information elsewhere; actual locations and any legally required transfer safeguards must be confirmed before offering the service in additional regions.
+The current test app asks for location permission to list places and reach people nearby, and for notification, microphone and speech recognition permission when those features are used. It does not request camera or photo-library access; photos are chosen in the system picker. Before a feature that needs another permission launches, PLUG must explain why a permission is requested and the available alternative. You must be 18 or older to use PLUG. People confirm their own age; PLUG does not verify it with documents and has no parental-permission process. We do not knowingly collect information from anyone under 18; contact us if you believe this has occurred so we can investigate and arrange appropriate removal. PLUG is operated in the United States. Providers may process information elsewhere; actual locations and any legally required transfer safeguards must be confirmed before offering the service in additional regions.
 
 ### 10. Changes
 
@@ -118,15 +118,15 @@ We will date revisions and give appropriate notice of material changes, with con
 
 ### Confirmed for this revision
 
-The owner confirmed Abubakar Bolakale as operator, United States operations, privacy@plugapp.com as the controlled contact address, and a minimum age of 15 with appropriate safeguards. Verify that the mailbox actually receives and handles requests before displaying it to users. The September 26 source policy has been rewritten around the verified Phase 1 implementation, rather than assuming the whole product blueprint is live.
+The owner confirmed Abubakar Bolakale as operator, United States operations, privacy@plugapp.com as the controlled contact address, and, on December 28, 2026, a minimum age of 18. Verify that the mailbox actually receives and handles requests before displaying it to users. The September 26 source policy has been rewritten around the verified Phase 1 implementation, rather than assuming the whole product blueprint is live.
 
 ### Decisions still required
 
-Implement the approved 15+ rule and proportionate age/parental-permission safeguards; define actual retention periods and a deletion/backup schedule; decide supported regions and any required representatives/transfer mechanisms; document support-mail hosting and any additional recipients. These are operational decisions, not blanks that can safely be filled with arbitrary legal-sounding numbers.
+Define actual retention periods and a deletion/backup schedule; decide supported regions and any required representatives/transfer mechanisms; document support-mail hosting and any additional recipients. These are operational decisions, not blanks that can safely be filled with arbitrary legal-sounding numbers.
 
-### Safeguards for ages 15 to 17
+### 18+ confirmation
 
-Before enrolling minors, establish a proportionate age check and parental-permission process, a parent/guardian request route, understandable notices and protective defaults. Do not expose a teen’s identity or precise location to strangers; do not enable advertising profiling or optional sharing by default. Collect only age information actually needed rather than routinely asking for identity documents. Assess location, supplier contact, photo contributions and Scout participation separately before enabling them for teens. The legal standard for children and parental consent varies by region; parental permission alone does not resolve every requirement.
+Every app account must confirm being 18 or older before using PLUG. SMS suppliers have no app account and do not give this confirmation; that feature is off. People confirm their own age; PLUG does not ask for identity documents. There is no parental-permission process, because people under 18 may not use PLUG. If someone under 18 has supplied information, investigate and arrange appropriate removal.
 
 ### Engineering work before publication
 

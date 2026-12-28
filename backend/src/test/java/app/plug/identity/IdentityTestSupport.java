@@ -31,12 +31,12 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 @SpringBootTest(properties = {
         "plug.environment=local",
         "plug.identity.pepper=identity-test-pepper-value-not-used-anywhere-real",
-        "plug.identity.consent-version=2026-09-01"})
+        "plug.identity.consent-version=2026-12-28"})
 @ActiveProfiles("db")
 @AutoConfigureMockMvc
 @Import(IdentityTestSupport.RecordingDelivery.class)
 abstract class IdentityTestSupport {
-    static final String CONSENT = "2026-09-01";
+    static final String CONSENT = "2026-12-28";
 
     // The per-address limits are counted in memory and outlive a single test, because in
     // production they are meant to. Each test therefore calls from its own network, which

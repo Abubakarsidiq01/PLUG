@@ -41,7 +41,7 @@ class LiveCheckDatabaseTest {
     final String path = "/v1/live-checks";
 
     String guest(boolean member) throws Exception {
-        var session = send(post("/v1/auth/guest").content("{\"consent_version\":\"2026-09-01\"}"), null, 201);
+        var session = send(post("/v1/auth/guest").content("{\"consent_version\":\"2026-12-28\"}"), null, 201);
         if (member) db.update("UPDATE users SET account_type='apple' WHERE id=?", session.at("/account/user_id").asText());
         return session.get("access_token").asText();
     }
@@ -84,7 +84,7 @@ class LiveCheckDatabaseTest {
         send(get(url), null, 401);
         send(get(path + "/trends?place_id=" + place + "&topic=open"), token, 400);
         for (int n = 1; n <= 3; n++) {
-            var session = send(post("/v1/auth/guest").content("{\"consent_version\":\"2026-09-01\"}"), null, 201);
+            var session = send(post("/v1/auth/guest").content("{\"consent_version\":\"2026-12-28\"}"), null, 201);
             String scout = session.at("/account/user_id").asText();
             String id = UUID.randomUUID().toString();
             db.update("INSERT INTO live_checks(id,requester,place_id,topic,started_at,expires_at) VALUES(?,?,?,'line',now(),now())",

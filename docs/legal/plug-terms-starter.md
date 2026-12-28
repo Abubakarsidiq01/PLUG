@@ -1,16 +1,16 @@
 # Terms of Service - private-test starter draft
 
-Prepared September 30, 2026. Not a public-launch agreement; existing consent version unchanged.
+Prepared September 30, 2026; terms and privacy updated December 28, 2026. Not a public-launch agreement; the current app consent version is 2026-12-28.
 
 Generated from `web/src/content/legal-starter.json`; edit that shared source and regenerate this review copy.
 
 ## 1. Operator and scope
 
-PLUG is operated by Abubakar Bolakale in the United States. Contact privacy@plugapp.com about these terms, privacy, or an account concern. These starter terms are a review draft for invited private testing, not a public-launch agreement. Merely viewing this draft does not accept a new agreement. A dated final version must be presented clearly with affirmative acceptance before it replaces the existing onboarding notice.
+PLUG is operated by Abubakar Bolakale in the United States. Contact privacy@plugapp.com about these terms, privacy, or an account concern. These starter terms are a review draft for invited private testing, not a public-launch agreement. Merely viewing this draft does not accept a new agreement. During private testing, you accept only the Terms shown in the PLUG app, when you confirm your age there and continue; a final public agreement will be presented separately for acceptance.
 
 ## 2. Eligibility and safety
 
-The intended minimum age is 15. A person aged 15 to 17 needs a parent or legal guardian’s permission and any additional safeguards required by applicable law. The current test app has no completed age or parental-permission process; minors must not be enrolled until those safeguards are in place. Do not misrepresent your age or authority. PLUG is not an emergency service; contact the appropriate local emergency service when needed.
+You must be 18 or older to use PLUG. You confirm your own age; PLUG does not verify it with documents. Do not misrepresent your age or authority. PLUG is not an emergency service; contact the appropriate local emergency service when needed.
 
 ## 3. What the test service does
 

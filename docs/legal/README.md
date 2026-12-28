@@ -11,9 +11,10 @@ insurance coverage or professional legal review has been invented.
 
 The canonical starter copy is `web/src/content/legal-starter.json`. The web routes
 render it directly. Markdown copies are generated with
-`python3 tools/render-legal-starter.py`. They are clearly labeled drafts; the
-existing 2026-09-01 app consent is not falsely represented as acceptance of this
-September 30 text. These are starter materials, not a public-release approval or
+`uv run --no-project python tools/render-legal-starter.py`. They are clearly
+labeled drafts, updated December 28, 2026. App consent version 2026-12-28 records
+the 18+ confirmation and acceptance of the Terms shown in the app; the privacy change is shown as information; it does not
+mean these drafts have had legal review. These are starter materials, not a public-release approval or
 a promise that lawsuits cannot occur. Enforceability depends on the law, facts,
 notice, assent and actual practices. Obtain jurisdiction-specific legal review
 before public launch, particularly for minors and liability provisions.
@@ -25,7 +26,7 @@ permission; ownership; third-party services; suspension; account-closure limits;
 qualified warranty/liability clauses; preserved mandatory rights; voluntary
 complaint route; no forced arbitration, invented court venue, review gag, blanket
 release or unsupported zero-dollar liability cap. Privacy describes actual data
-flows and acknowledges incomplete retention, deletion and teen controls.
+flows and acknowledges incomplete retention and deletion controls.
 
 ## Operational work that wording cannot replace
 
@@ -35,8 +36,8 @@ flows and acknowledges incomplete retention, deletion and teen controls.
 2. Establish actual retention and backup expiry periods, access restrictions and
    a verified deletion process. A soft-delete flag and revoked sessions are not
    erasure. Track each request and meet applicable legal response deadlines.
-3. Keep minors out of private testing until the approved 15+ model has appropriate
-   age/parental-permission safeguards. Do not present this as implemented gating.
+3. Only people 18 or older may join private testing. They confirm their own age;
+   PLUG does not verify it with documents.
 4. Review the draft, implement missing controls, then activate a dated final
    agreement with clear affirmative acceptance and synchronized web/iOS/backend
    consent versions. Preserve evidence of the text accepted. Do not backdate it.

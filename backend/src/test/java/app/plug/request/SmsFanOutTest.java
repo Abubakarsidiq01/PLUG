@@ -97,7 +97,7 @@ class SmsFanOutTest {
     JsonNode guest() throws Exception {
         JsonNode session = mapper.readTree(mvc.perform(MockMvcRequestBuilders.post("/v1/auth/guest")
                 .with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
-                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-09-01\"}"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-28\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         users.add(session.at("/account/user_id").asText());
         jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", session.at("/account/user_id").asText());

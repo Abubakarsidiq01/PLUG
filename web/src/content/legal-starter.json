@@ -5,13 +5,13 @@
       {
         "heading": "1. Operator and scope",
         "paragraphs": [
-          "PLUG is operated by Abubakar Bolakale in the United States. Contact privacy@plugapp.com about these terms, privacy, or an account concern. These starter terms are a review draft for invited private testing, not a public-launch agreement. Merely viewing this draft does not accept a new agreement. A dated final version must be presented clearly with affirmative acceptance before it replaces the existing onboarding notice."
+          "PLUG is operated by Abubakar Bolakale in the United States. Contact privacy@plugapp.com about these terms, privacy, or an account concern. These starter terms are a review draft for invited private testing, not a public-launch agreement. Merely viewing this draft does not accept a new agreement. During private testing, you accept only the Terms shown in the PLUG app, when you confirm your age there and continue; a final public agreement will be presented separately for acceptance."
         ]
       },
       {
         "heading": "2. Eligibility and safety",
         "paragraphs": [
-          "The intended minimum age is 15. A person aged 15 to 17 needs a parent or legal guardian’s permission and any additional safeguards required by applicable law. The current test app has no completed age or parental-permission process; minors must not be enrolled until those safeguards are in place. Do not misrepresent your age or authority. PLUG is not an emergency service; contact the appropriate local emergency service when needed."
+          "You must be 18 or older to use PLUG. You confirm your own age; PLUG does not verify it with documents. Do not misrepresent your age or authority. PLUG is not an emergency service; contact the appropriate local emergency service when needed."
         ]
       },
       {
@@ -94,7 +94,7 @@
       {
         "heading": "1. Operator and current scope",
         "paragraphs": [
-          "Abubakar Bolakale operates PLUG in the United States. Contact privacy@plugapp.com. This September 30, 2026 draft describes the private test, not all roadmap features. Google and guest access are available. Apple sign-in and real SMS delivery are deferred. Booking, supplier outreach, payments, photos, push notifications and AI fulfillment are not yet live."
+          "Abubakar Bolakale operates PLUG in the United States. Contact privacy@plugapp.com. This draft is dated September 30, 2026. The place search, Live Checks and age sections were updated December 28, 2026; the rest was not re-reviewed on that date. It describes the private test, not all roadmap features. Google and guest access are available. Apple sign-in and real SMS delivery are deferred. Booking, supplier outreach, payments, photos, push notifications and AI fulfillment are not yet live."
         ]
       },
       {
@@ -106,7 +106,7 @@
       {
         "heading": "3. Requests and technical records",
         "paragraphs": [
-          "December 28, 2026 pilot update. Home and Places send your approximate search area to Apple Maps to list nearby places when a location is available. Address search text goes to Apple Maps as you type. You can search by name without granting device location access. Sending a place question shares the question and approximate location with PLUG.",
+          "December 28, 2026 pilot update. Home and Places send your approximate search area to Apple Maps to list nearby places and name your area when a location is available. If you have allowed location access, this happens when you open them. Address search text goes to Apple Maps as you type. You can search by name without granting device location access. Sending a place question shares the question and approximate location with PLUG.",
           "Where Live Checks are enabled, comparing places sends their identifiers and the selected topic to PLUG. Starting a Live Check invites nearby Scouts. If you opt in as a Scout, PLUG uses a rounded location to match nearby places. Availability lasts up to ten minutes. People viewing your replies can see your initials and the time you answered.",
           "The test request API can receive submitted text and coordinates, including precise coordinates; it validates and acknowledges requests without arranging a booking. Support receives information you choose to send. Request IDs, outcomes, security events and some network-address prefixes support troubleshooting and abuse prevention. Connection providers process technical metadata, including IP addresses. Do not submit unnecessary sensitive information, another person’s private information, passwords or one-time codes."
         ]
@@ -114,7 +114,7 @@
       {
         "heading": "4. Purposes and recipients",
         "paragraphs": [
-          "Information is used to authenticate accounts, maintain and revoke sessions, record notice acknowledgments, prevent misuse, diagnose problems and answer support or privacy requests. Information may also be used for an applicable legal obligation or a legitimate legal claim. Google processes Google sign-in. Cloudflare carries public test traffic to team-controlled development infrastructure. Authorized team members and the inbox provider may process information needed for operation or support. Apple and Twilio would process authentication or delivery data only when their integrations are enabled. We do not sell personal information or use it for cross-context behavioral advertising in the current test; no production AWS, AI, analytics or maps processing is claimed."
+          "Information is used to authenticate accounts, maintain and revoke sessions, record notice acknowledgments, prevent misuse, diagnose problems and answer support or privacy requests. Information may also be used for an applicable legal obligation or a legitimate legal claim. Google processes Google sign-in. Cloudflare carries public test traffic to team-controlled development infrastructure. Authorized team members and the inbox provider may process information needed for operation or support. Apple and Twilio would process authentication or delivery data only when their integrations are enabled. We do not sell personal information or use it for cross-context behavioral advertising in the current test. Apple Maps processes the place and address searches described in section 3. No production AWS, AI or analytics processing is claimed."
         ]
       },
       {
@@ -132,7 +132,7 @@
       {
         "heading": "7. Age, location and changes",
         "paragraphs": [
-          "PLUG’s intended minimum age is 15, with parent or guardian permission for ages 15 to 17. Age and parental-permission safeguards are not implemented, so minors must not be enrolled in this test until those safeguards are ready. Notify us if a child under 15 has supplied information so it can be investigated and handled appropriately. The operator is in the United States; provider processing locations and any required international-transfer measures must be confirmed before offering the service in additional regions. Material changes will be dated and communicated with any legally required choice or consent. Future features require updated disclosures before their data collection begins."
+          "You must be 18 or older to use PLUG. You confirm your own age; PLUG does not verify it with documents. Notify us if someone under 18 has supplied information so it can be investigated and handled appropriately. The operator is in the United States; provider processing locations and any required international-transfer measures must be confirmed before offering the service in additional regions. Material changes will be dated and communicated with any legally required choice or consent. Future features require updated disclosures before their data collection begins."
         ]
       }
     ]

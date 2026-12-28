@@ -38,6 +38,7 @@ try {
   const first = await create();
   await stop();
   await boot(current);
+  await api('me/consent', token, { version: '2026-12-28' }, 200);
   await verify(first);
   const second = await create();
   await stop();

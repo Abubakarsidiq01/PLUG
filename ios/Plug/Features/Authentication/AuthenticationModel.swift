@@ -289,5 +289,5 @@ final class AuthenticationModel: ObservableObject {
 /// with every sign-in, and the server refuses a version it has not published — so this
 /// constant and the server's `plug.identity.consent-version` move together or not at all.
 enum PlugConsent {
-    static let version = "2026-09-01"
+    static let version = "2026-12-28"
 }

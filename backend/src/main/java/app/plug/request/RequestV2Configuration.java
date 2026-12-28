@@ -58,9 +58,10 @@ public class RequestV2Configuration {
     @Bean MatchService matchService(JdbcTemplate jdbc, RequestClock clock, ObjectMapper mapper,
             @Value("${plug.provider-inbox.enabled:false}") boolean providerInbox,
             @Value("${plug.supplier-messaging.enabled:false}") boolean supplierMessaging,
-            @Value("${plug.supplier-messaging.delivery:off}") String smsDelivery) {
+            @Value("${plug.supplier-messaging.delivery:off}") String smsDelivery,
+            @Value("${plug.identity.consent-version}") String consent) {
         return new MatchService(jdbc, clock.clock(), providerInbox,
-                supplierMessaging && !smsDelivery.equals("off"), mapper);
+                supplierMessaging && !smsDelivery.equals("off"), mapper, consent);
     }
     @Bean PlaceWebFeed placeWebFeed(ObjectMapper mapper, Clock clock,
             @Value("${plug.live-checks.enabled:false}") boolean enabled,

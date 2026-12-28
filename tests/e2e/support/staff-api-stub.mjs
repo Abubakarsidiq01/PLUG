@@ -68,7 +68,7 @@ createServer(async (request, response) => {
   if (request.method === 'GET' && url.pathname === '/v1/me') {
     if (!signedIn) return send(401, error('unauthenticated', 'Sign in again.'));
     return send(200, { account: session(owner ? people['staff@example.com'] : people['reader@example.com']).account,
-      consent: { current_version: '2026-09-01', accepted_version: null } });
+      consent: { current_version: '2026-12-28', accepted_version: null } });
   }
   if (request.method === 'GET' && url.pathname === '/v1/admin/providers') {
     if (!signedIn || !owner) return send(403, fixture('admin.providers.list', 'forbidden'));

@@ -15,7 +15,7 @@ function linkEmail(text: string) {
 export function LegalCopy({ sections }: { sections: LegalSection[] }) {
   return (
     <>
-      <p className="legal-draft">For private-test review. Not a public-launch agreement; the existing app consent version has not changed.</p>
+      <p className="legal-draft">For private-test review. Not a public-launch agreement; the current app consent version is 2026-12-28.</p>
       {sections.map((section) => (
         <section key={section.heading} id={sectionId(section.heading)} aria-labelledby={`${sectionId(section.heading)}-h`}>
           <h2 id={`${sectionId(section.heading)}-h`} className="title3">{section.heading}</h2>

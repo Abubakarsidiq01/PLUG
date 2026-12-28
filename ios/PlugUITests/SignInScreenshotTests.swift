@@ -55,6 +55,7 @@ final class SignInScreenshotTests: XCTestCase {
     }
 
     private func verifyLocalPhone(_ app: XCUIApplication, number: String, codeFile: String) throws {
+        confirmAdult(app)
         app.buttons["Continue with phone"].tap()
         let phone = app.textFields["Phone number, including country code"]
         XCTAssertTrue(phone.waitForExistence(timeout: 5))
@@ -83,6 +84,7 @@ final class SignInScreenshotTests: XCTestCase {
         XCTAssertFalse(app.buttons["Continue with phone"].exists)
         XCTAssertFalse(app.textFields["Email address"].exists)
         screenshot("10-combined")
+        confirmAdult(app)
         app.buttons["Continue with email"].tap()
         let field = app.textFields["Email address"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -91,6 +93,8 @@ final class SignInScreenshotTests: XCTestCase {
         field.typeText("test@example.com")
         XCTAssertTrue(app.buttons["Verify with Google"].isEnabled)
         app.buttons["PLUG home"].tap()
+        // The keyboard is still leaving; a tap under it would be swallowed.
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         app.buttons["Trouble signing in?"].tap()
         app.buttons["Google"].tap()
         XCTAssertTrue(app.staticTexts["Recover your Google account"].waitForExistence(timeout: 5))
@@ -115,6 +119,7 @@ final class SignInScreenshotTests: XCTestCase {
     func testLogoReturnsHomeAndLandscapeControlsRemainReachable() {
         let app = launch(largestText: false, phoneEnabled: false)
         XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 10))
+        confirmAdult(app)
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         let signIn = app.buttons["Continue with email"]
@@ -134,6 +139,7 @@ final class SignInScreenshotTests: XCTestCase {
         // The phone path, as far as the environment allows. With a code channel the next
         // screen is code entry; without one it is the honest "codes are unavailable" state.
         // Both are states in the matrix and both are worth a picture.
+        confirmAdult(app)
         for _ in 0..<6 where !app.buttons["Continue with phone"].isHittable { app.swipeUp() }
         app.buttons["Continue with phone"].tap()
         let phoneField = app.textFields["Phone number, including country code"]
@@ -164,6 +170,7 @@ final class SignInScreenshotTests: XCTestCase {
         app = launch(largestText: largestText)
         let guest = app.buttons["Continue as guest"]
         XCTAssertTrue(guest.waitForExistence(timeout: 15))
+        confirmAdult(app)
         for _ in 0..<6 where !guest.isHittable { app.swipeUp() }
         guest.tap()
         XCTAssertTrue(app.buttons["Profile"].waitForExistence(timeout: 15))

@@ -23,7 +23,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @SpringBootTest(properties = {
         "plug.environment=local",
         "plug.identity.pepper=identity-test-pepper-value-not-used-anywhere-real",
-        "plug.identity.consent-version=2026-09-01",
+        "plug.identity.consent-version=2026-12-28",
         "plug.identity.phone-delivery=none",
         "plug.identity.google-client-id="})
 @ActiveProfiles("db")
@@ -47,11 +47,14 @@ class UnavailableProviderTest {
 
     @Test
     void googleWithoutAClientIdMatchesItsFixture() throws Exception {
+        // The frozen example keeps the version it was published with; only the current one is accepted.
+        var body = ((com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(example("auth-google-request.json")))
+                .put("consent_version", IdentityTestSupport.CONSENT);
         var response = mvc.perform(post("/v1/auth/google").with(request -> {
                     request.setRemoteAddr("10.250.0.2");
                     return request;
                 })
-                .contentType(MediaType.APPLICATION_JSON).content(example("auth-google-request.json")))
+                .contentType(MediaType.APPLICATION_JSON).content(body.toString()))
                 .andExpect(status().isServiceUnavailable())
                 .andReturn().getResponse().getContentAsString();
         FixtureBehaviourTest.assertSameError("auth.google/unavailable.json", json.readTree(response));
