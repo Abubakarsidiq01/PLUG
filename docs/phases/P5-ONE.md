@@ -122,7 +122,7 @@ OpenAPI 0.10.0 covers reports, blocks, notification choices and visibility. For 
 
 - From an in-app offer or provider inbox item, open Report or block. Reporting records a private case. The reporter sees a receipt. A report does not take action against the other person. Owners review unresolved cases at `/admin/reports`.
 - Block a counterpart. Verify no new match in either direction, no pending reservation, no revived offer after unblocking and no change to a confirmed booking. Use Settings → Blocks on this iPhone to reopen a saved reference. Only the current account's opaque references and dates are kept in this device's Keychain. A complete cross-device block list still needs a contract.
-- Use Settings → Notification choices to edit server preferences. New accounts start with optional categories off. No SMS, Scout enrollment, APNs authorization or remote delivery is triggered. Profile visibility is available to providers only.
+- Settings does not offer server notification preferences while remote alerts are unavailable; the API keeps them, and new accounts start with optional categories off. No SMS, Scout enrollment, APNs authorization or remote delivery is triggered. Profile visibility is available to providers only.
 - Disable the switches to stop new writes. Existing privacy and block decisions continue to filter matching. Never roll back to a matcher that ignores these decisions while accounts depend on them.
 
 Before rollout, verify case handling on staging, review retention and deletion of reports, saved references and settings, and verify APNs and the cancellation flows on physical devices. Keep G5 open.

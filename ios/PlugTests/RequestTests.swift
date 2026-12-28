@@ -448,6 +448,24 @@ final class RequestTests: XCTestCase {
         }
     }
 
+    func testPlacesHoldNamesABookingApartFromARunningAsk() async throws {
+        XCTAssertNil(RequestModel(service: StubRequests()).placesHold)
+        for (state, hold) in [("success", "Your ask is running. You can send this when it ends."),
+                              ("reservation-pending", "Waiting for confirmation. Start another request from Activity."),
+                              ("confirmed", "Booking confirmed. Start another request from Activity.")] {
+            let service = StubRequests()
+            let request = try resource("requests.get", state)
+            let offers = try offerList()
+            service.onCreate = { _, _ in request }
+            service.onOffers = { _ in offers }
+            let model = RequestModel(service: service)
+            model.setActive(false)
+            model.text = "Barber"
+            await model.submit(location: location)
+            XCTAssertEqual(model.placesHold, hold, state)
+        }
+    }
+
     func testPlacesResendAfterLostResponseKeepsItsKey() async {
         let service = StubRequests()
         var keys: [String] = []

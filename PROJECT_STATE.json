@@ -427,7 +427,9 @@
     "Ask text can go to an AI provider if ANTHROPIC_API_KEY is set; the privacy notices must say so before that is turned on.",
     "Saved addresses are now stored per account on the phone and erased at sign-out and account deletion; the old shared list is deleted at launch. After a session only expires, the list stays under that account's own key until that account signs out or another account signs in on the phone, which erases every other account's list.",
     "Owner decisions 2026-12-28: the owner reads every report; real phone sign-in is wanted, but price and a spending limit need approval before texts are turned on; everyone must be 18 or older, which replaces the 15+ plan (merged in #140 through consent version 2026-12-28; terms and privacy drafts updated); no iOS Sentry for now; no deploy for now.",
-    "In Places, the send button on the question page (kbg-send) can sit under the bottom bar after a topic is chosen on an iPhone 17, so a person must scroll to find it. Fix in its own step.",
+    "Places send button (merged in #141): kbg-send is now pinned above the bottom bar with the reason it is off (at accessibility text sizes the reason is under the page header instead), a booking has its own reason, and the ask is polled while Places is visible. Polling stops after a failed refresh until a tab change or foregrounding, so the reason can be out of date; sending stays blocked, so it is safe.",
+    "Places location is not paused when leaving the tab, because resuming can trigger saveNeighbor() in ScoutView (LiveChecksView.swift, about line 706). Fix that first.",
+    "Before plug.neighbors.enabled turns on, fix NeighborThreadView: its pinned composer can sit behind the bottom bar, as the Places send button did.",
     "Before plug.neighbors.enabled turns on, ScoutView in LiveChecksView.swift (line 706) must not call saveNeighbor() for location fixes the person did not request there.",
     "Neighbor messaging v1 has no in-thread block or report; Close chat is the only control (7-day send window, no push, permanent close). The contact filter is best effort."
   ],

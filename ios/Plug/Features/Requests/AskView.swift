@@ -200,6 +200,8 @@ struct AskView: View {
         }
         .onDisappear {
             voice.stop()
+            // An address lookup outlives pauseFollowing(); without its draft it sends nothing.
+            locatingDraft = nil
             location.pauseFollowing()
         }
     }
