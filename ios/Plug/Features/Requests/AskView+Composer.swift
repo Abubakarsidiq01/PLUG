@@ -164,6 +164,12 @@ extension AskView {
                         sheet = .nearby(place)
                     }
                 }
+                OfferServiceCard(service: service, provider: provider, isGuest: isGuest,
+                                 actionIdentifier: "home-provider-action",
+                                 onOpen: { voice.stop(); textFocused = false },
+                                 onProviderChange: onProviderChange)
+                    // An ask going out would remove this card and close its sheet.
+                    .disabled(sending)
             }
         }
         .foregroundStyle(PlugTokens.Color.ink900)
