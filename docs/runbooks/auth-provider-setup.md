@@ -59,7 +59,7 @@ Check the two limit values again when you turn texts on. A typo such as 5000 is 
 The limits cover all sign-in texts from every server that shares one database, and survive a
 restart. The count is kept in that database, so use the Twilio keys with **one persistent
 database only**. A second or disposable database starts its own count from zero. One number can
-get at most 5 texts in 24 hours. A failed
+get 5 texts per 24-hour window, counted from its first text. A failed
 text still counts, because Twilio may charge for it. At the limit, people see that codes cannot
 be sent right now and can use another way to sign in. The server refuses to start if a limit is
 negative or not a number; 0 sends nothing. The monthly count starts again on the 1st at 00:00

@@ -105,13 +105,20 @@ final class AuthenticationModel: ObservableObject {
         return compact
     }
 
+    static let nonUSPhoneMessage = "PLUG can text US numbers only for now. Use a number that starts with +1."
+
+    /// True only for a complete number outside +1; empty or half-typed input is not judged.
+    static func isNonUSPhone(_ input: String) -> Bool {
+        normalizedPhone(input).map { !$0.hasPrefix("+1") } ?? false
+    }
+
     func sendCode(to phoneNumber: String) async {
         guard let phoneNumber = Self.normalizedPhone(phoneNumber) else {
             state = .failed(message: "Enter your country code and number, for example +1 312 555 0123.", canRetry: true)
             return
         }
-        guard phoneNumber.hasPrefix("+1") else {
-            state = .failed(message: "PLUG can text US numbers only for now. Use a number that starts with +1.", canRetry: true)
+        guard !Self.isNonUSPhone(phoneNumber) else {
+            state = .failed(message: Self.nonUSPhoneMessage, canRetry: true)
             return
         }
         state = .working(.sendingCode)

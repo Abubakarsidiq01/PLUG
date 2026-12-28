@@ -43,6 +43,13 @@ final class AuthenticationModelTests: XCTestCase {
                                             canRetry: true))
     }
 
+    func testOnlyACompleteNonUSNumberIsFlagged() {
+        XCTAssertTrue(AuthenticationModel.isNonUSPhone("+234 803 123 4567"))
+        XCTAssertFalse(AuthenticationModel.isNonUSPhone("+1 (312) 555-0123"))
+        XCTAssertFalse(AuthenticationModel.isNonUSPhone("+234"))
+        XCTAssertFalse(AuthenticationModel.isNonUSPhone(""))
+    }
+
     func testGuestSignInReachesTheSignedInState() async throws {
         respond(with: try TestSessions.encoded(TestSessions.make(accessExpiresIn: 900,
                                                                  refreshExpiresIn: 86_400)), status: 201)
