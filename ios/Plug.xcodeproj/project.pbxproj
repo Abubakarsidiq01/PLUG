@@ -58,6 +58,11 @@
 		DA8000000000000000000109 /* Features/Requests/OfferComparisonSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA8000000000000000000009 /* Features/Requests/OfferComparisonSheet.swift */; };
 		DA800000000000000000010A /* Features/Requests/JobRatingForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA800000000000000000000A /* Features/Requests/JobRatingForm.swift */; };
 		DA800000000000000000010B /* Features/Requests/SearchAreaSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA800000000000000000000B /* Features/Requests/SearchAreaSheet.swift */; };
+		DA800000000000000000010C /* Features/Activity/ActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA800000000000000000000C /* Features/Activity/ActivityView.swift */; };
+		DA800000000000000000010D /* Features/Profile/ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA800000000000000000000D /* Features/Profile/ProfileView.swift */; };
+		DA800000000000000000010E /* Features/Requests/InboxItemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA800000000000000000000E /* Features/Requests/InboxItemView.swift */; };
+		DA800000000000000000010F /* Features/Requests/BookingCoordinationCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA800000000000000000000F /* Features/Requests/BookingCoordinationCard.swift */; };
+		DA8000000000000000000110 /* Features/Requests/ProviderRatingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA8000000000000000000010 /* Features/Requests/ProviderRatingsView.swift */; };
 		D20000000000000000001099 /* Features/Requests/KnowBeforeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000099 /* Features/Requests/KnowBeforeView.swift */; };
 		D40000000000000000001099 /* Features/Requests/LiveChecksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000099 /* Features/Requests/LiveChecksView.swift */; };
 		D50000000000000000001099 /* Features/Now/PlaceDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50000000000000000000099 /* Features/Now/PlaceDiscovery.swift */; };
@@ -163,6 +168,11 @@
 		DA8000000000000000000009 /* Features/Requests/OfferComparisonSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/OfferComparisonSheet.swift; sourceTree = "<group>"; };
 		DA800000000000000000000A /* Features/Requests/JobRatingForm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/JobRatingForm.swift; sourceTree = "<group>"; };
 		DA800000000000000000000B /* Features/Requests/SearchAreaSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/SearchAreaSheet.swift; sourceTree = "<group>"; };
+		DA800000000000000000000C /* Features/Activity/ActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Activity/ActivityView.swift; sourceTree = "<group>"; };
+		DA800000000000000000000D /* Features/Profile/ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Profile/ProfileView.swift; sourceTree = "<group>"; };
+		DA800000000000000000000E /* Features/Requests/InboxItemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/InboxItemView.swift; sourceTree = "<group>"; };
+		DA800000000000000000000F /* Features/Requests/BookingCoordinationCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/BookingCoordinationCard.swift; sourceTree = "<group>"; };
+		DA8000000000000000000010 /* Features/Requests/ProviderRatingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/ProviderRatingsView.swift; sourceTree = "<group>"; };
 		D20000000000000000000099 /* Features/Requests/KnowBeforeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/KnowBeforeView.swift; sourceTree = "<group>"; };
 		D40000000000000000000099 /* Features/Requests/LiveChecksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/LiveChecksView.swift; sourceTree = "<group>"; };
 		D50000000000000000000099 /* Features/Now/PlaceDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Now/PlaceDiscovery.swift; sourceTree = "<group>"; };
@@ -248,6 +258,11 @@
 				DA8000000000000000000009 /* Features/Requests/OfferComparisonSheet.swift */,
 				DA800000000000000000000A /* Features/Requests/JobRatingForm.swift */,
 				DA800000000000000000000B /* Features/Requests/SearchAreaSheet.swift */,
+				DA800000000000000000000C /* Features/Activity/ActivityView.swift */,
+				DA800000000000000000000D /* Features/Profile/ProfileView.swift */,
+				DA800000000000000000000E /* Features/Requests/InboxItemView.swift */,
+				DA800000000000000000000F /* Features/Requests/BookingCoordinationCard.swift */,
+				DA8000000000000000000010 /* Features/Requests/ProviderRatingsView.swift */,
 				D20000000000000000000099 /* Features/Requests/KnowBeforeView.swift */,
 				D40000000000000000000099 /* Features/Requests/LiveChecksView.swift */,
 				D50000000000000000000099 /* Features/Now/PlaceDiscovery.swift */,
@@ -549,6 +564,11 @@
 				DA8000000000000000000109 /* Features/Requests/OfferComparisonSheet.swift in Sources */,
 				DA800000000000000000010A /* Features/Requests/JobRatingForm.swift in Sources */,
 				DA800000000000000000010B /* Features/Requests/SearchAreaSheet.swift in Sources */,
+				DA800000000000000000010C /* Features/Activity/ActivityView.swift in Sources */,
+				DA800000000000000000010D /* Features/Profile/ProfileView.swift in Sources */,
+				DA800000000000000000010E /* Features/Requests/InboxItemView.swift in Sources */,
+				DA800000000000000000010F /* Features/Requests/BookingCoordinationCard.swift in Sources */,
+				DA8000000000000000000110 /* Features/Requests/ProviderRatingsView.swift in Sources */,
 				D20000000000000000001099 /* Features/Requests/KnowBeforeView.swift in Sources */,
 				D40000000000000000001099 /* Features/Requests/LiveChecksView.swift in Sources */,
 				D50000000000000000001099 /* Features/Now/PlaceDiscovery.swift in Sources */,
