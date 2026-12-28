@@ -9,7 +9,7 @@
     "P2"
   ],
   "current_phase": "P5",
-  "current_step": "P5.UX1 (neighbor steps 3, 4, 5, 6 built, flag off; step 5 messages after accept: 143 unit, 10 contract, 62 neighbor database and 10 iOS neighbor unit tests pass; step 5 merged in #131; all four neighbor UI tests pass at default and largest text; worker and account-lock deadlock fixed (intermittent 500 on repeated answers); B9 file split and test pruning done; Home area button and short Near you list restored by owner decision 2026-12-28, review fixes applied and tested, merged in #139; 18+ confirmation for everyone, through consent version 2026-12-28, merged in #140; saved addresses per account merged in #142; phone sign-in prepared with a spending limit, still off, merged in #143)",
+  "current_step": "P5.UX1 (neighbor steps 3, 4, 5, 6 built, flag off; step 5 messages after accept: 143 unit, 10 contract, 62 neighbor database and 10 iOS neighbor unit tests pass; step 5 merged in #131; all four neighbor UI tests pass at default and largest text; worker and account-lock deadlock fixed (intermittent 500 on repeated answers); B9 file split and test pruning done; Home area button and short Near you list restored by owner decision 2026-12-28, review fixes applied and tested, merged in #139; 18+ confirmation for everyone, through consent version 2026-12-28, merged in #140; saved addresses per account merged in #142; phone sign-in prepared with a spending limit, still off, merged in #143; Offer a service card shown on Home as well as Profile, by owner request 2026-12-28)",
   "current_step_title": "Draft iOS trust, account controls, moderation and audit contracts",
   "manual_section": "27.6",
   "readme": "docs/phases/P5-ONE.md",
