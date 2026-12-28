@@ -210,6 +210,10 @@ class Handler(BaseHTTPRequestHandler):
             "status": status, "progress": {"notified": 2, "opened": 1, "answered": 0},
             "expires_at": stamp(datetime.now(timezone.utc) + timedelta(minutes=5)), "result": None}, code)
 
+    def consent(self, accepted="2026-12-28"):
+        return {"current_version": "2026-12-28", "accepted_version": accepted,
+                "accepted_at": stamp(datetime.now(timezone.utc))}
+
     def fixture_account(self):
         if self.path.startswith("/scout-fixture/"):
             return {"user_id": "usr_scout-fixture", "type": "apple", "scopes": ["member"]}
@@ -429,7 +433,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or b"{}")
-        path = urlparse(self.path).path.removeprefix("/scout-fixture").removeprefix("/closed-fixture")
+        path = urlparse(self.path).path.removeprefix("/scout-fixture").removeprefix("/closed-fixture").removeprefix("/old-consent-fixture")
         # Test harness only — never present in production.
         if path.startswith("/__test/confirm/"):
             identifier = path.removeprefix("/__test/confirm/")
@@ -486,7 +490,11 @@ class Handler(BaseHTTPRequestHandler):
                 "access_token_expires_at": stamp(now + timedelta(hours=1)),
                 "refresh_token_expires_at": stamp(now + timedelta(days=1)),
                 "account": self.fixture_account(),
-                "consent": {"current_version": "2026-09-01", "accepted_version": "2026-09-01", "accepted_at": stamp(now)}}, 201)
+                "consent": self.consent("2026-09-01") if self.path.startswith("/old-consent-fixture/") else self.consent()}, 201)
+        if path == "/v1/me/consent":
+            if body != {"version": "2026-12-28"}:
+                return self.respond({}, 400)
+            return self.respond(self.consent())
         if path == "/v1/asks":
             text = body["text"]
             mode = text.lower()
@@ -713,7 +721,7 @@ class Handler(BaseHTTPRequestHandler):
         self.respond({}, 404)
 
     def do_GET(self):
-        path = urlparse(self.path).path.removeprefix("/scout-fixture").removeprefix("/closed-fixture")
+        path = urlparse(self.path).path.removeprefix("/scout-fixture").removeprefix("/closed-fixture").removeprefix("/old-consent-fixture")
         # Test harness only — never present in production.
         if path.startswith("/__test/cancel-count/"):
             identifier = path.removeprefix("/__test/cancel-count/")
@@ -839,8 +847,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/v1/me":
             return self.respond({
                 "account": self.fixture_account(),
-                "consent": {"current_version": "2026-09-01", "accepted_version": "2026-09-01",
-                            "accepted_at": stamp(datetime.now(timezone.utc))}})
+                "consent": self.consent()})
         if path == "/health":
             return self.respond({"status": "UP", "version": "synthetic-ui-fixtures"})
         if path == "/v1/me/reputation/v2":

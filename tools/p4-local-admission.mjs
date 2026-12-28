@@ -11,7 +11,7 @@ async function post(path, body, key = randomUUID()) {
   });
 }
 
-const auth = await post('/auth/guest', { consent_version: '2026-09-01' });
+const auth = await post('/auth/guest', { consent_version: '2026-12-28' });
 assert.equal(auth.status, 201);
 headers.Authorization = 'Bearer ' + (await auth.json()).access_token;
 const start = (topic, key) => post('/live-checks', { place_id: 'plc_pilot', topic }, key);

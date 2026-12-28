@@ -175,6 +175,7 @@ public class RequestService {
         return transaction.execute(ignored -> {
             // Account first is the common lock ordering for all idempotency writers.
             lockAccount(caller);
+            requireConsent(caller);
             lockOwned(caller, id);
             Resource replay = replay(caller, "clarify:" + id, key, answer, Resource.class);
             if (replay != null) return replay;
@@ -384,6 +385,8 @@ public class RequestService {
     RequestPayloads.InboxItem answer(PlugPrincipal caller, String matchId, String decision) {
         return transaction.execute(ignored -> {
             lockAccount(caller);
+            // Release stays open, so a provider with old terms can always free the customer.
+            if ("confirm".equals(decision)) requireConsent(caller);
             // decide refuses a suspended provider (403).
             decide(caller.userId(), matchId, decision);
             return inboxItem(caller.userId(), matchId);

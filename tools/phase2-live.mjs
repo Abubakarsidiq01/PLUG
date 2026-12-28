@@ -96,7 +96,7 @@ async function http(name, path, { method = 'GET', token, body, raw, idempotency,
   return data;
 }
 async function guest(name) {
-  const data = await http(name, '/v1/auth/guest', { method: 'POST', body: { consent_version: process.env.PHASE2_CONSENT_VERSION || '2026-09-01' }, expected: 201 });
+  const data = await http(name, '/v1/auth/guest', { method: 'POST', body: { consent_version: process.env.PHASE2_CONSENT_VERSION || '2026-12-28' }, expected: 201 });
   check(`${name}: session`, () => validateSchema('Session', data));
   sessions.push(data.access_token);
   return data.access_token;
@@ -113,7 +113,7 @@ async function member(name) {
   if (!code) throw new Error(`Check failed: ${name}: dev phone code recorded`);
   const data = await http(name, '/v1/auth/phone/verify', {
     method: 'POST',
-    body: { challenge_id: start.challenge_id, code, consent_version: process.env.PHASE2_CONSENT_VERSION || '2026-09-01' },
+    body: { challenge_id: start.challenge_id, code, consent_version: process.env.PHASE2_CONSENT_VERSION || '2026-12-28' },
     expected: 201,
   });
   check(`${name}: member session`, () => validateSchema('Session', data));

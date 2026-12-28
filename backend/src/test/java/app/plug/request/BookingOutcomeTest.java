@@ -99,7 +99,7 @@ class BookingOutcomeTest {
 
     private Caller guest() throws Exception {
         var res = mvc.perform(post("/v1/auth/guest").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"consent_version\":\"2026-09-01\"}"))
+                        .content("{\"consent_version\":\"2026-12-28\"}"))
                 .andExpect(status().isCreated()).andReturn();
         JsonNode json = mapper.readTree(res.getResponse().getContentAsString());
         String id = json.path("account").path("user_id").asText();

@@ -102,7 +102,7 @@ class PhoneVerificationTest extends IdentityTestSupport {
             for (int n = 0; n < 20; n++) {
                 probes.add(executor.submit(() -> {
                     long begin = System.nanoTime();
-                    post("/v1/auth/guest", "{\"consent_version\":\"2026-09-01\"}").andExpect(status().isCreated());
+                    post("/v1/auth/guest", "{\"consent_version\":\"2026-12-28\"}").andExpect(status().isCreated());
                     return (System.nanoTime() - begin) / 1000000;
                 }));
             }

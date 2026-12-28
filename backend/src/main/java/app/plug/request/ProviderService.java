@@ -49,6 +49,7 @@ public class ProviderService {
     /// Plain words onto the vocabulary. Nothing is saved except the vocabulary gap backlog.
     public SkillProposal propose(PlugPrincipal caller, String description) {
         requests.requireCaller(caller);
+        requests.requireConsent(caller);
         requests.limit(requests.limiter, "propose:" + caller.userId(), 30);
         // "I sell weed" is not a skill. The same policy that guards asks guards offers.
         policy.refusal(description).ifPresent(rule -> requests.refuse(caller, rule));

@@ -101,7 +101,7 @@ class ReservationTest {
 
     JsonNode guest() throws Exception {
         JsonNode session = mapper.readTree(mvc.perform(MockMvcRequestBuilders.post("/v1/auth/guest").with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
-                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-09-01\"}"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-28\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         users.add(session.at("/account/user_id").asText());
         jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", session.at("/account/user_id").asText());
@@ -695,6 +695,15 @@ class ReservationTest {
         assertThat(json(answer(s, "release").andExpect(status().isOk()))).isEqualTo(item);
         assertThat(requestStatus(s.requestId())).isEqualTo("ranked");
         assertDetail(errorOf(answer(s, "confirm"), 409), "match_id", "reservation_closed");
+    }
+
+    @Test void confirmNeedsTheCurrentConsentButReleaseStaysOpen() throws Exception {
+        var s = scene();
+        selectOk(s);
+        jdbc.update("UPDATE consents SET version='2026-09-01' WHERE user_id=?", s.provider());
+        assertDetail(errorOf(answer(s, "confirm"), 403), "consent", "consent_required");
+        assertThat(reservationStatus(s.requestId())).isEqualTo("pending");
+        assertThat(json(answer(s, "release").andExpect(status().isOk())).at("/reservation/status").asText()).isEqualTo("released");
     }
 
     @Test void releaseWithNoOtherLiveOfferExpiresTheRequestAsNotConfirmedThroughTheRoute() throws Exception {

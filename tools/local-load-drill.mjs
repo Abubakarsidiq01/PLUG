@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as pause } from 'node:timers/promises';
 import { api, cleanup, database, docker, start } from './disposable-api.mjs';
 
-const guest = async () => (await api('auth/guest', null, { consent_version: '2026-09-01' })).access_token;
+const guest = async () => (await api('auth/guest', null, { consent_version: '2026-12-28' })).access_token;
 const location = { latitude: 47, longitude: -101, precision: 'coarse' };
 const body = JSON.stringify({ text: 'Barber under $35 in 24 hours', location });
 const duration = 300000;
