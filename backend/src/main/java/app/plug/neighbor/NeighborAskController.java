@@ -77,7 +77,7 @@ public class NeighborAskController {
 
     private Timestamp now() { return Timestamp.from(clock.instant()); }
 
-    private static final String BLOCKED = """
+    static final String BLOCKED = """
             EXISTS (SELECT 1 FROM live_blocks b WHERE (b.blocker=a.asker_id AND b.blocked=a.helper_id)
                     OR (b.blocker=a.helper_id AND b.blocked=a.asker_id))
             """;
@@ -123,12 +123,15 @@ public class NeighborAskController {
     @GetMapping("/v1/neighbors/me/asks")
     public ResponseEntity<ObjectNode> asks(@AuthenticationPrincipal PlugPrincipal caller) {
         authorize(caller);
+        // 0.15.0: open asks nearest first, then the caller's accepted asks while the thread is readable (until the purge).
         var items = db.query("""
-                SELECT a.id, c.service_name, c.category, a.distance_m, r.expires_at,
-                       EXISTS (SELECT 1 FROM neighbor_replies n WHERE n.ask_id=a.id) AS replied
+                SELECT a.id, c.service_name, c.category, a.distance_m, r.expires_at, n.id AS reply_id,
+                       n.accepted_at IS NOT NULL AS accepted, (""" + OPEN + """
+                ) AS open
                 FROM neighbor_asks a JOIN requests r ON r.id=a.request_id JOIN request_constraints c ON c.request_id=a.request_id
-                WHERE a.helper_id=? AND\s""" + OPEN + OPTED_IN + " AND NOT " + BLOCKED + """
-                ORDER BY a.distance_m, r.expires_at, a.id LIMIT 20
+                LEFT JOIN neighbor_replies n ON n.ask_id=a.id
+                WHERE a.helper_id=? AND (n.accepted_at IS NOT NULL OR\s""" + OPEN + ")" + OPTED_IN + " AND NOT " + BLOCKED + """
+                ORDER BY open DESC, a.distance_m, r.expires_at, a.id LIMIT 20
                 """, (rs, i) -> {
                     var item = mapper.createObjectNode();
                     item.put("ask_id", rs.getString("id"));
@@ -136,9 +139,11 @@ public class NeighborAskController {
                     item.put("category", rs.getString("category"));
                     item.put("distance_m", rs.getInt("distance_m"));
                     item.put("expires_at", rs.getTimestamp("expires_at").toInstant().toString());
-                    item.put("replied", rs.getBoolean("replied"));
+                    item.put("replied", rs.getString("reply_id") != null);
+                    if (rs.getString("reply_id") != null) item.put("reply_id", rs.getString("reply_id"));
+                    if (rs.getBoolean("accepted")) item.put("accepted", true);
                     return item;
-                }, caller.userId(), now());
+                }, now(), caller.userId(), now());
         var out = mapper.createObjectNode();
         out.putArray("items").addAll(items);
         return ResponseEntity.ok().header("Cache-Control", "no-store").body(out);

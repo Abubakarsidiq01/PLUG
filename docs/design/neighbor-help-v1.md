@@ -66,7 +66,9 @@ contract 0.15.0 (see Messages below).
   ask, which stays in their asks list while the thread is readable.
 - Body: 1 to 500 characters with a non-space character. Phone numbers, links and handles
   are refused with the reply-note filter (400 `validation_failed`, field `body`,
-  `contact_details`). `Idempotency-Key` required on send.
+  `contact_details`). `Idempotency-Key` required on send. Control characters, newlines
+  included, are refused (`invalid`), so the app turns every line break into one space
+  before it counts or sends the text.
 - Either party may close; closing twice is fine. After close, or 7 days after accept,
   sending is 409 `messages_closed`. Reading stays allowed until the 30-day purge, which
   deletes messages with the ask.
@@ -75,7 +77,8 @@ contract 0.15.0 (see Messages below).
 - Limits: send 10 per minute per caller and 50 per sender per thread per rolling 24 h;
   read 60 per minute per caller. 429 `rate_limited` with Retry-After.
 - Never sent to the model, never logged, never pushed. The app polls every 10 s with
-  `after` = the last id, only while the thread screen is open.
+  `after` = the newest id it got from a read (never the id of its own send), only while
+  the thread screen is open, and drops repeats by `message_id`.
 - V43 `neighbor_messages` must be applied before the flag is on.
 
 Copy (PM, 2026-12-27):
@@ -86,7 +89,10 @@ Copy (PM, 2026-12-27):
 - Too long: "Keep it to 500 characters."
 - Closed: "This chat is closed."
 - Close confirm: "Close this chat? Neither of you can send more messages."
-- Offline: "Couldn’t send. Please try again."
+- Offline: "Couldn’t send. Please try again." Also used when closing fails.
+- Not available: "This chat isn’t available."
+- Close confirm buttons: "Close chat" and "Keep chatting"
+- Bubble labels for VoiceOver: "Neighbor" and "You"
 
 
 ## Safety and abuse caps
@@ -134,7 +140,7 @@ Security items. None of these is optional; the flag stays off until each is buil
 2. V41 migration, preferences route, iOS toggle on "Answer questions nearby". Built, flag off.
 3. Fan-out, helper inbox, reply. Built (V42), flag off.
 4. Asker list and accept. Built, flag off.
-5. Messages after accept (contract 0.15.0), with a separate security review. Not started.
+5. Messages after accept (contract 0.15.0), with a separate security review. Built (V43), flag off.
 6. Local alerts by polling. Built, flag off. No new backend route: the app polls `GET /v1/neighbors/me/asks`.
 
 ## Risks and answers

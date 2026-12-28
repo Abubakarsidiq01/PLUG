@@ -1,7 +1,7 @@
 {
   "schema_version": "plug-state/1",
   "product": "PLUG",
-  "updated_at": "2026-12-25",
+  "updated_at": "2026-12-27",
   "updated_by": "person_one (sole owner, iOS first)",
   "completed_phases": [
     "P0",
@@ -9,7 +9,7 @@
     "P2"
   ],
   "current_phase": "P5",
-  "current_step": "P5.UX1 (neighbor steps 3, 4, 6 built, flag off: 140 unit, 10 contract and 47 neighbor database tests pass; next: step 5 messaging build)",
+  "current_step": "P5.UX1 (neighbor steps 3, 4, 5, 6 built, flag off; step 5 messages after accept: 143 unit, 10 contract, 62 neighbor database and 10 iOS neighbor unit tests pass; next: owner review of the step 5 PR)",
   "current_step_title": "Draft iOS trust, account controls, moderation and audit contracts",
   "manual_section": "27.6",
   "readme": "docs/phases/P5-ONE.md",
@@ -160,7 +160,7 @@
       "id": "P5.UX1",
       "owner": "person_one",
       "manual_section": "16.8",
-      "task": "Next: build neighbor help step 5 (messages after accept, contract 0.15.0). Then the owner-authorized iOS audit and polish pass (2026-12-25): harsh user critique of every screen, fix shared components and screens keeping the Espresso theme colors, feasibility and system-design review, resumable strategic plan at docs/plans/STRATEGIC_PLAN.md. CI speed PR in review: unaffected jobs skip, stale PR runs cancel, tools/pr-check.sh.",
+      "task": "Next: merge the step 5 PR (messages after accept, contract 0.15.0, flag off). Then B9, test pruning, and the demo. Run testNeighborMessagesAfterAccept, testNeighborHelperReply, testNeighborAskerAccept, testNeighborHelpOptIn on AC power before plug.neighbors.enabled turns on. Then the owner-authorized iOS audit and polish pass (2026-12-25): harsh user critique of every screen, fix shared components and screens keeping the Espresso theme colors, feasibility and system-design review, resumable strategic plan at docs/plans/STRATEGIC_PLAN.md.",
       "acceptance": "Every iOS screen passes the 16.8 design gate in before/after screenshots, iOS unit tests pass, and docs/plans/STRATEGIC_PLAN.md lets any AI resume from the last finished task."
     },
     {
@@ -349,6 +349,7 @@
   "open_risks": [
     "Neighbor asker controls the request location; repeated asks could narrow a helper's area. Mitigated by fuzzed distance (+≤250 m, rounded up to 500 m) and 3 fan-outs/day per asker; revisit before the flag turns on for real users.",
     "Neighbor help steps 3, 4 and 6 (backend and iOS): fan-out, helper inbox and reply, asker list and accept (V42) built behind plug.neighbors.enabled (default off); database tests pass on a throwaway PostGIS 2026-12-27 (app.plug.neighbor.*: 47 tests, 0 failures after the security-review fixes; check contractTest: 140 unit + 10 contract, 0 failures); Reviewed: security fixes applied, contract PASS, design gate fixes applied. Local UI tests (testNeighborHelperReply, testNeighborAskerAccept, testNeighborHelpOptIn) are pending a run on AC power. Step 5 (messages after accept) is next; contract 0.15.0 merged in #127. Step 6 (local alerts by polling) needs no new backend route. A request that expires at routing with no provider coverage fans out to no neighbor. Reply initials come from scout_preferences.initials (the only stored initials); a helper without Scout initials shows none after accept.",
+    "Neighbor step 5 messages after accept (V43 neighbor_messages, closed_at on neighbor_replies) built behind plug.neighbors.enabled (default off), backend and iOS, 2026-12-27: routes GET/POST /v1/neighbors/replies/{reply_id}/messages and POST .../close; one SQL ownership query with a uniform 404; send 10/min own bucket and 50 per sender per thread per 24 h from rows under the reply lock (429, Retry-After 3600); read 60/min; contact filter adds spelled-out numbers and numbers split over the sender's last 3 sends. The server refuses control and hidden characters, newlines included, as body invalid (\"Check the highlighted fields.\"), because the contract forbids control characters; the app turns every line break into one space before counting or sending, so a message is always one paragraph. A suspended sender gets 403 \"This account cannot do that.\". The app's poll cursor moves only on reads and drops repeats by message_id. Reviews: security PASS (cursor fix applied), contract and design gate fixes applied. Tests: check contractTest 143 unit + 10 contract; throwaway PostGIS app.plug.neighbor.* 62; iOS neighbor unit tests 10; 0 failures. Neighbor UI tests are pending a run on AC power. V43 must be applied before the flag turns on.",
     "B6 backend observability is in (private management port 9091, Prometheus, Sentry with scrubber). iOS Sentry is not done: it needs a DSN and an owner decision. Staging must scrape and probe health on the management port, not the public one.",
     "B10 is done: validation history and decisions live in docs/state/history.json. B5 (next_check_at index) is deferred: no cost at local scale; upgrade path is in docs/plans/STRATEGIC_PLAN.md.",
     "tools/run-ios-smoke.sh now writes one result bundle per shard, so a failing shard keeps its screenshots.",
@@ -414,7 +415,7 @@
     "P5.UX1 declutter is done on branch p5.ux1-one-declutter: repeated captions and duplicate actions are cut on the ask, offer and inbox screens, each offer has one fact line, the offer request button is pinned and turns off at the deadline, and Compare shows at 3 or more offers. Bisect found two regressions, both fixed: header layout modifiers (lineLimit, minimumScaleFactor, fixedSize) froze the offers list, and a clock inside the pinned bar rebuilt the choose section. Final smoke run 7/8; the known withdraw-race flake failed in the batch and passed alone, PlugTests 147 pass 3 skipped. The full screenshot suite was not rerun. The deadline flip is untested in the UI; the server refuses expired offers.",
     "P5.UX1 screen batch is on branch p5.ux1-one-screens (PR open, rebased on #125): Home is ask-first (place browsing is in the Places tab, Change area stays reachable from Asking near and the no-coverage notice), Activity drops the session list, provider setup starts from Profile, Profile drops filler rows, Settings hides remote notification choices the pilot does not offer. Tested: PlugTests 148 pass 3 skipped, and the 15 changed-screen UI tests pass (some after test updates for the Places tab and a Home location that is already set); the full screenshot suite was not rerun. The walkthrough test (testRequestStatesDefaultText) failed once on a vanishing Notified label and once on two Close buttons, then passed after a test fix.",
     "Location accuracy refinement (200 m, Near <city> when Precise Location is off) is untested on a real device.",
-    "Neighbor messages contract 0.15.0 is drafted in PR #127; the ask-id and plumbing gaps are settled. Messaging is not built yet: backend (V43 neighbor_messages, three routes, rate limits, contact filter, block and suspension checks) and the iOS thread screen are pending, and need a separate security review before plug.neighbors.enabled turns on.",
+    "Neighbor messages contract 0.15.0 merged in PR #127. Backend and iOS are built behind the flag (see the step 5 entry); a final owner check is still needed before plug.neighbors.enabled turns on.",
     "Neighbor messaging v1 has no in-thread block or report; Close chat is the only control (7-day send window, no push, permanent close). The contact filter is best effort."
   ],
   "environments": {

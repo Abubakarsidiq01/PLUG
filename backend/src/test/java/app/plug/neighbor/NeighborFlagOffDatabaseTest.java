@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /// Contract 0.14.0: with plug.neighbors.enabled off (the default, set explicitly here) both
 /// preference routes are 404 "whatever the caller sends", for a member and for a guest.
+/// 0.15.0: the message routes too.
 /// Anonymous callers get 404 too: while the flag is off the security gate lets everyone reach the missing handler.
 @Tag("database")
 @SpringBootTest(properties = {"plug.requests-v2.enabled=true", "plug.requests-v2.worker-enabled=false",
@@ -39,6 +40,7 @@ class NeighborFlagOffDatabaseTest {
     void noNeighborBeanExistsSoThePaidFlowIsUnchanged() {
         org.assertj.core.api.Assertions.assertThat(context.getBeanNamesForType(app.plug.request.RoutedRequestHook.class)).isEmpty();
         org.assertj.core.api.Assertions.assertThat(context.getBeanNamesForType(NeighborAskController.class)).isEmpty();
+        org.assertj.core.api.Assertions.assertThat(context.getBeanNamesForType(NeighborMessageController.class)).isEmpty();
     }
 
     String token(String type) throws Exception {
@@ -79,7 +81,10 @@ class NeighborFlagOffDatabaseTest {
             for (var request : java.util.List.of(get("/v1/neighbors/me/asks"),
                     post("/v1/neighbors/me/asks/nbr_x/reply").content("{\"price_cents\":null}"),
                     get("/v1/requests/req_x/neighbor-replies"),
-                    post("/v1/requests/req_x/neighbor-replies/nrp_x/accept"))) {
+                    post("/v1/requests/req_x/neighbor-replies/nrp_x/accept"),
+                    get("/v1/neighbors/replies/nrp_x/messages").param("after", "nmg_x"),
+                    post("/v1/neighbors/replies/nrp_x/messages").content("{\"body\":\"hi\"}"),
+                    post("/v1/neighbors/replies/nrp_x/messages/close"))) {
                 if (bearer != null) request.header("Authorization", bearer);
                 mvc.perform(request.contentType("application/json").header("Idempotency-Key", "flag-off-" + UUID.randomUUID())
                         .with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; }))
