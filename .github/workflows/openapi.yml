@@ -7,6 +7,10 @@ on:
 # that PR forever under branch protection. Simpler to always run at this repo size.
 permissions:
   contents: read
+# A new push cancels the PR's older run. Other events are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
   validate:
     name: OpenAPI validation

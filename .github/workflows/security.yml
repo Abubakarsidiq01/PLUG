@@ -7,6 +7,10 @@ on:
     - cron: '0 9 * * 1'
 permissions:
   contents: read
+# A new push cancels the PR's older run. Other events are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
   secrets:
     name: Secret scan
@@ -27,8 +31,32 @@ jobs:
       - uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          PATTERN: '^(backend/|\.github/workflows/security\.yml$)'
+        run: |
+          run=true
+          if [ "$EVENT" = pull_request ]; then
+            files=$(git diff --name-only --no-renames "$BASE...$HEAD")
+            grep -qE "$PATTERN" <<<"$files" || run=false
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
   codeql:
     name: CodeQL analysis
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

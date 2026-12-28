@@ -5,9 +5,37 @@ on:
     branches: [main]
 permissions:
   contents: read
+# A new push cancels the PR's older run. Other events are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          PATTERN: '^(web/|contracts/|fixtures/|design/|tests/contracts/|tests/e2e/|tools/(daily|expansion)-review|package\.json|pnpm-lock|pnpm-workspace|\.github/workflows/web\.yml$)'
+        run: |
+          run=true
+          if [ "$EVENT" = pull_request ]; then
+            files=$(git diff --name-only --no-renames "$BASE...$HEAD")
+            grep -qE "$PATTERN" <<<"$files" || run=false
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
   build-and-test:
     name: Web build and tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -28,8 +56,15 @@ jobs:
       # build on a type error (typescript.ignoreBuildErrors is not set) — a separate
       # tsc step would be redundant even run after build, not just wrongly ordered before it.
       - run: pnpm --filter @plug/web build
-      - run: pnpm --filter @plug/web exec playwright install --with-deps chromium webkit
-      - run: pnpm --filter @plug/web test:e2e
+      # Pull requests run desktop Chromium only; main runs all three viewports.
+      - if: github.event_name == 'pull_request'
+        run: |
+          pnpm --filter @plug/web exec playwright install --with-deps chromium
+          pnpm --filter @plug/web test:e2e --project=desktop
+      - if: github.event_name != 'pull_request'
+        run: |
+          pnpm --filter @plug/web exec playwright install --with-deps chromium webkit
+          pnpm --filter @plug/web test:e2e
       - uses: actions/upload-artifact@v7
         if: always()
         with:

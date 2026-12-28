@@ -160,7 +160,7 @@
       "id": "P5.UX1",
       "owner": "person_one",
       "manual_section": "16.8",
-      "task": "Next: build neighbor help step 5 (messages after accept, contract 0.15.0). Then the owner-authorized iOS audit and polish pass (2026-12-25): harsh user critique of every screen, fix shared components and screens keeping the Espresso theme colors, feasibility and system-design review, resumable strategic plan at docs/plans/STRATEGIC_PLAN.md.",
+      "task": "Next: build neighbor help step 5 (messages after accept, contract 0.15.0). Then the owner-authorized iOS audit and polish pass (2026-12-25): harsh user critique of every screen, fix shared components and screens keeping the Espresso theme colors, feasibility and system-design review, resumable strategic plan at docs/plans/STRATEGIC_PLAN.md. CI speed PR in review: unaffected jobs skip, stale PR runs cancel, tools/pr-check.sh.",
       "acceptance": "Every iOS screen passes the 16.8 design gate in before/after screenshots, iOS unit tests pass, and docs/plans/STRATEGIC_PLAN.md lets any AI resume from the last finished task."
     },
     {

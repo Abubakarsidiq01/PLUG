@@ -4,16 +4,52 @@ on:
   push:
     branches: [main]
 # No path filter: a required status check that never starts on a given PR blocks
-# that PR forever under branch protection. Simpler to always run at this repo size.
+# that PR forever under branch protection. The changes job skips the heavy job
+# instead: a skipped required check counts as passing.
 permissions:
   contents: read
+# A new push cancels the PR's older run. Other events are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          PATTERN: '^(ios/|contracts/|fixtures/|\.swiftlint|\.github/workflows/ios\.yml$)'
+        run: |
+          run=true
+          if [ "$EVENT" = pull_request ]; then
+            files=$(git diff --name-only --no-renames "$BASE...$HEAD")
+            grep -qE "$PATTERN" <<<"$files" || run=false
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
   build-and-test:
     name: iOS build and tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
-      - run: brew install swiftlint && swiftlint lint --strict
+      # Lint before the package cache is restored, so it never sees third-party sources.
+      - run: |
+          which swiftlint || brew install swiftlint
+          swiftlint lint --strict
+      - uses: actions/cache@v4
+        with:
+          path: .spm
+          key: spm-${{ runner.os }}-${{ hashFiles('ios/**/Package.resolved') }}
       - name: Build and test on an available iPhone simulator
         run: |
           device_id=$(xcrun simctl list devices available -j | ruby -rjson -e 'devices=JSON.parse(STDIN.read)["devices"].values.flatten; device=devices.find { |d| d["name"].start_with?("iPhone") }; abort "No iPhone simulator is available" unless device; puts device["udid"]')
@@ -21,6 +57,7 @@ jobs:
           # runner, and it is what gives the app an entitlement. Without one the Keychain
           # refuses every call and the credential-storage tests can only skip.
           xcodebuild -project ios/Plug.xcodeproj -scheme Plug -sdk iphonesimulator \
+            -clonedSourcePackagesDirPath .spm COMPILER_INDEX_STORE_ENABLE=NO \
             -destination "platform=iOS Simulator,id=$device_id" \
             -only-testing:PlugTests \
             CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" \
