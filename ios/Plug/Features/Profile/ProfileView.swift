@@ -5,9 +5,7 @@ import UserNotifications
 /// offered the upgrade, because a limit nobody can see is a limit that feels like a bug.
 struct ProfileView: View {
     @State private var showingSettings = false
-    @State private var showingProvider = false
     @State private var confirmingGuestSwitch = false
-    @StateObject private var providerLocation = RequestLocationModel()
     @ObservedObject var model: AuthenticationModel
     let session: Session
     let environment: AppEnvironment
@@ -23,28 +21,13 @@ struct ProfileView: View {
                     PageTitle(title: "Profile")
                     AppearanceControl()
                     if environment.requestsEnabled {
-                        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-                            HStack(spacing: PlugTokens.Space.s3) {
-                                SymbolTile(name: "briefcase.fill", size: 48)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(provider == nil ? "Offer a service" : "Your services")
-                                        .plugText(.title3)
-                                        .foregroundStyle(PlugTokens.Color.ink900)
-                                    Text(provider == nil
-                                         ? "Share your skills, hours, and service area."
-                                         : "Update your skills, hours, and availability.")
-                                        .plugText(.bodySmall)
-                                        .foregroundStyle(PlugTokens.Color.ink600)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                            Button(provider == nil ? "Get started" : "Manage your services") {
-                                showingProvider = true
-                            }
-                            .buttonStyle(FlowActionStyle(primary: false))
-                            .accessibilityIdentifier("profile-provider-action")
-                        }
-                        .plugCard()
+                        OfferServiceCard(
+                            service: RequestService(client: client, sessions: model.sessions, userId: session.account.userId),
+                            provider: provider,
+                            isGuest: session.account.isGuest,
+                            actionIdentifier: "profile-provider-action",
+                            onProviderChange: onProviderChange
+                        )
                     }
                     if session.account.isGuest {
                         VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
@@ -148,17 +131,6 @@ struct ProfileView: View {
                 .allowsHitTesting(false)
             }
             .toolbar(.hidden, for: .navigationBar)
-            .sheet(isPresented: $showingProvider) {
-                ProviderOnboardingView(
-                    service: RequestService(client: client, sessions: model.sessions, userId: session.account.userId),
-                    location: providerLocation,
-                    current: provider,
-                    isGuest: session.account.isGuest
-                ) { updated in
-                    showingProvider = false
-                    onProviderChange(updated)
-                }
-            }
         }
     }
 

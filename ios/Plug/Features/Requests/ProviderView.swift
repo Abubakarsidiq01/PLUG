@@ -2,6 +2,52 @@ import SwiftUI
 import PhotosUI
 import ImageIO
 
+/// The way into offering a service, shown on Home and Profile. It owns its sheet and its own
+/// location, so setting a work location never changes the area Home searches.
+struct OfferServiceCard: View {
+    let service: RequestServing
+    let provider: ProviderProfile?
+    let isGuest: Bool
+    let actionIdentifier: String
+    var onOpen: () -> Void = {}
+    let onProviderChange: (ProviderProfile) -> Void
+    @State private var showingProvider = false
+    @StateObject private var location = RequestLocationModel()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+            HStack(spacing: PlugTokens.Space.s3) {
+                SymbolTile(name: "briefcase.fill", size: 48)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(provider == nil ? "Offer a service" : "Your services")
+                        .plugText(.title3)
+                        .foregroundStyle(PlugTokens.Color.ink900)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(provider == nil
+                         ? "Share your skills, hours, and service area."
+                         : "Update your skills, hours, and availability.")
+                        .plugText(.bodySmall)
+                        .foregroundStyle(PlugTokens.Color.ink600)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Button(provider == nil ? "Get started" : "Manage your services") {
+                onOpen()
+                showingProvider = true
+            }
+            .buttonStyle(FlowActionStyle(primary: false))
+            .accessibilityIdentifier(actionIdentifier)
+        }
+        .plugCard()
+        .sheet(isPresented: $showingProvider) {
+            ProviderOnboardingView(service: service, location: location, current: provider, isGuest: isGuest) { updated in
+                showingProvider = false
+                onProviderChange(updated)
+            }
+        }
+    }
+}
+
 /// Manual v4 Figure A2: becoming a provider is adding a capability to this same account. The
 /// person can enter skills directly or ask for suggestions. Listed skills retain their
 /// matching and licence rules; new skills use the own-words matching path (ADR-011).
