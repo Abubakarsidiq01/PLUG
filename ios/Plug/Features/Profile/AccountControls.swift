@@ -6,18 +6,7 @@ struct AccountControls: View {
 
     var body: some View {
         Section("Account preferences") {
-            NavigationLink("Notification choices") {
-                SettingsEditor(title: "Notification choices", load: { try await service.notifications() },
-                               save: { try await service.notifications($0, key: $1) }) { choices in
-                    Toggle("Request updates", isOn: choices.requestUpdates)
-                    Toggle("Provider matches", isOn: choices.providerMatches)
-                    Toggle("Scout tasks", isOn: choices.scoutTasks)
-                    Text("These choices apply to your account. Remote alerts aren’t available in this pilot. Local alerts have a separate mute switch.")
-                        .plugText(.bodySmall)
-                        .foregroundStyle(PlugTokens.Color.ink600)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            // The remote notification editor is hidden while remote alerts aren't available in this pilot.
             NavigationLink("Blocks on this iPhone") {
                 LocalBlocks(service: service)
             }

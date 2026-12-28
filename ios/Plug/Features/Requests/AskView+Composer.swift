@@ -151,21 +151,6 @@ extension AskView {
                         }
                     }
                 }
-                PlaceDirectory(service: service as? RequestService,
-                               nearby: browseNearby && location.location != nil && !location.isStale() && !nearbySearch.isSearching
-                                    ? Array(nearbySearch.places.prefix(3)) : [],
-                               openNearby: { sheet = .nearby($0) },
-                               select: { liveSelection = $0 }, places: $directory, saved: $savedPlaces)
-            }
-            // The one provider entry on Home; Profile has the other.
-            VStack(spacing: 0) {
-                PlugDivider()
-                PlugRow(title: provider == nil ? "Offer your services" : "Your services",
-                        showsChevron: true,
-                        action: { offeringService = true }, leading: { SymbolTile(name: "briefcase.fill") })
-                    .disabled(model.isWorking)
-                    .accessibilityIdentifier("offer-service")
-                PlugDivider()
             }
         }
         .foregroundStyle(PlugTokens.Color.ink900)
@@ -333,9 +318,21 @@ extension AskView {
     /// product usable (§12.2 permission denied).
     @ViewBuilder var locationNote: some View {
         if let label = location.label, location.location != nil {
-            Label("Asking near: \(label)", systemImage: "location.fill")
-                .plugText(.caption).foregroundStyle(PlugTokens.Color.ink900)
-                .accessibilityIdentifier("request-location-ready")
+            Button { showArea = true } label: {
+                HStack(spacing: PlugTokens.Space.s2) {
+                    Label("Asking near: \(label)", systemImage: "location.fill")
+                        .plugText(.caption).foregroundStyle(PlugTokens.Color.ink900)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: PlugTokens.Space.s2)
+                    Text("Change").plugText(.label).foregroundStyle(PlugTokens.Color.brandGreen)
+                }
+                .frame(minHeight: PlugTokens.minTouchTarget)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(sending)
+            .accessibilityHint("Opens the search area")
+            .accessibilityIdentifier("request-location-ready")
         } else if location.errorMessage != nil {
             VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
                 if let error = location.errorMessage { fieldError(error) }
@@ -356,15 +353,8 @@ extension AskView {
                 .disabled(!model.canRetry || location.isWorking || model.isWorking || location.address.isEmpty)
             }
         } else {
-            VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
-                caption(location.isWorking ? "Finding your approximate location…"
-                        : "PLUG sends your approximate location only when you ask.")
-                if !location.isWorking {
-                    Button("Enter address") { showArea = true }
-                        .buttonStyle(RequestTextActionStyle())
-                        .disabled(model.isWorking)
-                }
-            }
+            caption(location.isWorking ? "Finding your approximate location…"
+                    : "PLUG sends your approximate location only when you ask.")
         }
     }
 }
