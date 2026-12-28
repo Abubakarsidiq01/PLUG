@@ -53,4 +53,4 @@ device, because clearing only the device leaves a working session behind.
 - `Features` — feature-owned screens and state
 - `Resources` — assets and non-secret configuration
 
-The authentication and request flows live under `Features`. The tab layout, Activity and Profile are composed in `App/PlugApp.swift`.
+The authentication and request flows live under `Features`. The tab layout is composed in `App/PlugApp.swift`; Activity and Profile are in `Features/Activity/ActivityView.swift` and `Features/Profile/ProfileView.swift`.

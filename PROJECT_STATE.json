@@ -1,7 +1,7 @@
 {
   "schema_version": "plug-state/1",
   "product": "PLUG",
-  "updated_at": "2026-12-27",
+  "updated_at": "2026-12-28",
   "updated_by": "person_one (sole owner, iOS first)",
   "completed_phases": [
     "P0",
@@ -9,7 +9,7 @@
     "P2"
   ],
   "current_phase": "P5",
-  "current_step": "P5.UX1 (neighbor steps 3, 4, 5, 6 built, flag off; step 5 messages after accept: 143 unit, 10 contract, 62 neighbor database and 10 iOS neighbor unit tests pass; step 5 merged in #131; all four neighbor UI tests pass at default and largest text; worker and account-lock deadlock fixed (intermittent 500 on repeated answers); next: test pruning, then B9)",
+  "current_step": "P5.UX1 (neighbor steps 3, 4, 5, 6 built, flag off; step 5 messages after accept: 143 unit, 10 contract, 62 neighbor database and 10 iOS neighbor unit tests pass; step 5 merged in #131; all four neighbor UI tests pass at default and largest text; worker and account-lock deadlock fixed (intermittent 500 on repeated answers); B9 file split and test pruning done; next: the simulator demo)",
   "current_step_title": "Draft iOS trust, account controls, moderation and audit contracts",
   "manual_section": "27.6",
   "readme": "docs/phases/P5-ONE.md",

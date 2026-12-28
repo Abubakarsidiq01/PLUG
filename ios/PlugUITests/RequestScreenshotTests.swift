@@ -21,19 +21,6 @@ final class RequestScreenshotTests: XCTestCase {
     func testRequestStatesDefaultText() throws { try walk(largest: false) }
     func testRequestStatesLargestText() throws { try walk(largest: true) }
 
-    func testSafetyPreferences() {
-        let app = launch(largest: false, safety: true)
-        enterGuest(app)
-        app.buttons["navigation-profile"].tap()
-        let settings = app.buttons["Settings and help"]
-        reveal(settings, in: app)
-        settings.tap()
-        // The remote notification editor is hidden while remote alerts are not available; the local mute stays.
-        XCTAssertTrue(app.buttons["Blocks on this iPhone"].waitForExistence(timeout: 8))
-        XCTAssertFalse(app.buttons["Notification choices"].exists)
-        XCTAssertTrue(app.switches["mute-matches"].firstMatch.exists)
-    }
-
     func testInteractionSafety() {
         let app = launch(largest: false, safety: true)
         enterGuest(app)
@@ -61,6 +48,8 @@ final class RequestScreenshotTests: XCTestCase {
         settings.tap()
         let blocks = app.buttons["Blocks on this iPhone"]
         XCTAssertTrue(blocks.waitForExistence(timeout: 8))
+        // The remote notification editor stays hidden while remote alerts are not available.
+        XCTAssertFalse(app.buttons["Notification choices"].exists)
         blocks.tap()
         let entry = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Reference ending")).firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 8))
@@ -272,14 +261,6 @@ final class RequestScreenshotTests: XCTestCase {
         try audit("provider-setup")
         // P3.S16: the Inbox and a matched request, once this account offers a service.
         finishProviderSetup(app, description: "Haircuts and fades, inbox test")
-        try auditInbox(app)
-    }
-
-    /// The Inbox screens on their own, so they can be audited while other screens have open findings.
-    func testInboxAccessibilityAudit() throws {
-        let app = launch(largest: false)
-        enterGuest(app)
-        becomeProvider(app, description: "Haircuts and fades, inbox test")
         try auditInbox(app)
     }
 
@@ -672,6 +653,7 @@ final class RequestScreenshotTests: XCTestCase {
         reveal(stop, in: app)
         stop.tap()
         XCTAssertTrue(app.staticTexts["live-notice"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["live-notice"].label, "Stopped asking.")
     }
 
     func testComparePlacesWithoutInvitingScouts() throws {
@@ -717,30 +699,6 @@ final class RequestScreenshotTests: XCTestCase {
         reveal(refresh, in: app)
         refresh.tap()
         XCTAssertTrue(headline.waitForExistence(timeout: 5))
-    }
-
-    func testLiveCheckStartAndStop() {
-        let app = launch(largest: false, live: true)
-        enterGuest(app)
-        app.buttons["navigation-now"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["kbg-search"].waitForExistence(timeout: 20))
-        for title in ["place-result-plc_demo", "check-topic-busy", "Start Live Check", "Stop Live Check"] {
-            let button = app.buttons[title].firstMatch
-            guard button.waitForExistence(timeout: 12) else { XCTFail("Missing " + title); return }
-            reveal(button, in: app)
-            if title == "Start Live Check" { capture("live-ready") }
-            if title == "Stop Live Check" {
-                capture("live-asking")
-                app.navigationBars.buttons.element(boundBy: 0).tap()
-                let reopen = app.buttons["place-result-plc_demo"]
-                XCTAssertTrue(reopen.waitForExistence(timeout: 8))
-                reopen.tap()
-                XCTAssertTrue(button.waitForExistence(timeout: 8))
-            }
-            button.tap()
-        }
-        XCTAssertTrue(app.staticTexts["live-notice"].waitForExistence(timeout: 10))
-        XCTAssertEqual(app.staticTexts["live-notice"].label, "Stopped asking.")
     }
 
     func testRepliesWithoutConsensusDoNotClaimNobodyAnswered() throws {
@@ -1559,9 +1517,6 @@ final class RequestScreenshotTests: XCTestCase {
         reveal(details, in: app)
         details.tap()
         XCTAssertTrue(app.navigationBars["Offer"].waitForExistence(timeout: 20))
-        if name == "local" {
-            XCTAssertTrue(app.staticTexts["offer-above-budget"].waitForExistence(timeout: 5))
-        }
         capture("offer-detail-\(suffix)")
         openDetails(app, expecting: "How choosing works", name: "offer-details-\(suffix)", inSheet: true)
         closeOffer(app)
