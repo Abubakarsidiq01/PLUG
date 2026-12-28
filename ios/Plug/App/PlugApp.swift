@@ -193,8 +193,9 @@ struct RootView: View {
             if environment.liveChecksEnabled {
                 KnowBeforeSheet(location: scoutLocation, liveService: requests, askRunning: requestModel.isBusy) { question in
                     // The Ask screen sends it through its own ask(): location prompt and text errors included.
-                    requestModel.sendFromPlaces(question)
+                    guard requestModel.sendFromPlaces(question) else { return false }
                     selectedTab = "Ask"
+                    return true
                 }
                 .id("now-" + session.account.userId)
                 .plugTab("Places")

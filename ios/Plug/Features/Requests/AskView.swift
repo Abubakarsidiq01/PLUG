@@ -290,6 +290,7 @@ struct AskView: View {
                     .foregroundStyle(PlugTokens.Color.ink600).accessibilityHidden(true)
             }
             .padding(.horizontal, PlugTokens.Space.s3)
+            .padding(.vertical, PlugTokens.Space.s1)
             .frame(minHeight: PlugTokens.minTouchTarget - 6)
             .background(PlugTokens.Color.sunk, in: shape)
             .overlay(shape.strokeBorder(PlugTokens.Color.ruleControl, lineWidth: PlugShape.rule))

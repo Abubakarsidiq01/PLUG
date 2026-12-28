@@ -41,7 +41,7 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
     private(set) var fixedAt: Date?
     static let maxFixAge: TimeInterval = 10 * 60
     private static let savedPlacesKey = "plug.saved_places"
-    private let manager = CLLocationManager()
+    private let manager: CLLocationManager
     private let geocoder = CLGeocoder()
     private var generation = UUID()
     private var deviceGeneration: UUID?
@@ -51,7 +51,8 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
     private var bestFix: CLLocation?
     private var refineTask: Task<Void, Never>?
 
-    override init() {
+    init(manager: CLLocationManager = CLLocationManager()) {
+        self.manager = manager
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
@@ -203,7 +204,7 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
             areaName = nil
             isWorking = true
             bestFix = nil
-            // Tighter settings only while this request refines; applyDeviceFix(explicit:) restores them.
+            // Tighter settings only while this request refines; endDeviceRequest() restores them.
             manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
             manager.distanceFilter = kCLDistanceFilterNone
             if prompting && manager.accuracyAuthorization == .reducedAccuracy {
@@ -243,9 +244,26 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
     func pauseFollowing() {
         awaitingFixTimeout?.cancel()
         awaitingFix = false
+        if deviceGeneration != nil {
+            endDeviceRequest()
+            errorMessage = Self.noFixMessage
+        }
+        stopFollowingUpdates()
+    }
+
+    private static let noFixMessage = "Couldn’t get your location right now. Enter an address below to continue."
+
+    /// Every way a device request ends: no timer left behind, and the ordinary following accuracy back on.
+    private func endDeviceRequest() {
+        deviceGeneration = nil
         locationTimeout?.cancel()
         locationTimeout = nil
-        stopFollowingUpdates()
+        refineTask?.cancel()
+        refineTask = nil
+        bestFix = nil
+        isWorking = false
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        manager.distanceFilter = 500
     }
 
     private func scheduleLocationTimeout(for token: UUID) {
@@ -253,9 +271,8 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
         locationTimeout = Task { [weak self] in
             try? await Task.sleep(for: .seconds(6))
             guard let self, !Task.isCancelled, self.deviceGeneration == token else { return }
-            self.deviceGeneration = nil
-            self.isWorking = false
-            self.errorMessage = "Couldn’t get your location right now. Enter an address below to continue."
+            self.endDeviceRequest()
+            self.errorMessage = Self.noFixMessage
         }
     }
 
@@ -287,17 +304,7 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
     }
 
     private func applyDeviceFix(_ fix: CLLocation, explicit: Bool) {
-        if explicit {
-            deviceGeneration = nil
-            locationTimeout?.cancel()
-            locationTimeout = nil
-            isWorking = false
-            refineTask?.cancel()
-            refineTask = nil
-            bestFix = nil
-            manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
-            manager.distanceFilter = 500
-        }
+        if explicit { endDeviceRequest() }
         let movedFar = lastGeocodedLocation.map { fix.distance(from: $0) >= 350 } ?? true
         let reduced = manager.accuracyAuthorization == .reducedAccuracy
         let device = RequestLocation(latitude: fix.coordinate.latitude, longitude: fix.coordinate.longitude, precision: .coarse)
@@ -351,10 +358,7 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
         guard let fix = locations.last, fix.horizontalAccuracy >= 0,
               abs(fix.timestamp.timeIntervalSinceNow) < Self.maxFixAge else {
             if isExplicitRequest {
-                deviceGeneration = nil
-                locationTimeout?.cancel()
-                locationTimeout = nil
-                isWorking = false
+                endDeviceRequest()
                 errorMessage = "A current location is unavailable. Enter an address below."
             }
             return
@@ -368,17 +372,11 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
     }
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         guard deviceGeneration == generation else { return }
-        deviceGeneration = nil
-        locationTimeout?.cancel()
-        locationTimeout = nil
-        isWorking = false
+        endDeviceRequest()
         errorMessage = "Location is unavailable. Enter an address below to continue."
     }
     private func denied() {
-        deviceGeneration = nil
-        locationTimeout?.cancel()
-        locationTimeout = nil
-        isWorking = false
+        endDeviceRequest()
         accessOff = true
         errorMessage = "Location access is off. You can still search by entering an address below."
     }

@@ -148,7 +148,8 @@ struct KnowBeforeSheet: View {
     @State private var selectedItem: MKMapItem?
     @State private var member = false
     @State private var memberKnown = false
-    let onSend: (String) -> Void
+    /// Returns false when the question was refused, so its page stays open.
+    let onSend: (String) -> Bool
     @StateObject private var search = PlaceSearch()
     @State private var query = ""
     @State private var place: String?
@@ -174,7 +175,7 @@ struct KnowBeforeSheet: View {
                             let item = match.place
                             NavigationLink {
                                 LiveChecksView(service: liveService, location: location,
-                                               selection: match, onOther: askRunning ? nil : onSend, resumesRunningCheck: true)
+                                               selection: match, onOther: askRunning ? nil : { _ = onSend($0) }, resumesRunningCheck: true)
                             } label: {
                                 HStack {
                                     SymbolTile(name: PlaceKind.resolve(item.name).rawValue)
@@ -209,8 +210,7 @@ struct KnowBeforeSheet: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $place) { chosen in
                 KnowBeforeQuestion(place: chosen, mapItem: selectedItem, askRunning: askRunning) { question in
-                    place = nil
-                    onSend(question)
+                    if onSend(question) { place = nil }
                 }
             }
             .task { await loadDirectory() }

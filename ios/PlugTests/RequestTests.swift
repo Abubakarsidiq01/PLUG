@@ -1,3 +1,4 @@
+import CoreLocation
 import Combine
 import XCTest
 @testable import Plug
@@ -305,6 +306,19 @@ final class RequestTests: XCTestCase {
         XCTAssertFalse(RequestLocationModel().isStale())
     }
 
+    func testLeavingDuringALocationRequestEndsIt() {
+        let manager = NoFixLocationManager()
+        let location = RequestLocationModel(manager: manager)
+        location.useDeviceLocation()
+        XCTAssertTrue(location.isWorking)
+        XCTAssertEqual(manager.desiredAccuracy, kCLLocationAccuracyNearestTenMeters)
+        location.pauseFollowing()
+        XCTAssertFalse(location.isWorking)
+        XCTAssertNotNil(location.errorMessage)
+        XCTAssertEqual(manager.desiredAccuracy, kCLLocationAccuracyHundredMeters)
+        XCTAssertEqual(manager.distanceFilter, 500)
+    }
+
     func testKnowBeforeQuestionsAreExactAndStayWithinTheAskLimit() throws {
         let place = KnowBefore.placeName("H-E-B", street: "South Congress Avenue")
         XCTAssertEqual(place, "H-E-B on South Congress Avenue")
@@ -432,6 +446,22 @@ final class RequestTests: XCTestCase {
                 XCTAssertEqual(sent, ["Is the DMV busy?", "How long is the line?"])
             }
         }
+    }
+
+    func testPlacesResendAfterLostResponseKeepsItsKey() async {
+        let service = StubRequests()
+        var keys: [String] = []
+        service.onAsk = { _, key in keys.append(key); throw URLError(.networkConnectionLost) }
+        let model = RequestModel(service: service)
+        for question in ["How long is the line?", "How long is the line?", "Is it open right now?"] {
+            model.sendFromPlaces(question)
+            XCTAssertTrue(model.pendingSubmit)
+            XCTAssertEqual(model.text, question)
+            await model.submit(location: location)
+        }
+        XCTAssertEqual(keys.count, 3)
+        XCTAssertEqual(keys[0], keys[1], "The server may hold the first ask, so a resend must replay it")
+        XCTAssertNotEqual(keys[1], keys[2])
     }
 
     func testMalformedPlaceProgressCannotBecomeVisible() throws {
@@ -2097,6 +2127,15 @@ final class RequestTests: XCTestCase {
         XCTAssertEqual(fetched, 1)
         XCTAssertEqual(first, 1)
     }
+}
+
+/// Location is allowed, but no fix ever arrives.
+private final class NoFixLocationManager: CLLocationManager {
+    override var authorizationStatus: CLAuthorizationStatus { .authorizedWhenInUse }
+    override var accuracyAuthorization: CLAccuracyAuthorization { .fullAccuracy }
+    override var location: CLLocation? { nil }
+    override func startUpdatingLocation() {}
+    override func stopUpdatingLocation() {}
 }
 
 @MainActor

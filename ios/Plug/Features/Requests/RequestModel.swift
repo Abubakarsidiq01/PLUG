@@ -25,11 +25,15 @@ final class RequestModel: ObservableObject {
     var isBusy: Bool { isWorking || hasActiveAsk }
 
     /// A finished ask is cleared first: returning to Home refreshes a held one, and submit()
-    /// drops a send while that refresh is in flight.
-    func sendFromPlaces(_ question: String) {
-        guard !isBusy else { return }
-        prepareRetweak(text: question)
+    /// drops a send while that refresh is in flight. With none held, nothing is reset, so
+    /// resending the same question after a lost response keeps its idempotency key.
+    @discardableResult
+    func sendFromPlaces(_ question: String) -> Bool {
+        guard !isBusy else { return false }
+        if hasAsk { startAgain() }
+        text = question
         pendingSubmit = true
+        return true
     }
 
     var askedText: String { request?.text ?? placeQuestion?.text ?? text }
