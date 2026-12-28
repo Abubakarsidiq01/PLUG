@@ -1,0 +1,13 @@
+{
+  "error": {
+    "code": "conflict",
+    "message": "This chat is closed.",
+    "request_id": "req_01H8XK4Q7N",
+    "details": [
+      {
+        "field": "reply_id",
+        "code": "messages_closed"
+      }
+    ]
+  }
+}

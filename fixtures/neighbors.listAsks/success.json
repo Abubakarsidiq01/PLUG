@@ -2,8 +2,8 @@
   "items": [
     {
       "ask_id": "nbr_01J9Z6Q3V8M2K4P7R5T1W0XY3B",
-      "service_name": "Pipe repair",
-      "category": "plumbing_minor",
+      "service_name": "Fix a door",
+      "category": "handyman",
       "distance_m": 500,
       "expires_at": "2026-12-27T20:00:00Z",
       "replied": false
