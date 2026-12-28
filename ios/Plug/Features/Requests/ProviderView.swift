@@ -22,6 +22,7 @@ struct OfferServiceCard: View {
                     Text(provider == nil ? "Offer a service" : "Your services")
                         .plugText(.title3)
                         .foregroundStyle(PlugTokens.Color.ink900)
+                        .accessibilityAddTraits(.isHeader)
                     Text(provider == nil
                          ? "Share your skills, hours, and service area."
                          : "Update your skills, hours, and availability.")
