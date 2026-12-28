@@ -106,6 +106,10 @@ final class AuthenticationModel: ObservableObject {
             state = .failed(message: "Enter your country code and number, for example +1 312 555 0123.", canRetry: true)
             return
         }
+        guard phoneNumber.hasPrefix("+1") else {
+            state = .failed(message: "PLUG can text US numbers only for now. Use a number that starts with +1.", canRetry: true)
+            return
+        }
         state = .working(.sendingCode)
         do {
             let challenge: PhoneChallenge = try await client.send(

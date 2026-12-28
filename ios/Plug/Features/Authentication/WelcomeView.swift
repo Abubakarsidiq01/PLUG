@@ -420,7 +420,7 @@ struct WelcomeView: View {
             PlugTextField(title: "Phone number, including country code", text: $phoneNumber)
                 .textContentType(.telephoneNumber)
                 .keyboardType(.phonePad)
-            Text("Include + and your country code, such as +1 312 555 0123 or +234 803 123 4567. We’ll text you a six-digit code. No password needed.")
+            Text("US numbers only for now, such as +1 312 555 0123. We’ll text you a six-digit code. No password needed.")
                 .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
                 .fixedSize(horizontal: false, vertical: true)
             PlugPrimaryButton(title: "Send me a code") {

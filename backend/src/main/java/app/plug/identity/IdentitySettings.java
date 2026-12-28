@@ -24,7 +24,9 @@ public record IdentitySettings(
         String appleClientId,
         String appleIssuer,
         String appleJwkSetUri,
-        PhoneDelivery phoneDelivery) {
+        PhoneDelivery phoneDelivery,
+        int phoneDailyLimit,
+        int phoneMonthlyLimit) {
 
     // Delivery is explicit: no sender, local file for tests, or configured Twilio SMS.
     public enum PhoneDelivery { NONE, DEVELOPMENT, TWILIO }
@@ -60,6 +62,8 @@ public record IdentitySettings(
                     "plug.identity.apple-jwk-set-uri must be an https key set.");
             require(phoneDelivery != null,
                     "plug.identity.phone-delivery must be none, development or twilio.");
+            require(phoneDailyLimit >= 0 && phoneMonthlyLimit >= 0,
+                    "plug.identity.phone-daily-limit and phone-monthly-limit must be zero or more.");
         }
     }
 

@@ -51,7 +51,8 @@ class AppleSignInTest extends IdentityTestSupport {
                     new IdentitySettings(settings.enabled(), settings.consentVersion(), settings.pepper(),
                             settings.accessTokenTtl(), settings.refreshTokenTtl(), settings.guestRefreshTokenTtl(),
                             settings.phoneCodeTtl(), settings.phoneCodeAttempts(), AUDIENCE, ISSUER,
-                            settings.appleJwkSetUri(), settings.phoneDelivery()),
+                            settings.appleJwkSetUri(), settings.phoneDelivery(),
+                            settings.phoneDailyLimit(), settings.phoneMonthlyLimit()),
                     jdbc, decoder);
         }
     }

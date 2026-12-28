@@ -11,12 +11,93 @@ These methods are passwordless in PLUG. **Trouble signing in?** asks which metho
 used, then offers phone verification or the provider's own recovery page. PLUG does not
 store or reset Google/Apple passwords. Email/password accounts are not implemented.
 
+## Turning on phone sign-in with a spending limit (owner checklist)
+
+Phone sign-in is **off**. Do not start this list until the owner has approved turning it on.
+PLUG sends to US numbers only and stops at a fixed number of texts.
+
+**The $10 rule.** The owner decided on 2026-12-28 that the total cost for all users together,
+number included, must not pass $10 a month.
+
+**Price.** Seen on 2026-12-28 at <https://www.twilio.com/en-us/sms/pricing/us>: $0.0083 per
+text, plus a carrier fee of $0.0035 to $0.005 per text, plus $2.15 a month for a toll-free
+number. Check these again on the day. At the highest fee one text costs $0.0083 + $0.005 =
+$0.0133. The limit of 500 texts a month costs 500 x $0.0133 = $6.65, plus $2.15 for the number
+= **$8.80**. The rest of the $10 is room for tax and small price changes.
+
+Before raising the monthly limit, or if a price changes, do this sum again: texts x price per
+text + number + tax must stay under $10. The code message must also stay one SMS segment
+(160 plain characters at most), because a second segment doubles the price.
+
+**Set up in Twilio.** Menu names can change.
+
+1. Open a paid Twilio account. Add the smallest prepaid balance and keep **auto-recharge off**.
+   The balance is a backstop, not the $10 limit: the smallest top-up may be more than $10.
+2. Buy one toll-free number that can send SMS. Submit the free toll-free verification and
+   wait for approval, about 3 to 5 business days. Do not test before it is approved.
+3. In the SMS geographic permissions, allow **United States only** and switch off every other
+   country. This is the real block. PLUG refuses numbers that do not start with +1, but +1 also
+   covers Canada and Caribbean countries, and PLUG cannot tell them apart. Twilio may list the
+   United States and Canada together, so check what the console shows. The Caribbean +1
+   countries must stay blocked.
+4. Add a usage alert that emails you before the $10 is reached, such as $7. An alert only warns; it
+   does not stop texts.
+
+**Settings.** Put these in `secrets/auth.env`, as described in the next section, and restart
+the server:
+
+| Setting | Value |
+| --- | --- |
+| `PLUG_IDENTITY_PHONE_DELIVERY` | `twilio` |
+| `PLUG_SMS_ACCOUNT_SID`, `PLUG_SMS_AUTH_TOKEN` | from your Twilio account |
+| `PLUG_SMS_FROM_NUMBER` | the toll-free number, starting with +1 |
+| `PLUG_PHONE_DAILY_LIMIT` | most texts per day, 50 if not set |
+| `PLUG_PHONE_MONTHLY_LIMIT` | most texts per calendar month (UTC), 500 if not set |
+
+Check the two limit values again when you turn texts on. A typo such as 5000 is accepted.
+
+The limits cover all sign-in texts from every server that shares one database, and survive a
+restart. The count is kept in that database, so use the Twilio keys with **one persistent
+database only**. A second or disposable database starts its own count from zero. One number can
+get at most 5 texts in 24 hours. A failed
+text still counts, because Twilio may charge for it. At the limit, people see that codes cannot
+be sent right now and can use another way to sign in. The server refuses to start if a limit is
+negative or not a number; 0 sends nothing. The monthly count starts again on the 1st at 00:00
+UTC. The daily count runs for 24 hours from its first text, not from midnight.
+
+Two costs are outside the limits. Replies people send to the number are not capped and may cost
+money. Supplier texts are a separate feature, are off, and are not counted here; they must share
+this cap before they are turned on.
+
+**Behind a tunnel or proxy.** The server then sees the proxy's address for every caller, so
+everyone shares one limit of 20 code requests every 15 minutes. Set `PLUG_TRUSTED_PROXIES` to the
+exact address the proxy connects from (`127.0.0.1` for a tunnel on the same computer; separate
+several with commas). The server then uses the last address in that proxy's `X-Forwarded-For`
+header. List only a proxy you run that adds the caller's address itself, or callers can fake
+their address. Before public use, set this first, then add a daily limit per address; there is
+none today.
+
+**Test with your own number.**
+
+1. Set `PLUG_PHONE_DAILY_LIMIT=2`, turn the phone button on in the app (see "Run the server and
+   phone" below), and restart the server.
+2. Ask for two codes with your own US number. Sign in with the second one.
+3. Ask for a third code. The app must say codes cannot be sent, and no text must arrive.
+4. Check in Twilio that exactly two texts were sent and what they cost. Then set the approved
+   limit and restart.
+
+**Turn it off at once.** Set `PLUG_IDENTITY_PHONE_DELIVERY=none` and restart the server. No text
+is sent after the restart. If you cannot reach the server, or the Auth Token may have leaked,
+replace the Auth Token in Twilio; the old one then stops working. Then put the new token in
+`secrets/auth.env` and restart the server.
+
 ## Real SMS (Twilio)
 
 1. Configure a Twilio account with an SMS-capable Twilio number. You can use that
    number directly, or create a Messaging Service with an SMS-capable sender.
    Complete the sender registration required for the destination country. A trial account
-   can only text verified recipient numbers; enable the destination's SMS geographic permission.
+   can only text verified recipient numbers; enable the SMS geographic permission for the
+   United States only.
 2. Create the ignored file `secrets/auth.env` in the project root (`mkdir -p secrets`).
    Set these shell assignments to your real values, without posting them in chat:
 
@@ -31,7 +112,7 @@ store or reset Google/Apple passwords. Email/password accounts are not implement
    ```
 
 3. Run `chmod 600 secrets/auth.env`. The server launcher reads this file automatically.
-4. In the app, use a full international number: `+1 312 555 0123` or `+234 803 123 4567`.
+4. In the app, use a full US number: `+1 312 555 0123`. Real SMS refuses other countries.
    Spaces, parentheses and hyphens are normalized. A local number without country code
    cannot be submitted. Enter the six digits received by SMS.
 5. If delivery fails, check Twilio Messaging logs for the provider's delivery error and

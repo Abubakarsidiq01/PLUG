@@ -35,6 +35,14 @@ final class AuthenticationModelTests: XCTestCase {
         XCTAssertTrue(message.contains("country code"))
     }
 
+    func testNonUSPhoneDoesNotCallTheServer() async {
+        TestTransport.handler = { _ in XCTFail("Non-US number must not reach the server"); throw URLError(.badURL) }
+        let model = makeModel()
+        await model.sendCode(to: "+234 803 123 4567")
+        XCTAssertEqual(model.state, .failed(message: "PLUG can text US numbers only for now. Use a number that starts with +1.",
+                                            canRetry: true))
+    }
+
     func testGuestSignInReachesTheSignedInState() async throws {
         respond(with: try TestSessions.encoded(TestSessions.make(accessExpiresIn: 900,
                                                                  refreshExpiresIn: 86_400)), status: 201)
