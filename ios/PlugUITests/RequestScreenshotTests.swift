@@ -453,6 +453,9 @@ final class RequestScreenshotTests: XCTestCase {
             XCTAssertTrue(app.staticTexts[Self.neighborBanner].waitForExistence(timeout: 10))
             let row = app.buttons["neighbor-ask-row"].firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 10))
+            // The fixture lists another ask that was answered earlier, so only a new "Replied" proves this reply.
+            let replied = app.staticTexts.matching(identifier: "Replied")
+            let before = replied.count
             reveal(row, in: app)
             row.tap()
             XCTAssertTrue(app.staticTexts[Self.neighborBanner].waitForExistence(timeout: 10))
@@ -473,7 +476,7 @@ final class RequestScreenshotTests: XCTestCase {
             // Back on the list, the answered ask is no longer a button.
             let answered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["neighbor-ask-row"].firstMatch)
             XCTAssertEqual(XCTWaiter().wait(for: [answered], timeout: 15), .completed)
-            XCTAssertTrue(app.staticTexts["Replied"].exists)
+            XCTAssertEqual(replied.count, before + 1)
             app.terminate()
         }
     }
@@ -524,6 +527,8 @@ final class RequestScreenshotTests: XCTestCase {
             let sent = app.descendants(matching: .any)["neighbor-message"].firstMatch
             XCTAssertTrue(sent.waitForExistence(timeout: 10))
             XCTAssertTrue(sent.label.hasPrefix("You: See you at 3 by the library."))
+            // The screens underneath have keyboard toolbars too; only the chat's own may show.
+            XCTAssertEqual(app.buttons.matching(identifier: "Done").count, 1)
             dismissKeyboard(app)
             let close = app.buttons["neighbor-message-close"]
             reveal(close, in: app)

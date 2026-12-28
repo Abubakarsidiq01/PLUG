@@ -194,7 +194,6 @@ enum NeighborHelp {
     static func messageError(for error: APIError) -> String {
         switch (error.code, error.fieldCode) {
         case ("validation_failed", "contact_details"): messageContact
-        case ("validation_failed", _): messageTooLong
         case ("rate_limited", _): messageTooFast
         case ("conflict", "messages_closed"): chatClosed
         default: messageFailed
@@ -288,6 +287,8 @@ struct NeighborThreadView: View {
             }
         }
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        // Return adds a line, and at the largest text size the keyboard and composer hide the whole chat.
+        .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { focused = false } } }
         .confirmationDialog(NeighborHelp.closeConfirm, isPresented: $confirmingClose, titleVisibility: .visible) {
             Button("Close chat", role: .destructive) { close() }
             Button("Keep chatting", role: .cancel) {}

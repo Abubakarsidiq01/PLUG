@@ -282,6 +282,26 @@ class TrustScoreTest {
         assertThat(requestStatus(booked.id())).isEqualTo("confirmed");
     }
 
+    /// The worker's second update of a request takes KEY SHARE on its asker, which blocking must not hold off.
+    @Test void blockingDoesNotDeadlockWithTheWorker() throws Exception {
+        var provider = guest();
+        provide(provider);
+        Ask open = ask();
+        String path = "/v1/me/blocks/" + offerOk(provider, open.id());
+        try (var pool = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            // Stands in for a worker pass on this request.
+            var blocked = new TransactionTemplate(transactions).execute(ignored -> {
+                jdbc.update("UPDATE requests SET updated_at=updated_at WHERE id=?", open.id());
+                var call = pool.submit(() -> putAccount(open.asker(), path, "{\"blocked\":true,\"revision\":1}", key())
+                        .andReturn().getResponse().getStatus());
+                try { Thread.sleep(500); } catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
+                jdbc.update("UPDATE requests SET worker_checked_at=clock_timestamp() WHERE id=?", open.id());
+                return call;
+            });
+            assertThat(blocked.get()).isEqualTo(200);
+        }
+    }
+
     @Autowired ReputationLedger ledger;
 
     private String syntheticCompletion(String provider, String customer) {
