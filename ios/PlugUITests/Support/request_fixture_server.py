@@ -20,6 +20,7 @@ import re
 import sys
 import threading
 import time
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -68,6 +69,7 @@ class Handler(BaseHTTPRequestHandler):
     scout_until = {}
     neighbor_prefs = {}
     neighbor_asks = {}
+    neighbor_reply_keys = {}
     neighbor_accepted = {}
     neighbor_threads = {}
     counter = 0
@@ -288,13 +290,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_neighbor_reply(self, ask_id, body):
         invalid = fixture("neighbors.reply", "validation-error")
-        price, note = body.get("price_cents"), body.get("note")
-        if (not self.headers.get("Idempotency-Key") or "price_cents" not in body or set(body) - {"price_cents", "note"}
-                or (price is not None and (not isinstance(price, int) or isinstance(price, bool) or price < 1))
-                or (note is not None and (not isinstance(note, str) or len(note) > 200))):
+        key, price, note = self.headers.get("Idempotency-Key"), body.get("price_cents"), body.get("note")
+        if (not key or "price_cents" not in body or set(body) - {"price_cents", "note"}
+                or (price is not None and (not isinstance(price, int) or isinstance(price, bool) or price < 1))):
             return self.respond(invalid, 400)
         if price is not None and price > 500000:
             return self.respond(fixture("neighbors.reply", "price-too-high"), 400)
+        if note is not None and (not isinstance(note, str) or len(note) > 200):
+            invalid["error"]["details"][0]["field"] = "note"
+            return self.respond(invalid, 400)
         if note and re.search(r"@|https?:|www\.|\d{7,}|\d{3}[ -.]?\d{3}[ -.]?\d{4}", note):
             return self.respond(fixture("neighbors.reply", "note-contact-details"), 400)
         items = self.helper_asks()
@@ -302,15 +306,22 @@ class Handler(BaseHTTPRequestHandler):
             ask = next((item for item in items or [] if item["ask_id"] == ask_id), None)
             if ask is None:
                 return self.respond(fixture("neighbors.reply", "not-found"), 404)
+            # A key belongs to the caller, so using it for another ask is a different request too.
+            prior = Handler.neighbor_reply_keys.get((self.caller(), key))
+            if prior is not None:
+                if prior[0] != (ask_id, body):
+                    return self.respond(fixture("requests.send-offer", "idempotency-conflict"), 409)
+                return self.respond(prior[1], 201)
             if ask["replied"]:
                 return self.respond(fixture("neighbors.reply", "already-replied"), 409)
-            ask["replied"] = True
-        reply = fixture("neighbors.reply", "success")
-        reply.update(price_cents=price, replied_at=stamp(datetime.now(timezone.utc)))
-        if note:
-            reply["note"] = note
-        else:
-            reply.pop("note", None)
+            reply = fixture("neighbors.reply", "success")
+            reply.update(price_cents=price, replied_at=stamp(datetime.now(timezone.utc)))
+            if note:
+                reply["note"] = note
+            else:
+                reply.pop("note", None)
+            ask.update(replied=True, reply_id=reply["reply_id"])
+            Handler.neighbor_reply_keys[self.caller(), key] = ((ask_id, body), reply)
         return self.respond(reply, 201)
 
     def neighbor_replies_for(self, identifier):
@@ -352,7 +363,8 @@ class Handler(BaseHTTPRequestHandler):
                     for identifier, accepted in Handler.neighbor_accepted.items())
         if not owned:
             return None
-        return Handler.neighbor_threads.setdefault(reply_id, {"items": [], "closed": False, "keys": {}})
+        # Every request gets the same fixture reply ids, so a thread belongs to a caller as well.
+        return Handler.neighbor_threads.setdefault((self.caller(), reply_id), {"items": [], "closed": False, "keys": {}})
 
     def get_neighbor_messages(self, reply_id, after):
         # Shapes follow fixtures/neighbors.messages.
@@ -373,7 +385,9 @@ class Handler(BaseHTTPRequestHandler):
         # Shapes follow fixtures/neighbors.sendMessage.
         key = self.headers.get("Idempotency-Key")
         text = body.get("body")
-        if not key or set(body) != {"body"} or not isinstance(text, str) or not text.strip() or len(text) > 500:
+        # Control characters and line separators are refused, like the server; joined emoji (Cf) are allowed.
+        if (not key or set(body) != {"body"} or not isinstance(text, str) or not text.strip() or len(text) > 500
+                or any(unicodedata.category(character) in ("Cc", "Zl", "Zp") for character in text)):
             return self.respond(fixture("neighbors.sendMessage", "validation-error"), 400)
         if re.search(r"@|https?:|www\.|\d{3}[ -.]?\d{3}[ -.]?\d{4}", text):
             return self.respond(fixture("neighbors.sendMessage", "contact-details"), 400)
@@ -382,6 +396,8 @@ class Handler(BaseHTTPRequestHandler):
             if thread is None:
                 return self.respond(fixture("neighbors.sendMessage", "not-found"), 404)
             if key in thread["keys"]:
+                if thread["keys"][key]["body"] != text:
+                    return self.respond(fixture("requests.send-offer", "idempotency-conflict"), 409)
                 return self.respond(copy.deepcopy(thread["keys"][key]), 201)
             if thread["closed"]:
                 return self.respond(fixture("neighbors.sendMessage", "messages-closed"), 409)

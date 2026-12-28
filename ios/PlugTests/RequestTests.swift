@@ -1920,7 +1920,7 @@ final class RequestTests: XCTestCase {
         XCTAssertEqual(NeighborHelp.messageError(for: error(400, #"{"error":{"code":"validation_failed","message":"x","details":[{"field":"body","code":"contact_details"}]}}"#)),
                        "Phone numbers, links and handles aren’t allowed in messages.")
         XCTAssertEqual(NeighborHelp.messageError(for: error(400, #"{"error":{"code":"validation_failed","message":"x","details":[{"field":"body","code":"invalid"}]}}"#)),
-                       "Keep it to 500 characters.")
+                       "Couldn’t send. Please try again.")
         XCTAssertEqual(NeighborHelp.messageError(for: error(429, #"{"error":{"code":"rate_limited","message":"x","retry_after_seconds":30}}"#)),
                        "You’re sending too fast. Try again in a minute.")
         XCTAssertEqual(NeighborHelp.messageError(for: error(409, #"{"error":{"code":"conflict","message":"x","details":[{"field":"reply_id","code":"messages_closed"}]}}"#)),
