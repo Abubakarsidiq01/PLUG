@@ -42,7 +42,6 @@ import org.springframework.web.bind.annotation.RestController;
 @ConditionalOnProperty(name = {"plug.requests-v2.enabled", "plug.neighbors.enabled"}, havingValue = "true")
 public class NeighborMessageController {
     private static final Pattern AFTER = Pattern.compile("nmg_[A-Za-z0-9-]{1,60}");
-    private static final Pattern HIDDEN = Pattern.compile("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]");
     private static final Duration OPEN_FOR = Duration.ofDays(7);
     private static final int PER_DAY = 50;
 
@@ -193,7 +192,7 @@ public class NeighborMessageController {
         JsonNode body = json.get("body");
         if (body == null || !body.isTextual() || body.asText().length() > 2000) throw invalid;
         String text = Normalizer.normalize(body.asText(), Normalizer.Form.NFKC);
-        if (text.isBlank() || text.codePointCount(0, text.length()) > 500 || HIDDEN.matcher(text).find()) throw invalid;
+        if (text.isBlank() || text.codePointCount(0, text.length()) > 500 || NeighborAskController.HIDDEN.matcher(text).find()) throw invalid;
         if (ContactFilter.hasContactDetails(text)) throw contact();
         return text;
     }

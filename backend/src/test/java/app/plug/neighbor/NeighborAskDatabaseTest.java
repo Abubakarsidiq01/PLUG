@@ -392,6 +392,8 @@ class NeighborAskDatabaseTest {
                 new Case("{}", "price_cents", "required"),
                 new Case("{\"price_cents\":null,\"extra\":1}", "extra", "unknown_field"),
                 new Case("{\"price_cents\":null,\"note\":\"" + "a".repeat(201) + "\"}", "note", "invalid"),
+                new Case("{\"price_cents\":null,\"note\":\"two\\u2028lines\"}", "note", "invalid"),
+                new Case("{\"price_cents\":null,\"note\":\"two\\u2029lines\"}", "note", "invalid"),
                 new Case("{\"price_cents\":null,\"note\":\"call 555 123 4567\"}", "note", "contact_details"),
                 new Case("{\"price_cents\":null,\"note\":\"see https://example.com\"}", "note", "contact_details"),
                 new Case("{\"price_cents\":null,\"note\":\"mail jo@example.com\"}", "note", "contact_details"),

@@ -22,7 +22,7 @@ run() {
 if changed '^(backend/|contracts/|fixtures/|tests/api/|tests/contracts/|tools/(bruno/|phase2-live)|package\.json|pnpm-lock|pnpm-workspace|\.github/workflows/backend\.yml$)'; then
   run 'cd backend && ./dev check contractTest'
 fi
-if changed '^(contracts/|fixtures/|design/|tests/contracts/|tools/(daily|expansion)-review|package\.json|pnpm-lock)'; then
+if changed '^(contracts/|fixtures/|design/|tests/contracts/|tools/(daily|expansion)-review|package\.json|pnpm-lock|pnpm-workspace)'; then
   run 'pnpm test:contracts'
 fi
 if changed '^(web/|contracts/|fixtures/|design/|tests/contracts/|tests/e2e/|tools/(daily|expansion)-review|package\.json|pnpm-lock|pnpm-workspace|\.github/workflows/web\.yml$)'; then

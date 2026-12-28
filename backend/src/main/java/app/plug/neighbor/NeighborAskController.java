@@ -43,7 +43,7 @@ public class NeighborAskController {
     private static final Pattern ASK_ID = Pattern.compile("nbr_[A-Za-z0-9-]{1,60}");
     private static final Pattern REPLY_ID = Pattern.compile("nrp_[A-Za-z0-9-]{1,60}");
     private static final Pattern REQUEST_ID = Pattern.compile("req_[A-Za-z0-9-]{1,60}");
-    private static final Pattern HIDDEN = Pattern.compile("[\\p{Cc}\\p{Cf}]");
+    static final Pattern HIDDEN = Pattern.compile("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]");
     /// A neighbor ask is open while its request is live and unexpired.
     private static final String OPEN = "r.status IN ('routed','awaiting_responses','ranked','user_selected') AND r.expires_at>?";
     private static final Duration KEEP = Duration.ofDays(30);
