@@ -64,7 +64,7 @@ class IdentityRepository {
     Optional<UserRow> lockForDeletion(String userId, String sessionId) {
         var user = jdbc.query("""
                 SELECT id,account_type,status,created_at FROM users
-                WHERE id=? AND status='active' AND account_type NOT IN ('guest','staff') FOR UPDATE
+                WHERE id=? AND status='active' AND account_type NOT IN ('guest','staff') FOR NO KEY UPDATE
                 """, USER, userId).stream().findFirst();
         if (user.isEmpty() || jdbc.queryForList("""
                 SELECT id FROM sessions WHERE id=? AND user_id=? AND revoked_at IS NULL
