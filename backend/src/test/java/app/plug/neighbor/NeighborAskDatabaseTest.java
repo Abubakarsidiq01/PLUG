@@ -614,7 +614,7 @@ class NeighborAskDatabaseTest {
         list(asker, id, 200);
         accept(asker, id, replyId, "accept-" + UUID.randomUUID(), 200);
         // "44.5" also occurs in log timestamps (":44.512"), so the latitude check skips a preceding digit or colon.
-        assertThat(output.getAll()).doesNotContain("xq9").doesNotContain("zq7").doesNotContain("103.5")
+        assertThat(NeighborPreferenceDatabaseTest.withoutClockValues(output.getAll())).doesNotContain("xq9").doesNotContain("zq7").doesNotContain("103.5")
                 .doesNotContainPattern("(?<![\\d:])44\\.5").doesNotContain("\"distance_m\"");
         var audit = db.queryForList("SELECT * FROM audit_events WHERE action LIKE 'neighbor.%' AND actor_id IN (?,?)",
                 helper.userId(), asker.userId()).toString();

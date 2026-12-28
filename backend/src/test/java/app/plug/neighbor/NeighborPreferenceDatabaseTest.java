@@ -293,6 +293,11 @@ class NeighborPreferenceDatabaseTest {
         saved(member, ON);
         send(get(PATH), member.token(), 200);
         putPref(member, ON.replace("40.7128", "40.7500"), 429);
-        assertThat(output.getAll()).doesNotContain("40.71").doesNotContain("40.75").doesNotContain("-74.0");
+        assertThat(withoutClockValues(output.getAll())).doesNotContain("40.71").doesNotContain("40.75").doesNotContain("-74.0");
+    }
+
+    /// Log times (23:00:40.754) and duration_ms values can contain the digits of a test coordinate.
+    static String withoutClockValues(String log) {
+        return log.replaceAll("\\d{2}:\\d{2}:\\d{2}\\.\\d+|duration_ms=\\d+(\\.\\d+)?", "");
     }
 }
