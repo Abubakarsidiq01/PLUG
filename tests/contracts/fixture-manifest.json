@@ -1,5 +1,5 @@
 {
-  "contract_version": "0.14.0",
+  "contract_version": "0.15.0",
   "status": "proposed",
   "clock": "2026-10-01T20:00:10Z",
   "responses": [
@@ -3855,6 +3855,166 @@
       "path": "/v1/requests/{request_id}/neighbor-replies/{reply_id}/accept",
       "status": 429,
       "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/neighbors.messages/success.json",
+      "method": "get",
+      "path": "/v1/neighbors/replies/{reply_id}/messages",
+      "status": 200
+    },
+    {
+      "file": "fixtures/neighbors.messages/empty.json",
+      "method": "get",
+      "path": "/v1/neighbors/replies/{reply_id}/messages",
+      "status": 200
+    },
+    {
+      "file": "fixtures/neighbors.messages/validation-error.json",
+      "method": "get",
+      "path": "/v1/neighbors/replies/{reply_id}/messages",
+      "status": 400,
+      "error_code": "validation_failed",
+      "details": [
+        {
+          "field": "after",
+          "code": "invalid"
+        }
+      ]
+    },
+    {
+      "file": "fixtures/neighbors.messages/unauthenticated.json",
+      "method": "get",
+      "path": "/v1/neighbors/replies/{reply_id}/messages",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/neighbors.messages/forbidden.json",
+      "method": "get",
+      "path": "/v1/neighbors/replies/{reply_id}/messages",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/neighbors.messages/not-found.json",
+      "method": "get",
+      "path": "/v1/neighbors/replies/{reply_id}/messages",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/neighbors.messages/rate-limited.json",
+      "method": "get",
+      "path": "/v1/neighbors/replies/{reply_id}/messages",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/neighbors.sendMessage/success.json",
+      "method": "post",
+      "path": "/v1/neighbors/replies/{reply_id}/messages",
+      "status": 201
+    },
+    {
+      "file": "fixtures/neighbors.sendMessage/contact-details.json",
+      "method": "post",
+      "path": "/v1/neighbors/replies/{reply_id}/messages",
+      "status": 400,
+      "error_code": "validation_failed",
+      "details": [
+        {
+          "field": "body",
+          "code": "contact_details"
+        }
+      ]
+    },
+    {
+      "file": "fixtures/neighbors.sendMessage/validation-error.json",
+      "method": "post",
+      "path": "/v1/neighbors/replies/{reply_id}/messages",
+      "status": 400,
+      "error_code": "validation_failed",
+      "details": [
+        {
+          "field": "body",
+          "code": "invalid"
+        }
+      ]
+    },
+    {
+      "file": "fixtures/neighbors.sendMessage/messages-closed.json",
+      "method": "post",
+      "path": "/v1/neighbors/replies/{reply_id}/messages",
+      "status": 409,
+      "error_code": "conflict",
+      "details": [
+        {
+          "field": "reply_id",
+          "code": "messages_closed"
+        }
+      ]
+    },
+    {
+      "file": "fixtures/neighbors.sendMessage/rate-limited.json",
+      "method": "post",
+      "path": "/v1/neighbors/replies/{reply_id}/messages",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/neighbors.sendMessage/not-found.json",
+      "method": "post",
+      "path": "/v1/neighbors/replies/{reply_id}/messages",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/neighbors.sendMessage/unauthenticated.json",
+      "method": "post",
+      "path": "/v1/neighbors/replies/{reply_id}/messages",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/neighbors.sendMessage/forbidden.json",
+      "method": "post",
+      "path": "/v1/neighbors/replies/{reply_id}/messages",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/neighbors.closeMessages/unauthenticated.json",
+      "method": "post",
+      "path": "/v1/neighbors/replies/{reply_id}/messages/close",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/neighbors.closeMessages/forbidden.json",
+      "method": "post",
+      "path": "/v1/neighbors/replies/{reply_id}/messages/close",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/neighbors.closeMessages/not-found.json",
+      "method": "post",
+      "path": "/v1/neighbors/replies/{reply_id}/messages/close",
+      "status": 404,
+      "error_code": "not_found"
+    },
+    {
+      "file": "fixtures/neighbors.closeMessages/rate-limited.json",
+      "method": "post",
+      "path": "/v1/neighbors/replies/{reply_id}/messages/close",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/neighbors.listAsks/accepted.json",
+      "method": "get",
+      "path": "/v1/neighbors/me/asks",
+      "status": 200
     }
   ],
   "not_applicable": {

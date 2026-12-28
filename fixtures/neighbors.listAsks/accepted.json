@@ -1,0 +1,14 @@
+{
+  "items": [
+    {
+      "ask_id": "nbr_01J9Z6Q3V8M2K4P7R5T1W0XY3E",
+      "service_name": "Assemble a bookshelf",
+      "category": "handyman",
+      "distance_m": 1000,
+      "expires_at": "2026-12-27T17:00:00Z",
+      "replied": true,
+      "reply_id": "nrp_01J9Z6Q3V8M2K4P7R5T1W0XY3D",
+      "accepted": true
+    }
+  ]
+}

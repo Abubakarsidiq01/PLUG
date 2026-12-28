@@ -1,6 +1,6 @@
 # Neighbor help v1
 
-Status: Approved by the owner 2026-12-27 with contract 0.14.0.
+Status: Approved by the owner 2026-12-27 with contract 0.14.0. Messages after accept added in contract 0.15.0 (approved 2026-12-27).
 
 ## Problem
 
@@ -52,12 +52,42 @@ label. Accepting changes nothing about the request status or any booking.
 
 ## Cut from v1
 
-Push notifications, payments, ratings, messages, free text shown to helpers,
+Push notifications, payments, ratings, free text shown to helpers,
 helper profiles, ranking of neighbor replies, any booking state.
 
-After accept, messaging and address sharing are a later step. They are not in this
-contract version. The asker has no way to contact the helper yet, so accept is
-only a signal until step 5 below.
+Address sharing is not in any contract version yet. Messaging after accept is step 5,
+contract 0.15.0 (see Messages below).
+
+## Messages (step 5, contract 0.15.0)
+
+- Routes: `GET`/`POST /v1/neighbors/replies/{reply_id}/messages` and
+  `POST /v1/neighbors/replies/{reply_id}/messages/close`. Only the asker and the helper
+  of an accepted reply. The helper finds the thread through `reply_id` on their accepted
+  ask, which stays in their asks list while the thread is readable.
+- Body: 1 to 500 characters with a non-space character. Phone numbers, links and handles
+  are refused with the reply-note filter (400 `validation_failed`, field `body`,
+  `contact_details`). `Idempotency-Key` required on send.
+- Either party may close; closing twice is fine. After close, or 7 days after accept,
+  sending is 409 `messages_closed`. Reading stays allowed until the 30-day purge, which
+  deletes messages with the ask.
+- A uniform 404 for flag off, malformed id, a caller who is not one of the two parties,
+  a reply not accepted or a block either way. 403 for guests or a suspended sender.
+- Limits: send 10 per minute per caller and 50 per sender per thread per rolling 24 h;
+  read 60 per minute per caller. 429 `rate_limited` with Retry-After.
+- Never sent to the model, never logged, never pushed. The app polls every 10 s with
+  `after` = the last id, only while the thread screen is open.
+- V43 `neighbor_messages` must be applied before the flag is on.
+
+Copy (PM, 2026-12-27):
+
+- Empty: "No messages yet. Say when and where you can meet."
+- Contact refused: "Phone numbers, links and handles aren’t allowed in messages."
+- Rate limited: "You’re sending too fast. Try again in a minute."
+- Too long: "Keep it to 500 characters."
+- Closed: "This chat is closed."
+- Close confirm: "Close this chat? Neither of you can send more messages."
+- Offline: "Couldn’t send. Please try again."
+
 
 ## Safety and abuse caps
 
@@ -94,7 +124,6 @@ Security items. None of these is optional; the flag stays off until each is buil
 
 ## Later (not v1)
 
-- Messaging after accept, with its own security review.
 - Report route.
 - Quiet hours.
 - Push notifications.
@@ -105,7 +134,7 @@ Security items. None of these is optional; the flag stays off until each is buil
 2. V41 migration, preferences route, iOS toggle on "Answer questions nearby".
 3. Fan-out, helper inbox, reply.
 4. Asker list and accept.
-5. Messages after accept, with a separate security review.
+5. Messages after accept (contract 0.15.0), with a separate security review.
 6. Local alerts by polling.
 
 ## Risks and answers

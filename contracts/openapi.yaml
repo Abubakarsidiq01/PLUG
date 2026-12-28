@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PLUG API
-  version: 0.14.0
+  version: 0.15.0
   description: >
     Phase 0 to Phase 5 contract shared by the PLUG iOS app and the modular-monolith backend.
     Source of truth for method, route, auth, request, response, enums and errors
@@ -2595,7 +2595,7 @@ paths:
   /v1/neighbors/me/preferences:
     get:
       operationId: getNeighborPreference
-      summary: Read whether the caller helps neighbors (0.14.0, proposed)
+      summary: Read whether the caller helps neighbors (0.14.0, approved)
       description: >
         Behind `plug.neighbors.enabled` (default off): every neighbor route, including both
         `/v1/requests/{request_id}/neighbor-replies*` routes, is 404 while off.
@@ -2655,9 +2655,11 @@ paths:
   /v1/neighbors/me/asks:
     get:
       operationId: listNeighborAsks
-      summary: Asks nearby that the caller may answer (0.14.0, proposed)
+      summary: Asks nearby that the caller may answer (0.14.0, approved)
       description: >
-        At most 20 unexpired items, nearest first. A helper sees only service_name, category,
+        At most 20 items: unexpired asks nearest first, then (0.15.0) the caller's accepted asks
+        while their message thread is readable, even after expires_at, each with `accepted: true`
+        and the `reply_id` that opens the thread. A helper sees only service_name, category,
         a distance and expires_at: no free text, coordinates or name. `distance_m` is the true
         distance plus a fixed per-(ask, helper) random offset of up to 250 m, then rounded up
         to the next 500 m; minimum 500. A guest account is 403. While `plug.neighbors.enabled` is off this route is 404, whatever the caller sends.
@@ -2684,12 +2686,13 @@ paths:
   /v1/neighbors/me/asks/{ask_id}/reply:
     post:
       operationId: replyNeighborAsk
-      summary: Say "I can help", free or with your own price (0.14.0, proposed)
+      summary: Say "I can help", free or with your own price (0.14.0, approved)
       description: >
         A neighbor reply is not an Offer: never ranked, never booked, never a truth label.
         One reply per helper per ask. The same key and body replay the original 201.
         409 details[0].code is request_closed (the ask expired, was canceled or its request
-        closed) or already_replied. An ask that is not this caller's or is malformed is 404.
+        closed; an expired or closed ask is 409, never 404) or already_replied. An ask that is
+        not this caller's or is malformed is 404.
         Validation failures are 400 validation_failed, as on every route: `price_cents` over
         500000 (USD 5,000) is field `price_cents`; a `note` containing phone numbers, links or
         handles is field `note`. A guest account is 403. While `plug.neighbors.enabled` is off this route is 404, whatever the caller sends.
@@ -2722,7 +2725,7 @@ paths:
   /v1/requests/{request_id}/neighbor-replies:
     get:
       operationId: listNeighborReplies
-      summary: Neighbor replies to the caller's request (0.14.0, proposed)
+      summary: Neighbor replies to the caller's request (0.14.0, approved)
       description: >
         Asker only; anyone else, or a request without a fan-out, is 404. Separate from offers.
         While `plug.neighbors.enabled` is off this route is 404. `initials` is absent on a
@@ -2748,10 +2751,12 @@ paths:
   /v1/requests/{request_id}/neighbor-replies/{reply_id}/accept:
     post:
       operationId: acceptNeighborReply
-      summary: Accept one neighbor reply (0.14.0, proposed)
+      summary: Accept one neighbor reply (0.14.0, approved)
       description: >
         One accepted reply per request. Accepting never changes the request status or any
-        booking. Messaging and address sharing after accept are a later contract version.
+        booking. After accept the two parties may message through
+        `/v1/neighbors/replies/{reply_id}/messages` (0.15.0); address sharing is not in this
+        contract.
         409 details[0].code is already_accepted or request_closed. Accepting the reply that
         is already accepted replays 200. The accepted reply now carries `initials`. While
         `plug.neighbors.enabled` is off this route is 404.
@@ -2776,6 +2781,110 @@ paths:
         '403': *denied
         '404': *missing
         '409': *conflict
+        '429': *limit
+  /v1/neighbors/replies/{reply_id}/messages:
+    get:
+      operationId: listNeighborMessages
+      summary: Read the message thread of an accepted neighbor reply (0.15.0, approved)
+      description: >
+        Only the asker and the helper of an accepted reply may read. A uniform 404 covers the
+        flag off, a malformed id, a caller who is not one of the two parties, a reply that is
+        not accepted, and a block in either direction. A guest account is 403. While
+        `plug.neighbors.enabled` is off this route is 404, whatever the caller sends.
+        Returns at most 100 messages, oldest first, after the message `after` when given; an
+        `after` id that is not in this thread is 400 validation_failed, field `after`, code
+        `invalid`. Reading stays allowed after the thread closes, until the ask is purged 30
+        days after it was created (messages are deleted with it). Polling: clients poll this
+        route every 10 s with `after` = the last message id, only while the thread screen is
+        open. 60 reads per minute per caller, then 429 rate_limited with Retry-After.
+        Messages are never sent to the model, never logged and never pushed.
+      security: *session
+      parameters:
+        - { $ref: '#/components/parameters/NeighborReplyIdPath' }
+        - in: query
+          name: after
+          required: false
+          schema: { type: string, maxLength: 64, pattern: '^nmg_[A-Za-z0-9-]+$' }
+          description: Return only messages created after this one.
+      responses:
+        '200':
+          description: The thread. Never cached.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestIdResponseHeader' }
+            Cache-Control:
+              description: Always `no-store`.
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NeighborMessageList' }
+        '400': *invalid
+        '401': *auth
+        '403': *denied
+        '404': *missing
+        '429': *limit
+    post:
+      operationId: sendNeighborMessage
+      summary: Send a message to the other party of an accepted neighbor reply (0.15.0, approved)
+      description: >
+        Only the asker and the helper of an accepted reply may send. A uniform 404 covers the
+        flag off, a malformed id, a caller who is not one of the two parties, a reply that is
+        not accepted, and a block in either direction. A guest account or a suspended sender is
+        403. While `plug.neighbors.enabled` is off this route is 404, whatever the caller sends.
+        The same key and body replay the original 201. After either party closes the thread, or
+        7 days after the reply was accepted, sending is 409 conflict with details[0].code
+        `messages_closed` (the booking token). Validation failures are 400 validation_failed,
+        field `body`: code `invalid` for length or control characters, code `contact_details`
+        for phone numbers, links or handles (the same filter as reply notes). Limits: 10 sends
+        per minute per caller and 50 per sender per thread per rolling 24 hours, then 429
+        rate_limited with Retry-After. Messages are never sent to the model, never logged and
+        never pushed.
+      security: *session
+      parameters:
+        - { $ref: '#/components/parameters/NeighborReplyIdPath' }
+        - { $ref: '#/components/parameters/IdempotencyKeyHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NeighborMessageCreate' }
+      responses:
+        '201':
+          description: The message. Never cached.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestIdResponseHeader' }
+            Cache-Control:
+              description: Always `no-store`.
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NeighborMessage' }
+        '400': *invalid
+        '401': *auth
+        '403': *denied
+        '404': *missing
+        '409': *conflict
+        '429': *limit
+  /v1/neighbors/replies/{reply_id}/messages/close:
+    post:
+      operationId: closeNeighborMessages
+      summary: Close the message thread of an accepted neighbor reply (0.15.0, approved)
+      description: >
+        Either party may close. Closing an already closed thread is 204 again. After close
+        neither party can send (409 `messages_closed`); reading stays allowed until the purge.
+        A uniform 404 covers the flag off, a malformed id, a caller who is not one of the two
+        parties, a reply that is not accepted, and a block in either direction. A guest account
+        is 403. While `plug.neighbors.enabled` is off this route is 404, whatever the caller sends.
+      security: *session
+      parameters:
+        - { $ref: '#/components/parameters/NeighborReplyIdPath' }
+      responses:
+        '204':
+          description: The thread is closed.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestIdResponseHeader' }
+        '401': *auth
+        '403': *denied
+        '404': *missing
         '429': *limit
   /v1/me/notifications:
     get:
@@ -3007,13 +3116,18 @@ components:
       name: ask_id
       required: true
       schema: { type: string, maxLength: 64, pattern: '^nbr_[A-Za-z0-9-]+$' }
-      description: Opaque. Not the caller's, expired or malformed is 404.
+      description: >
+        Opaque. Not the caller's or malformed is 404. An expired or closed ask that was sent to
+        the caller is 409 request_closed on reply (0.15.0 wording fix).
     NeighborReplyIdPath:
       in: path
       name: reply_id
       required: true
       schema: { type: string, maxLength: 64, pattern: '^nrp_[A-Za-z0-9-]+$' }
-      description: Opaque. A reply to a request the caller does not own, or a malformed id, is 404.
+      description: >
+        Opaque. A malformed id, or a reply the caller may not see, is 404. On the accept and list
+        routes that means a reply to a request the caller does not own; on the message routes
+        (0.15.0) it means the caller is not one of the two parties.
     MatchIdPath:
       in: path
       name: match_id
@@ -3107,7 +3221,7 @@ components:
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
   schemas:
     NeighborPreference:
-      description: 0.14.0 proposed. Coordinates are the stored coarse area (2 decimals), absent when off.
+      description: 0.14.0 approved. Coordinates are the stored coarse area (2 decimals), absent when off.
       type: object
       additionalProperties: false
       required: [help_requests, area_updated_at]
@@ -3145,6 +3259,12 @@ components:
           description: Server adds a fixed per-(ask, helper) random offset of up to 250 m, then rounds up to the next 500 m; minimum 500.
         expires_at: { type: string, format: date-time }
         replied: { type: boolean }
+        reply_id:
+          type: string
+          maxLength: 64
+          pattern: '^nrp_[A-Za-z0-9-]+$'
+          description: 0.15.0. The caller's own reply, present once the caller replied; opens the message thread after accept.
+        accepted: { type: boolean, description: 0.15.0. True when the asker accepted the caller's reply. Absent or false otherwise. }
     NeighborAskList:
       type: object
       additionalProperties: false
@@ -3168,7 +3288,12 @@ components:
       required: [reply_id, distance_m, price_cents, currency, replied_at, accepted]
       properties:
         reply_id: { type: string, maxLength: 64, pattern: '^nrp_[A-Za-z0-9-]+$' }
-        initials: { type: string, pattern: '^[A-Z]{1,3}$', description: Absent until the asker accepts the reply. }
+        initials:
+          type: string
+          pattern: '^[A-Z]{1,3}$'
+          description: >
+            Absent until the asker accepts the reply. Once accepted these are the helper's Scout
+            initials, and they may still be absent when the helper has none.
         distance_m: { type: integer, minimum: 500, maximum: 3500, multipleOf: 500, description: Same fuzzing as NeighborAsk.distance_m. }
         price_cents: { oneOf: [{ type: integer, minimum: 1, maximum: 500000 }, { type: 'null' }] }
         currency: { type: string, const: USD }
@@ -3181,6 +3306,39 @@ components:
       required: [items]
       properties:
         items: { type: array, maxItems: 5, items: { $ref: '#/components/schemas/NeighborReply' } }
+    NeighborMessageCreate:
+      description: 0.15.0. Untrusted text. Never sent to the model, never logged, never pushed.
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: '\S'
+          description: >
+            Must contain a non-space character. Control characters are 400 validation_failed,
+            field `body`, code `invalid`; phone numbers, links or handles are field `body`, code
+            `contact_details` (the same filter as reply notes).
+    NeighborMessage:
+      description: 0.15.0. Render the body as plain text.
+      type: object
+      additionalProperties: false
+      required: [message_id, sender_role, body, created_at]
+      properties:
+        message_id: { type: string, maxLength: 64, pattern: '^nmg_[A-Za-z0-9-]+$' }
+        sender_role: { type: string, enum: [asker, helper] }
+        body: { type: string, minLength: 1, maxLength: 500 }
+        created_at: { type: string, format: date-time }
+    NeighborMessageList:
+      description: 0.15.0. Oldest first. `closed` is true after either party closed the thread or 7 days after accept.
+      type: object
+      additionalProperties: false
+      required: [items, closed]
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/NeighborMessage' } }
+        closed: { type: boolean }
     NotificationPreferences:
       type: object
       additionalProperties: false
