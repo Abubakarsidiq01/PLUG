@@ -2,6 +2,7 @@ package app.plug.neighbor;
 
 import app.plug.request.RequestPayloads.Resource;
 import app.plug.request.RoutedRequestHook;
+import app.plug.request.SkillVocabulary;
 import java.security.SecureRandom;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -31,10 +32,12 @@ public class NeighborFanOut implements RoutedRequestHook {
 
     private final JdbcTemplate db;
     private final Clock clock;
+    private final SkillVocabulary vocabulary;
 
-    NeighborFanOut(JdbcTemplate db, Clock clock) {
+    NeighborFanOut(JdbcTemplate db, Clock clock, SkillVocabulary vocabulary) {
         this.db = db;
         this.clock = clock;
+        this.vocabulary = vocabulary;
     }
 
     /// True distance plus a fixed random offset of up to 250 m, rounded up to the next 500 m; minimum 500.
@@ -48,8 +51,14 @@ public class NeighborFanOut implements RoutedRequestHook {
         if (c == null || c.location() == null || c.location().latitude() == null || c.location().longitude() == null
                 || c.skillTags() == null || c.category() == null || c.licenceRequired() || !ALLOWED.contains(c.category())
                 || c.skillTags().isEmpty() || !ALLOWED.containsAll(c.skillTags())) return;
+        // A client-chosen category can hide licensed work, so the words are checked too.
+        if (request.text() != null && vocabulary.findIn(request.text()).stream().anyMatch(SkillVocabulary.Skill::requiresLicence)) return;
         String id = request.requestId();
-        var owners = db.queryForList("SELECT r.user_id, u.account_type FROM requests r JOIN users u ON u.id=r.user_id WHERE r.id=?", id);
+        var owners = db.queryForList("""
+                SELECT r.user_id, u.account_type FROM requests r JOIN users u ON u.id=r.user_id
+                WHERE r.id=? AND u.status='active'
+                  AND NOT EXISTS (SELECT 1 FROM provider_profiles pp WHERE pp.user_id=u.id AND pp.standing='suspended')
+                """, id);
         if (owners.isEmpty() || "guest".equals(owners.getFirst().get("account_type"))) return;
         String asker = (String) owners.getFirst().get("user_id");
         if (db.queryForObject("SELECT count(*) FROM neighbor_asks WHERE request_id=?", Integer.class, id) > 0) return;
@@ -68,6 +77,7 @@ public class NeighborFanOut implements RoutedRequestHook {
                   AND ST_DWithin(p.area, ST_SetSRID(ST_MakePoint(?,?),4326)::geography, ?)
                   AND u.status='active' AND u.account_type <> 'guest' AND u.created_at<=? AND p.user_id<>?
                   AND EXISTS (SELECT 1 FROM identities i WHERE i.user_id=p.user_id AND i.provider='phone')
+                  AND NOT EXISTS (SELECT 1 FROM provider_profiles pp WHERE pp.user_id=p.user_id AND pp.standing='suspended')
                   AND NOT EXISTS (SELECT 1 FROM live_blocks b WHERE (b.blocker=? AND b.blocked=p.user_id) OR (b.blocker=p.user_id AND b.blocked=?))
                 ORDER BY p.user_id LIMIT 200 FOR UPDATE OF p
                 """, String.class, Timestamp.from(now.minus(STALE_AFTER)), lon, lat, RADIUS_M,

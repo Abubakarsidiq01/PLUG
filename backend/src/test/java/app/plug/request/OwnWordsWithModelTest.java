@@ -131,6 +131,18 @@ class OwnWordsWithModelTest {
                 .containsExactlyInAnyOrder("restricted_intent:model_flagged", "restricted_intent:stalking_tracking");
     }
 
+    @Test void aClientCategoryCannotBypassTheModelRefusal() throws Exception {
+        String text = "Teach my roommate a lesson he will not forget";
+        assertThat(new RestrictedIntentPolicy().refusal(text)).as("only the model refuses this text").isEmpty();
+        var person = guest();
+        String user = person.at("/account/user_id").asText();
+        assertThat(body(send(person, "/v1/requests", "{\"text\":\"" + text + "\",\"category\":\"handyman\",\"location\":" + HERE + "}")
+                .andExpect(status().isUnprocessableEntity()), "Error").at("/error/code").asText()).isEqualTo("restricted_intent");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM requests WHERE user_id=?", Integer.class, user)).isZero();
+        assertThat(jdbc.queryForList("SELECT reason FROM audit_events WHERE actor_id=? AND action='request.restricted'",
+                String.class, user)).containsExactly("restricted_intent:model_flagged");
+    }
+
     @Test void aLabelThatNamesAListedSkillKeepsItsLicenceRule() throws Exception {
         var request = body(ask(guest(), "Brighten up my kitchen ceiling").andExpect(status().isCreated()), "AskResult").path("request");
         assertThat(request.at("/constraints/category").asText()).isEqualTo("electrical");

@@ -37,4 +37,25 @@ class ContactFilterTest {
         assertThat(ContactFilter.hasContactDetails(List.of("five five", "five one"), "two three four")).isTrue();
         assertThat(ContactFilter.hasContactDetails(List.of("see you at 5", "by the gate"), "ok see you then")).isFalse();
     }
+
+    @Test
+    void joinersAreAllowedOnlyBetweenEmoji() {
+        String man = "\uD83D\uDC68";
+        String woman = "\uD83D\uDC69";
+        String girl = "\uD83D\uDC67";
+        String wrench = "\uD83D\uDD27";
+        String joiner = "\u200D";
+        for (String text : List.of(man + joiner + woman + joiner + girl, woman + joiner + wrench,
+                woman + "\uD83C\uDFFD" + joiner + wrench, // skin tone
+                "\u2764\uFE0F" + joiner + "\uD83D\uDD25")) // heart on fire
+            assertThat(NeighborAskController.hidden(text)).as(escaped(text)).isFalse();
+        for (String text : List.of("5" + joiner + "5", woman + joiner + "5", "5\uFE0F\u20E3" + joiner + woman,
+                "a" + joiner + "b", woman + joiner + joiner + wrench, joiner + woman, woman + joiner, "a\u200Bb", "a\u2028b"))
+            assertThat(NeighborAskController.hidden(text)).as(escaped(text)).isTrue();
+    }
+
+    /// Hidden characters would not show in a failure message.
+    static String escaped(String text) {
+        return text.codePoints().mapToObj(c -> "U+" + Integer.toHexString(c)).toList().toString();
+    }
 }

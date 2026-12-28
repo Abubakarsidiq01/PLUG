@@ -53,7 +53,10 @@ class SupplierOptInTest {
                 + String.format("%06d", r.nextInt(1_000_000));
     }
     // Letters only: a business name may not hold five digits in a row.
-    static String name() { return MARK + UUID.randomUUID().toString().substring(0, 8).replaceAll("[0-9]", "g"); }
+    static String name() {
+        return MARK + ThreadLocalRandom.current().ints(12, 'a', 'z' + 1)
+                .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append);
+    }
     static String body(String name, String phone, String version, Object consent) {
         return "{\"business_name\":\"" + name + "\",\"phone\":\"" + phone + "\",\"consent_version\":\"" + version
                 + "\",\"consent\":" + consent + "}";

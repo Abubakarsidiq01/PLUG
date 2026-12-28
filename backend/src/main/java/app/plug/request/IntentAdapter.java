@@ -140,10 +140,13 @@ public class IntentAdapter implements AutoCloseable {
         return this;
     }
 
-    /// POST /v1/requests: a service request by definition. A missing skill is the one question.
+    /// The clarification answer only: a service request by definition. With a category set, this skips
+    /// the model's restricted refusal, because the ask was judged when it was made. New asks must pass
+    /// the requester id instead.
     public Result extract(Create input) { return classify(input, true, null); }
 
-    /// As above, also matching skills providers described themselves, never the caller's own.
+    /// POST /v1/requests: a service request by definition. A missing skill is the one question. A model
+    /// refusal always applies. Also matches skills providers described themselves, never the caller's own.
     public Result extract(Create input, String requesterId) { return classify(input, true, requesterId); }
 
     /// POST /v1/asks: classify, then extract for the pipeline that will run.
@@ -172,9 +175,8 @@ public class IntentAdapter implements AutoCloseable {
         checkTime(input.neededBy());
         String text = normalize(input.text());
         Extracted model = provided(input.text(), zone);
-        // A skill the person already chose (the one question's answer, or a client field) was
-        // judged when the ask was made; otherwise a model refusal ends the ask here.
-        if (model != null && Boolean.TRUE.equals(model.restricted()) && input.category() == null) {
+        // Only the clarification answer (no requester id) was judged when its ask was made; a client-set category was not.
+        if (model != null && Boolean.TRUE.equals(model.restricted()) && (input.category() == null || requesterId != null)) {
             throw new Refused("model_flagged");
         }
 

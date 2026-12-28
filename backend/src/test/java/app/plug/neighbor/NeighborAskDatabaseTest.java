@@ -106,22 +106,30 @@ class NeighborAskDatabaseTest {
     }
 
     /// A live request written straight to the tables, then fanned out as the worker would.
-    String seeded(Who asker, String category, boolean licence) {
+    String seeded(Who asker, String category, boolean licence, String text) {
         String id = "req_" + UUID.randomUUID();
         Instant now = Instant.now();
         db.update("INSERT INTO requests(id,user_id,text,status,created_at,updated_at,expires_at) VALUES(?,?,?,'awaiting_responses',?,?,?)",
-                id, asker.userId(), "Patch a hole in my wall", Timestamp.from(now), Timestamp.from(now), Timestamp.from(now.plusSeconds(1800)));
+                id, asker.userId(), text, Timestamp.from(now), Timestamp.from(now), Timestamp.from(now.plusSeconds(1800)));
         db.update("""
                 INSERT INTO request_constraints(request_id,category,service_name,skill_tags,licence_required,budget_cents,
                 currency,needed_by,max_distance_m,latitude,longitude,precision) VALUES(?,?,?,ARRAY[?],?,NULL,'USD',NULL,4828,?,?,'coarse')
                 """, id, category, SERVICE, category, licence, LAT, LON);
         var constraints = new Constraints(category, SERVICE, List.of(category), licence, null, "USD", null, 4828,
                 new Location(LAT, LON, "coarse"));
-        fanOut.routed(new Resource(id, "routed", null, "Patch a hole in my wall", constraints, null, null, null, null, null,
+        fanOut.routed(new Resource(id, "routed", null, text, constraints, null, null, null, null, null,
                 now, now, now.plusSeconds(1800)));
         return id;
     }
+    String seeded(Who asker, String category, boolean licence) { return seeded(asker, category, licence, "Patch a hole in my wall"); }
     String seeded(Who asker) { return seeded(asker, "handyman", false); }
+
+    void suspend(Who who) {
+        db.update("""
+                INSERT INTO provider_profiles(user_id,travel_radius_m,base_location,location_precision,time_zone,created_at,updated_at,standing)
+                VALUES(?,4828,ST_SetSRID(ST_MakePoint(?,?),4326)::geography,'coarse','America/Denver',now(),now(),'suspended')
+                """, who.userId(), LON, LAT);
+    }
 
     List<String> reached(String requestId) {
         return db.queryForList("SELECT helper_id FROM neighbor_asks WHERE request_id=? ORDER BY distance_m, helper_id", String.class, requestId);
@@ -239,6 +247,29 @@ class NeighborAskDatabaseTest {
     }
 
     @Test
+    void licensedWorkInTheTextNeverReachesNeighbors() throws Exception {
+        var near = helper(0);
+        assertThat(reached(seeded(account("phone"), "handyman", false, "Rewire my breaker panel"))).isEmpty();
+        assertThat(reached(seeded(account("phone"), "lawn_care", false, "Mow my lawn"))).containsExactly(near.userId());
+    }
+
+    @Test
+    void deletedOrSuspendedAskersAndSuspendedHelpersAreSkipped() throws Exception {
+        var near = helper(0);
+        var deleted = account("phone");
+        db.update("UPDATE users SET status='deleted', deleted_at=now() WHERE id=?", deleted.userId());
+        assertThat(reached(seeded(deleted))).as("deleted asker").isEmpty();
+        var suspended = account("phone");
+        suspend(suspended);
+        assertThat(reached(seeded(suspended))).as("suspended asker").isEmpty();
+        suspend(near);
+        assertThat(reached(seeded(account("phone")))).as("suspended helper").isEmpty();
+        // The same helper and profile, active again: only the standing kept the ask away.
+        db.update("UPDATE provider_profiles SET standing='active' WHERE user_id=?", near.userId());
+        assertThat(reached(seeded(account("phone")))).as("active control").containsExactly(near.userId());
+    }
+
+    @Test
     void helperNeedsAVerifiedPhoneASevenDayOldAccountAFreshAreaAndNoGuestOnEitherSide() throws Exception {
         var noPhone = helper(0);
         db.update("DELETE FROM identities WHERE user_id=?", noPhone.userId());
@@ -299,10 +330,7 @@ class NeighborAskDatabaseTest {
         assertThat(list(asker, id, 200).body().get("items")).hasSize(2);
         db.update("UPDATE neighbor_preferences SET adult_confirmed_at=NULL WHERE user_id=?", optedOut.userId());
         // Suspension sets standing; the opt-in stays here to prove standing alone hides the reply.
-        db.update("""
-                INSERT INTO provider_profiles(user_id,travel_radius_m,base_location,location_precision,time_zone,created_at,updated_at,standing)
-                VALUES(?,4828,ST_SetSRID(ST_MakePoint(?,?),4326)::geography,'coarse','America/Denver',now(),now(),'suspended')
-                """, suspended.userId(), LON, LAT);
+        suspend(suspended);
         assertThat(list(asker, id, 200).body().get("items")).isEmpty();
         var notFound = accept(asker, id, first, "accept-" + UUID.randomUUID(), 404).body();
         sameNotFound(notFound, accept(asker, id, second, "accept-" + UUID.randomUUID(), 404).body());
@@ -410,6 +438,16 @@ class NeighborAskDatabaseTest {
             assertThat(error.at("/error/details/0/code").asText()).as(c.body()).isEqualTo(c.code());
         }
         assertThat(answered(helper, ask, "{\"price_cents\":500000}").get("price_cents").asInt()).isEqualTo(500000);
+    }
+
+    @Test
+    void joinedEmojiIsAccepted() throws Exception {
+        var helper = helper(0);
+        var asker = account("phone");
+        String id = seeded(asker);
+        String note = "I can fix it \uD83D\uDC69\u200D\uD83D\uDD27"; // woman mechanic
+        assertThat(answered(helper, askId(helper, id), "{\"price_cents\":null,\"note\":\"" + note + "\"}").get("note").asText()).isEqualTo(note);
+        assertThat(list(asker, id, 200).body().at("/items/0/note").asText()).isEqualTo(note);
     }
 
     @Test

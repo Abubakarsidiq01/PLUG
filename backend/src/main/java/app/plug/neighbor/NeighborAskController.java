@@ -43,7 +43,8 @@ public class NeighborAskController {
     private static final Pattern ASK_ID = Pattern.compile("nbr_[A-Za-z0-9-]{1,60}");
     private static final Pattern REPLY_ID = Pattern.compile("nrp_[A-Za-z0-9-]{1,60}");
     private static final Pattern REQUEST_ID = Pattern.compile("req_[A-Za-z0-9-]{1,60}");
-    static final Pattern HIDDEN = Pattern.compile("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]");
+    private static final Pattern HIDDEN = Pattern.compile("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]");
+    private static final Pattern EMOJI_JOIN = Pattern.compile("\\p{IsExtended_Pictographic}[\\x{1F3FB}-\\x{1F3FF}\\x{FE0F}]?\\x{200D}(?=\\p{IsExtended_Pictographic})");
     /// A neighbor ask is open while its request is live and unexpired.
     private static final String OPEN = "r.status IN ('routed','awaiting_responses','ranked','user_selected') AND r.expires_at>?";
     private static final Duration KEEP = Duration.ofDays(30);
@@ -72,6 +73,9 @@ public class NeighborAskController {
         requests.lockAccount(caller);
         requests.requireConsent(caller);
     }
+
+    /// Joiners are allowed only between emoji, where they draw one picture; anywhere else they hide text.
+    static boolean hidden(String text) { return HIDDEN.matcher(EMOJI_JOIN.matcher(text).replaceAll("")).find(); }
 
     private static ApiException missing() { return ApiException.notFound("Not found."); }
 
@@ -174,7 +178,7 @@ public class NeighborAskController {
             throw ApiException.validation("price_cents", "too_large", "Keep the price at USD 5,000 or less.");
         JsonNode note = body.get("note");
         String text = note == null || !note.isTextual() ? null : Normalizer.normalize(note.asText(), Normalizer.Form.NFKC);
-        if (note != null && (text == null || text.isBlank() || text.codePointCount(0, text.length()) > 200 || HIDDEN.matcher(text).find()))
+        if (note != null && (text == null || text.isBlank() || text.codePointCount(0, text.length()) > 200 || hidden(text)))
             throw ApiException.validation("note", "invalid", "Keep the note to 200 characters of plain text.");
         if (text != null && ContactFilter.hasContactDetails(text))
             throw ApiException.validation("note", "contact_details", "Leave out phone numbers, links and handles.");
