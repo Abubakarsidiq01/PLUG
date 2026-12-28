@@ -89,7 +89,10 @@ public class CorrelationFilter extends OncePerRequestFilter {
             new Route("/v1/live-checks/{check_id}"),
             new Route("/v1/live-checks/{check_id}/stop"),
             new Route("/v1/scout/tasks/{task_id}/answer"),
-            new Route("/v1/me/blocks/{interaction_id}"));
+            new Route("/v1/me/blocks/{interaction_id}"),
+            new Route("/v1/neighbors/me/asks/{ask_id}/reply"),
+            new Route("/v1/requests/{request_id}/neighbor-replies"),
+            new Route("/v1/requests/{request_id}/neighbor-replies/{reply_id}/accept"));
 
     private String safeResourcePath(String path) {
         for (Route route : RESOURCES) {
@@ -117,7 +120,7 @@ public class CorrelationFilter extends OncePerRequestFilter {
                     "/v1/auth/apple", "/v1/auth/google", "/v1/auth/phone/start", "/v1/auth/phone/verify",
                     "/v1/auth/guest", "/v1/auth/refresh", "/v1/auth/logout",
                     "/v1/providers/me/inbox", "/v1/me/devices", "/v1/me", "/v1/me/consent", "/v1/me/sessions",
-                    "/v1/now", "/v1/live-checks", "/v1/scout/preferences", "/v1/neighbors/me/preferences", "/v1/scout/tasks",
+                    "/v1/now", "/v1/live-checks", "/v1/scout/preferences", "/v1/neighbors/me/preferences", "/v1/neighbors/me/asks", "/v1/scout/tasks",
                     "/v1/asks", "/v1/providers/skills", "/v1/providers/skills/propose", "/v1/providers/me",
                     "/v1/admin/recovery", "/v1/admin/reports", "/v1/admin/skills", "/v1/admin/skills/gaps", "/v1/admin/classifications", "/v1/admin/refusals",
                     "/v1/staff/login", "/v1/staff/login/verify", "/v1/staff/invites/accept",

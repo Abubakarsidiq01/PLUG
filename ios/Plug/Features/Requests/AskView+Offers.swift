@@ -72,6 +72,13 @@ extension AskView {
         }
     }
 
+    /// Neighbor replies, in their own section and never mixed into the offers above.
+    @ViewBuilder func neighborReplies(_ request: ServiceRequest) -> some View {
+        if let live = service as? RequestService, live.client.environment.neighborsEnabled, !isGuest {
+            NeighborRepliesSection(service: live, requestId: request.requestId).id(request.requestId)
+        }
+    }
+
     /// An offer as a row between hairlines: the name in the serif, and the price, larger, opposite.
     func offerRow(_ offer: ServiceOffer) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))

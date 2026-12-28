@@ -32,6 +32,14 @@ class NeighborFlagOffDatabaseTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
     @Autowired JdbcTemplate db;
+    @Autowired org.springframework.context.ApplicationContext context;
+
+    /// Flag off: no fan-out hook exists, so routing and the paid offer flow run exactly as before.
+    @Test
+    void noNeighborBeanExistsSoThePaidFlowIsUnchanged() {
+        org.assertj.core.api.Assertions.assertThat(context.getBeanNamesForType(app.plug.request.RoutedRequestHook.class)).isEmpty();
+        org.assertj.core.api.Assertions.assertThat(context.getBeanNamesForType(NeighborAskController.class)).isEmpty();
+    }
 
     String token(String type) throws Exception {
         var session = mapper.readTree(mvc.perform(post("/v1/auth/guest").contentType("application/json")
@@ -61,6 +69,22 @@ class NeighborFlagOffDatabaseTest {
                     .with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
                     .content("{\"nonsense\":1}"))
                     .andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
+    void askAndReplyRoutesAre404ForMemberGuestAndAnonymousWhileTheFlagIsOff() throws Exception {
+        for (String type : new String[] {"phone", "guest", "anonymous"}) {
+            String bearer = type.equals("anonymous") ? null : "Bearer " + token(type);
+            for (var request : java.util.List.of(get("/v1/neighbors/me/asks"),
+                    post("/v1/neighbors/me/asks/nbr_x/reply").content("{\"price_cents\":null}"),
+                    get("/v1/requests/req_x/neighbor-replies"),
+                    post("/v1/requests/req_x/neighbor-replies/nrp_x/accept"))) {
+                if (bearer != null) request.header("Authorization", bearer);
+                mvc.perform(request.contentType("application/json").header("Idempotency-Key", "flag-off-" + UUID.randomUUID())
+                        .with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; }))
+                        .andExpect(status().isNotFound());
+            }
         }
     }
 }

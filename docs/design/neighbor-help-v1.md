@@ -130,12 +130,12 @@ Security items. None of these is optional; the flag stays off until each is buil
 
 ## Build order
 
-1. Contract 0.14.0 (this change). Owner approves.
-2. V41 migration, preferences route, iOS toggle on "Answer questions nearby".
-3. Fan-out, helper inbox, reply.
-4. Asker list and accept.
-5. Messages after accept (contract 0.15.0), with a separate security review.
-6. Local alerts by polling.
+1. Contract 0.14.0 (this change). Owner approves. Done.
+2. V41 migration, preferences route, iOS toggle on "Answer questions nearby". Built, flag off.
+3. Fan-out, helper inbox, reply. Built (V42), flag off.
+4. Asker list and accept. Built, flag off.
+5. Messages after accept (contract 0.15.0), with a separate security review. Not started.
+6. Local alerts by polling. Built, flag off. No new backend route: the app polls `GET /v1/neighbors/me/asks`.
 
 ## Risks and answers
 

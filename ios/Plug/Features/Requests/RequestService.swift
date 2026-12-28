@@ -258,6 +258,38 @@ extension RequestService {
         return saved
     }
 
+    func neighborAsks() async throws -> [NeighborAsk] {
+        let endpoint = Endpoint.get("v1/neighbors/me/asks", accessToken: try await token())
+        let list = try await owned(endpoint, as: NeighborAskList.self)
+        guard list.items.count <= 20, list.items.allSatisfy(\.isValid) else { throw APIError.contractViolation(requestID: nil) }
+        return list.items
+    }
+
+    func replyToNeighborAsk(_ askId: String, _ body: NeighborReplyBody, key: String) async throws -> NeighborReply {
+        guard NeighborHelp.matches(askId, "^nbr_[A-Za-z0-9-]{1,60}$") else { throw APIError.contractViolation(requestID: nil) }
+        var endpoint = try Endpoint.post("v1/neighbors/me/asks/\(askId)/reply", body: body, accessToken: await token())
+        endpoint.idempotencyKey = key
+        let reply = try await owned(endpoint, as: NeighborReply.self)
+        guard reply.isValid, reply.priceCents == body.priceCents else { throw APIError.contractViolation(requestID: nil) }
+        return reply
+    }
+
+    func neighborReplies(_ requestId: String) async throws -> [NeighborReply] {
+        let endpoint = Endpoint.get(try path(requestId) + "/neighbor-replies", accessToken: try await token())
+        let list = try await owned(endpoint, as: NeighborReplyList.self)
+        guard list.items.count <= 5, list.items.allSatisfy(\.isValid) else { throw APIError.contractViolation(requestID: nil) }
+        return list.items
+    }
+
+    func acceptNeighborReply(_ requestId: String, replyId: String, key: String) async throws -> NeighborReply {
+        guard NeighborHelp.matches(replyId, "^nrp_[A-Za-z0-9-]{1,60}$") else { throw APIError.contractViolation(requestID: nil) }
+        var endpoint = Endpoint.post(try path(requestId) + "/neighbor-replies/\(replyId)/accept", accessToken: try await token())
+        endpoint.idempotencyKey = key
+        let reply = try await owned(endpoint, as: NeighborReply.self)
+        guard reply.isValid, reply.replyId == replyId, reply.accepted else { throw APIError.contractViolation(requestID: nil) }
+        return reply
+    }
+
     func scoutTasks() async throws -> [ScoutTask] {
         struct Inbox: Decodable { let tasks: [ScoutTask] }
         let endpoint = Endpoint.get("v1/scout/tasks", accessToken: try await token())

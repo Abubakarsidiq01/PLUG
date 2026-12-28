@@ -30,8 +30,10 @@ struct UserNotificationPoster: LocalNotificationPosting {
     }
 
     func registerCategory(_ identifier: String) {
-        let category = UNNotificationCategory(identifier: identifier, actions: [], intentIdentifiers: [])
-        UNUserNotificationCenter.current().setNotificationCategories([category])
+        // The center keeps one set, so every PLUG category is registered together.
+        let identifiers: Set<String> = [identifier, LocalMatchAlertCoordinator.categoryIdentifier, NeighborAskAlerts.categoryIdentifier]
+        UNUserNotificationCenter.current().setNotificationCategories(
+            Set(identifiers.map { UNNotificationCategory(identifier: $0, actions: [], intentIdentifiers: []) }))
     }
 
     func add(identifier: String, payload: LocalNotificationPayload) async throws {
@@ -39,7 +41,7 @@ struct UserNotificationPoster: LocalNotificationPosting {
         content.title = payload.title
         content.body = payload.body
         content.categoryIdentifier = payload.categoryIdentifier
-        content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue: payload.soundName))
+        content.sound = payload.soundName.isEmpty ? .default : UNNotificationSound(named: UNNotificationSoundName(rawValue: payload.soundName))
         content.userInfo = payload.userInfo
         let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
         try await UNUserNotificationCenter.current().add(request)
@@ -433,6 +435,7 @@ final class LocalNotificationDelegate: NSObject, UNUserNotificationCenterDelegat
         }
     }
     var onOpenInbox: (@MainActor () -> Void)?
+    var onOpenNeighbors: (@MainActor () -> Void)?
 
     @MainActor private func openMatch(_ matchId: String) {
         if let onOpenMatch {
@@ -458,6 +461,8 @@ final class LocalNotificationDelegate: NSObject, UNUserNotificationCenterDelegat
             } else {
                 await onOpenInbox?()
             }
+        } else if response.notification.request.content.categoryIdentifier == NeighborAskAlerts.categoryIdentifier {
+            await onOpenNeighbors?()
         } else if let link = ScoutLink(category: response.notification.request.content.categoryIdentifier,
                                        payload: response.notification.request.content.userInfo) {
             await openScout(link)
