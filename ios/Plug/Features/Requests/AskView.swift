@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 struct AskView: View {
     @ObservedObject var model: RequestModel
     let provider: ProviderProfile?
-    @StateObject var location = RequestLocationModel()
+    @StateObject var location: RequestLocationModel
     @StateObject var voice = VoiceDictation()
     @Environment(\.scenePhase) var scenePhase
     @Environment(\.accessibilityReduceMotion) var reduceMotion
@@ -54,6 +54,7 @@ struct AskView: View {
         self.isGuest = isGuest
         self.onProviderChange = onProviderChange
         self.service = service
+        _location = StateObject(wrappedValue: RequestLocationModel(userId: (service as? RequestService)?.userId))
     }
     /// The one disclosure left from the preview: shown only where example (seed) offers appear.
     static let exampleNote = "Example offers can't be booked."
@@ -199,6 +200,8 @@ struct AskView: View {
         }
         .onDisappear {
             voice.stop()
+            // An address lookup outlives pauseFollowing(); without its draft it sends nothing.
+            locatingDraft = nil
             location.pauseFollowing()
         }
     }

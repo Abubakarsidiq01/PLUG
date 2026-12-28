@@ -206,7 +206,7 @@ enum TestSessions {
     static func make(accessToken: String = "pat_test", refreshToken: String = "prt_test",
                      accessExpiresIn: TimeInterval, refreshExpiresIn: TimeInterval,
                      accountType: Account.AccountType = .guest,
-                     acceptedVersion: String? = PlugConsent.version) -> Session {
+                     acceptedVersion: String? = PlugConsent.version, userId: String = "usr_test") -> Session {
         // Whole seconds, because these values make a round trip through ISO-8601 and a
         // fractional part would make an equality assertion fail for the wrong reason.
         let base = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
@@ -214,7 +214,7 @@ enum TestSessions {
                 accessTokenExpiresAt: base.addingTimeInterval(accessExpiresIn),
                 refreshToken: refreshToken,
                 refreshTokenExpiresAt: base.addingTimeInterval(refreshExpiresIn),
-                account: Account(userId: "usr_test", type: accountType,
+                account: Account(userId: userId, type: accountType,
                                  scopes: [accountType == .guest ? "guest" : "member"]),
                 consent: Consent(currentVersion: PlugConsent.version,
                                  acceptedVersion: acceptedVersion, acceptedAt: base))

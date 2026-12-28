@@ -193,12 +193,108 @@ final class AuthenticationModelTests: XCTestCase {
         XCTAssertTrue(credentials.isEmpty)
     }
 
-    private func makeModel() -> AuthenticationModel {
+    private func makeModel(defaults: UserDefaults = .standard) -> AuthenticationModel {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [TestTransport.self]
         let client = APIClient(environment: .local, session: URLSession(configuration: configuration))
         return AuthenticationModel(client: client,
-                                   sessions: SessionStore(client: client, credentials: credentials))
+                                   sessions: SessionStore(client: client, credentials: credentials),
+                                   defaults: defaults)
+    }
+
+    // MARK: Saved addresses
+
+    func testSavedAddressesAreNotShownToAnotherAccount() throws {
+        let defaults = try emptyDefaults()
+        saveHome(for: "usr_a", in: defaults)
+        XCTAssertEqual(savedNames(for: "usr_a", in: defaults), ["Home"])
+        XCTAssertEqual(savedNames(for: "usr_b", in: defaults), [])
+    }
+
+    func testSignOutAndAccountDeletionEraseSavedAddresses() async throws {
+        for deleting in [false, true] {
+            let defaults = try emptyDefaults()
+            let model = try await signedInGuest(defaults: defaults)
+            saveHome(for: "usr_test", in: defaults)
+            respond(with: Data(), status: 204)
+            if deleting { try await model.deleteAccount() } else { await model.signOut() }
+            XCTAssertEqual(savedNames(for: "usr_test", in: defaults), [], "deleting: \(deleting)")
+        }
+    }
+
+    func testGuestUpgradeKeepsSavedAddressesAndSwitchingAccountsErasesThem() async throws {
+        let defaults = try emptyDefaults()
+        let model = try await signedInGuest(defaults: defaults)
+        saveHome(for: "usr_test", in: defaults)
+
+        respond(with: try TestSessions.encoded(TestSessions.make(accessExpiresIn: 900, refreshExpiresIn: 86_400,
+                                                                 accountType: .google)), status: 201)
+        await model.signInWithGoogle(identityToken: "synthetic", nonce: "synthetic-nonce-for-test", creatingAccount: true)
+        XCTAssertEqual(savedNames(for: "usr_test", in: defaults), ["Home"])
+
+        respond(with: try TestSessions.encoded(TestSessions.make(accessExpiresIn: 900, refreshExpiresIn: 86_400,
+                                                                 accountType: .google, userId: "usr_other")), status: 201)
+        await model.signInWithGoogle(identityToken: "synthetic", nonce: "synthetic-nonce-for-test", creatingAccount: false)
+        XCTAssertEqual(savedNames(for: "usr_test", in: defaults), [])
+    }
+
+    func testAnotherAccountAfterAnExpiredSessionErasesSavedAddresses() async throws {
+        let defaults = try emptyDefaults()
+        let model = try await signedInGuest(defaults: defaults)
+        saveHome(for: "usr_test", in: defaults)
+        respond(with: Data(#"{"error":{"code":"unauthenticated","message":"Sign in again."}}"#.utf8), status: 401)
+        await model.restore()
+        XCTAssertEqual(model.state, .signedOut)
+
+        respond(with: try TestSessions.encoded(TestSessions.make(accessExpiresIn: 900, refreshExpiresIn: 86_400,
+                                                                 accountType: .google, userId: "usr_other")), status: 201)
+        await model.signInWithGoogle(identityToken: "synthetic", nonce: "synthetic-nonce-for-test", creatingAccount: false)
+        XCTAssertNil(defaults.object(forKey: "plug.saved_places.usr_test"))
+    }
+
+    func testAnExpiredSessionKeepsSavedAddresses() async throws {
+        let defaults = try emptyDefaults()
+        let model = try await signedInGuest(defaults: defaults)
+        saveHome(for: "usr_test", in: defaults)
+        respond(with: Data(#"{"error":{"code":"unauthenticated","message":"Sign in again."}}"#.utf8), status: 401)
+        await model.restore()
+        XCTAssertEqual(model.state, .signedOut)
+        respond(with: try TestSessions.encoded(TestSessions.make(accessExpiresIn: 900, refreshExpiresIn: 86_400)), status: 201)
+        await model.continueAsGuest()
+        XCTAssertEqual(savedNames(for: "usr_test", in: defaults), ["Home"])
+    }
+
+    func testTheOldSharedAddressListIsRemovedAndNeverShown() throws {
+        let defaults = try emptyDefaults()
+        let old = SavedPlace(id: "old", name: "Home", address: "1 Test Street", latitude: 32.5, longitude: -92.6)
+        defaults.set(try JSONEncoder().encode([old]), forKey: "plug.saved_places")
+        XCTAssertEqual(savedNames(for: "usr_test", in: defaults), [])
+        _ = makeModel(defaults: defaults)
+        XCTAssertNil(defaults.object(forKey: "plug.saved_places"))
+    }
+
+    private func emptyDefaults() throws -> UserDefaults {
+        let suite = "plug.tests.saved-addresses"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        return defaults
+    }
+
+    private func signedInGuest(defaults: UserDefaults) async throws -> AuthenticationModel {
+        respond(with: try TestSessions.encoded(TestSessions.make(accessExpiresIn: 900,
+                                                                 refreshExpiresIn: 86_400)), status: 201)
+        let model = makeModel(defaults: defaults)
+        await model.continueAsGuest()
+        return model
+    }
+
+    private func saveHome(for userId: String, in defaults: UserDefaults) {
+        RequestLocationModel(userId: userId, defaults: defaults)
+            .savePlace(name: "Home", address: "1 Test Street", latitude: 32.5, longitude: -92.6)
+    }
+
+    private func savedNames(for userId: String, in defaults: UserDefaults) -> [String] {
+        RequestLocationModel(userId: userId, defaults: defaults).savedPlaces.map(\.name)
     }
 
     func testRestorePreservesCredentialsThroughAServerOutageAndRetry() async throws {

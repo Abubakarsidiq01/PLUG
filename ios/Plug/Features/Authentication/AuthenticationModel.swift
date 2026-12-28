@@ -18,12 +18,16 @@ final class AuthenticationModel: ObservableObject {
     private let client: APIClient
     let sessions: SessionStore
     private let consentVersion: String
+    private let defaults: UserDefaults
     private let log = Logger(subsystem: "app.plug", category: "Authentication")
 
-    init(client: APIClient, sessions: SessionStore, consentVersion: String = PlugConsent.version) {
+    init(client: APIClient, sessions: SessionStore, consentVersion: String = PlugConsent.version,
+         defaults: UserDefaults = .standard) {
         self.client = client
         self.sessions = sessions
         self.consentVersion = consentVersion
+        self.defaults = defaults
+        defaults.removeObject(forKey: SavedPlace.sharedKey)
     }
 
     /// Called at launch. A session restored from the Keychain is proved against the server
@@ -163,15 +167,31 @@ final class AuthenticationModel: ObservableObject {
     }
 
     func signOut() async {
+        let userId = shownUserId
         await sessions.signOut()
+        eraseSavedPlaces(of: userId)
         state = .signedOut
     }
 
     func deleteAccount() async throws {
+        let userId = shownUserId
         let accessToken = try await sessions.validAccessToken()
         try await client.sendExpectingNoContent(Endpoint.delete("v1/me", accessToken: accessToken))
         await sessions.forget()
+        eraseSavedPlaces(of: userId)
         state = .signedOut
+    }
+
+    /// Read from the screen's state, because the store may already have dropped an expired session.
+    private var shownUserId: String? {
+        switch state {
+        case .signedIn(let session), .consentRequired(let session): return session.account.userId
+        default: return nil
+        }
+    }
+
+    private func eraseSavedPlaces(of userId: String?) {
+        if let userId { defaults.removeObject(forKey: SavedPlace.key(for: userId)) }
     }
 
     /// Recorded so the person can be offered the manual path instead of a dead end. A
@@ -213,6 +233,11 @@ final class AuthenticationModel: ObservableObject {
 
     private func adopt(_ session: Session) async throws {
         try await sessions.adopt(session)
+        // Only this account's list may stay on the phone. A guest upgrade keeps its user ID, so it keeps its list.
+        let ownKey = SavedPlace.key(for: session.account.userId)
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(SavedPlace.sharedKey) && key != ownKey {
+            defaults.removeObject(forKey: key)
+        }
         state = session.consent.needsAcceptance ? .consentRequired(session) : .signedIn(session)
     }
 

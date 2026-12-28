@@ -9,6 +9,10 @@ struct SavedPlace: Codable, Identifiable, Equatable {
     var address: String
     let latitude: Double
     let longitude: Double
+
+    /// The old list every account on the phone shared. It belongs to nobody, so it is only ever deleted.
+    static let sharedKey = "plug.saved_places"
+    static func key(for userId: String) -> String { "plug.saved_places." + userId }
 }
 
 @MainActor
@@ -40,7 +44,8 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
     /// When the current device fix was taken; nil for a typed address, which does not go stale.
     private(set) var fixedAt: Date?
     static let maxFixAge: TimeInterval = 10 * 60
-    private static let savedPlacesKey = "plug.saved_places"
+    private let savedPlacesKey: String?
+    private let defaults: UserDefaults
     private let manager: CLLocationManager
     private let geocoder = CLGeocoder()
     private var generation = UUID()
@@ -51,13 +56,16 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
     private var bestFix: CLLocation?
     private var refineTask: Task<Void, Never>?
 
-    init(manager: CLLocationManager = CLLocationManager()) {
+    /// Without a `userId` no saved address is read from or written to the phone.
+    init(userId: String? = nil, manager: CLLocationManager = CLLocationManager(), defaults: UserDefaults = .standard) {
+        savedPlacesKey = userId.map(SavedPlace.key(for:))
+        self.defaults = defaults
         self.manager = manager
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
         manager.distanceFilter = 500
-        if let data = UserDefaults.standard.data(forKey: Self.savedPlacesKey),
+        if let savedPlacesKey, let data = defaults.data(forKey: savedPlacesKey),
            let decoded = try? JSONDecoder().decode([SavedPlace].self, from: data) {
             savedPlaces = decoded
         }
@@ -111,8 +119,8 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
     }
 
     private func persistSavedPlaces() {
-        if let data = try? JSONEncoder().encode(savedPlaces) {
-            UserDefaults.standard.set(data, forKey: Self.savedPlacesKey)
+        if let savedPlacesKey, let data = try? JSONEncoder().encode(savedPlaces) {
+            defaults.set(data, forKey: savedPlacesKey)
         }
     }
 
