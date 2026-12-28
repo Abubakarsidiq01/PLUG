@@ -191,12 +191,13 @@ struct RootView: View {
             }
             .plugTab("Ask")
             if environment.liveChecksEnabled {
-                KnowBeforeSheet(location: scoutLocation, liveService: requests, askRunning: requestModel.isBusy) { question in
+                KnowBeforeSheet(location: scoutLocation, liveService: requests, hold: requestModel.placesHold) { question in
                     // The Ask screen sends it through its own ask(): location prompt and text errors included.
                     guard requestModel.sendFromPlaces(question) else { return false }
                     selectedTab = "Ask"
                     return true
                 }
+                .environment(\.bottomBarReserve, PlugNavigationBar.reserved)
                 .id("now-" + session.account.userId)
                 .plugTab("Places")
             }
@@ -221,10 +222,12 @@ struct RootView: View {
         .overlay(alignment: .bottom) { navigationBar.ignoresSafeArea(.keyboard, edges: .bottom) }
         .sensoryFeedback(.selection, trigger: selectedTab)
         .tint(PlugColor.brand)
-        .task(id: scenePhase == .active && (selectedTab == "Ask" || selectedTab == "Activity")) {
-            let active = scenePhase == .active && (selectedTab == "Ask" || selectedTab == "Activity")
-            requestModel.setActive(active)
-            if active && requestModel.hasAsk { await requestModel.refresh() }
+        .task(id: pollingPage) {
+            requestModel.setActive(pollingPage != nil)
+            // Places only says whether something is running, so a finished ask waits for Home.
+            guard let page = pollingPage, page == "Places" ? requestModel.hasActiveAsk : requestModel.hasAsk else { return }
+            // Its own task: a quick tab change must not cancel the read and show a connection error.
+            Task { await requestModel.refresh() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NeighborAskAlerts.preferenceChanged)) { _ in neighborPollEpoch += 1 }
         .task(id: "\(environment.neighborsEnabled && scenePhase == .active && !session.account.isGuest)-\(neighborPollEpoch)") {
@@ -242,6 +245,16 @@ struct RootView: View {
     }
 
     private func select(_ tab: String) { selectedTab = tab }
+
+    /// Which visible page keeps the ask up to date; nil in the background and on other tabs.
+    private var pollingPage: String? {
+        guard scenePhase == .active else { return nil }
+        switch selectedTab {
+        case "Ask", "Activity": return "Ask"
+        case "Places": return "Places"
+        default: return nil
+        }
+    }
 
     /// Opens Places on the area Home shows: a chosen address is copied; for a device area, Places
     /// takes its own fix unless it already has a fresh one. This link never raises a location prompt.
@@ -324,6 +337,18 @@ enum PlugNavigationBar {
     /// Bar height (48 pt items, hairline, top padding) plus a gap. The token alone left the last
     /// control of a long page under the taller bar, so it carries one more step of space.
     static let reserved: CGFloat = PlugTokens.Layout.tabReserve + PlugTokens.Space.s6
+}
+
+private struct BottomBarReserveKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+
+extension EnvironmentValues {
+    /// Space a control pinned to the bottom leaves for the navigation bar: the scroll margins in
+    /// plugTab do not move pinned controls. Zero in sheets, which cover the bar. Set per page, not
+    /// in plugTab, because a sheet inherits the environment of the tab that opens it.
+    var bottomBarReserve: CGFloat {
+        get { self[BottomBarReserveKey.self] }
+        set { self[BottomBarReserveKey.self] = newValue }
+    }
 }
 
 private extension View {
