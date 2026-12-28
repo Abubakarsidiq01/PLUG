@@ -14,7 +14,7 @@ PLUG processes provider authentication credentials and identity claims, a keyed 
 
 ## 3. Requests and technical records
 
-December 19, 2026 pilot update. In Know before you go, Apple Maps receives place search text as you type and the search area when an approximate location is available. You can search by name without granting device location access. Sending a place question shares the question and approximate location with PLUG.
+December 28, 2026 pilot update. Home and Places send your approximate search area to Apple Maps to list nearby places when a location is available. Address search text goes to Apple Maps as you type. You can search by name without granting device location access. Sending a place question shares the question and approximate location with PLUG.
 
 Where Live Checks are enabled, comparing places sends their identifiers and the selected topic to PLUG. Starting a Live Check invites nearby Scouts. If you opt in as a Scout, PLUG uses a rounded location to match nearby places. Availability lasts up to ten minutes. People viewing your replies can see your initials and the time you answered.
 

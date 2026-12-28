@@ -30,7 +30,7 @@ struct SearchAreaSheet: View {
                         .buttonStyle(PlugButtonStyle(kind: .primary))
                         .accessibilityIdentifier("area-use-gps")
                         caption(location.followsDeviceLocation
-                                ? "Updates automatically as you move while the app is open. Sent only when you ask."
+                                ? "Updates automatically as you move while the app is open. Apple Maps uses it to list nearby places. PLUG receives it only when you ask."
                                 : "Tap above to follow your current location again.")
                     }
 

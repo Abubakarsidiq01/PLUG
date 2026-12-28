@@ -31,6 +31,9 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
     /// True when the error is that location access is off, so screens pick their copy by case.
     @Published private(set) var accessOff = false
     @Published private(set) var isWorking = false
+    /// Location is allowed and the first silent fix is on its way; turns off after 6 s without one.
+    @Published private(set) var awaitingFix = false
+    private var awaitingFixTimeout: Task<Void, Never>?
     @Published private(set) var savedPlaces: [SavedPlace] = []
     /// True while the area follows device GPS automatically; false once the user picks a manual address.
     @Published private(set) var followsDeviceLocation = true
@@ -166,7 +169,9 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
         return now.timeIntervalSince(fixedAt) > maxFixAge
     }
 
-    func useDeviceLocation() {
+    /// `prompting: false` never raises a system location prompt.
+    func useDeviceLocation(prompting: Bool = true) {
+        if !prompting && manager.authorizationStatus == .notDetermined { return }
         generation = UUID()
         let current = generation
         deviceGeneration = current
@@ -201,7 +206,7 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
             // Tighter settings only while this request refines; applyDeviceFix(explicit:) restores them.
             manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
             manager.distanceFilter = kCLDistanceFilterNone
-            if manager.accuracyAuthorization == .reducedAccuracy {
+            if prompting && manager.accuracyAuthorization == .reducedAccuracy {
                 manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: "AskNearby")
             }
             scheduleRefineWindow(for: current)
@@ -222,12 +227,22 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
         switch manager.authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse:
             startFollowingUpdates()
+            guard location == nil || isStale() else { return }
+            awaitingFix = true
+            awaitingFixTimeout?.cancel()
+            awaitingFixTimeout = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(6))
+                guard !Task.isCancelled else { return }
+                self?.awaitingFix = false
+            }
         default:
             break
         }
     }
 
     func pauseFollowing() {
+        awaitingFixTimeout?.cancel()
+        awaitingFix = false
         locationTimeout?.cancel()
         locationTimeout = nil
         stopFollowingUpdates()
@@ -285,7 +300,8 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
         }
         let movedFar = lastGeocodedLocation.map { fix.distance(from: $0) >= 350 } ?? true
         let reduced = manager.accuracyAuthorization == .reducedAccuracy
-        location = RequestLocation(latitude: fix.coordinate.latitude, longitude: fix.coordinate.longitude, precision: .coarse)
+        let device = RequestLocation(latitude: fix.coordinate.latitude, longitude: fix.coordinate.longitude, precision: .coarse)
+        location = device
         fixSequence += 1
         fixedAt = fix.timestamp
         label = reduced ? "Approximate area (Precise Location is off)" : "Current approximate location"
@@ -295,9 +311,12 @@ final class RequestLocationModel: NSObject, ObservableObject, @preconcurrency CL
         lastGeocodedLocation = fix
         let current = generation
         geocoder.cancelGeocode()
+        // Apple receives the rounded point, never the exact fix.
+        let coarse = device.coarsened
+        let approximate = CLLocation(latitude: coarse.latitude, longitude: coarse.longitude)
         Task { [weak self] in
             guard let self else { return }
-            if let placemark = try? await self.geocoder.reverseGeocodeLocation(fix).first,
+            if let placemark = try? await self.geocoder.reverseGeocodeLocation(approximate).first,
                self.generation == current {
                 let city = [placemark.locality, placemark.administrativeArea]
                     .compactMap { $0 }
@@ -394,7 +413,7 @@ final class AddressAutocompleteModel: NSObject, ObservableObject, MKLocalSearchC
             completer.cancel()
             return
         }
-        if let near, near.isValid {
+        if let near = near?.coarsened, near.isValid {
             let center = CLLocationCoordinate2D(latitude: near.latitude, longitude: near.longitude)
             completer.region = MKCoordinateRegion(center: center, latitudinalMeters: 40_000, longitudinalMeters: 40_000)
         }

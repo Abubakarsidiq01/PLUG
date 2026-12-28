@@ -12,7 +12,7 @@ export default function Privacy() {
   return (
     <LegalPage
       title="Privacy Policy"
-      updated="Draft dated September 30, 2026. Place search and Live Checks update added December 19, 2026."
+      updated="Draft dated September 30, 2026. Place search and Live Checks update added December 28, 2026."
       sections={legal.privacy.sections}
     />
   );

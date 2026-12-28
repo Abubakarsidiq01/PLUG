@@ -21,7 +21,7 @@ struct AskView: View {
     @State var comparingOffers = false
     @State var offerOrder = OfferOrder.soonest
     @State var showArea = false
-    /// Loaded only to match the composer's suggestions; Home does not list places.
+    /// Loaded only to match the composer's suggestions; Home does not list PLUG places.
     @State var directory: [LivePlace] = []
     @State var liveSelection: LiveSelection?
     @State var selectedOffer: ServiceOffer?
@@ -39,10 +39,15 @@ struct AskView: View {
     let service: RequestServing
 
     var isGuest: Bool = false
+    /// Opens the Places tab on Home's search area.
+    let onSeeAllPlaces: (RequestLocationModel) -> Void
     let onProviderChange: (ProviderProfile) -> Void
 
     init(model: RequestModel, provider: ProviderProfile?, service: RequestServing,
-         showingBooking: Bool = false, isGuest: Bool = false, onProviderChange: @escaping (ProviderProfile) -> Void) {
+         showingBooking: Bool = false, isGuest: Bool = false,
+         onSeeAllPlaces: @escaping (RequestLocationModel) -> Void = { _ in },
+         onProviderChange: @escaping (ProviderProfile) -> Void) {
+        self.onSeeAllPlaces = onSeeAllPlaces
         self.model = model
         self.showingBooking = showingBooking
         self.provider = provider
@@ -59,9 +64,11 @@ struct AskView: View {
     @State var pendingAsk: String?
     enum AskSheet: Identifiable {
         case examples(title: String, asks: [String])
+        case nearby(NearbyPlace)
         var id: String {
             switch self {
             case .examples(let title, _): return title
+            case .nearby(let place): return "nearby-\(place.name)-\(place.street ?? "")"
             }
         }
     }
@@ -136,6 +143,19 @@ struct AskView: View {
                 switch shown {
                 case .examples(let title, let asks):
                     ExampleAskSheet(title: title, asks: asks) { pendingAsk = $0 }
+                case .nearby(let place):
+                    NavigationStack {
+                        KnowBeforeQuestion(place: place.label, mapItem: place.mapItem) {
+                            pendingAsk = $0
+                            sheet = nil
+                        }
+                        .modifier(FlatToolbarButton(label: "Close", showsTitle: true, placement: .topBarLeading,
+                                                    id: "sheet-close") { sheet = nil })
+                    }
+                    .tint(PlugTokens.Color.brandGreen)
+                    .presentationDetents([.large])
+                    .presentationBackground(PlugTokens.Color.paper)
+                    .presentationCornerRadius(PlugShape.sheet)
                 }
             }
         }
@@ -224,10 +244,63 @@ struct AskView: View {
         }
     }
 
-    /// PLUG on cream.
+    /// PLUG on cream, with the search area beside it, or under it when large text does not fit.
+    /// A running request keeps the area it was sent with, so the button is not offered then.
     var masthead: some View {
-        PlugLogotype(size: 32)
-            .padding(.top, PlugTokens.Space.s1)
+        Group {
+            if stillAsking {
+                PlugLogotype(size: 32)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
+                        PlugLogotype(size: 32)
+                        Spacer(minLength: PlugTokens.Space.s2)
+                        areaChip(lines: 1)
+                    }
+                    VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
+                        PlugLogotype(size: 32)
+                        areaChip(lines: 3)
+                    }
+                }
+            }
+        }
+        .padding(.top, PlugTokens.Space.s1)
+    }
+
+    var areaLabel: String {
+        if !location.isStale() {
+            if let area = location.areaName, !area.isEmpty { return area }
+            if location.fixedAt == nil, let label = location.label, !label.isEmpty { return label }
+        }
+        return location.fixedAt == nil ? "Set location" : "Near me"
+    }
+
+    private func areaChip(lines: Int) -> some View {
+        let shape = RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous)
+        return Button { showArea = true } label: {
+            HStack(spacing: PlugTokens.Space.s2) {
+                Image(systemName: "location.fill").font(.caption)
+                    .foregroundStyle(PlugTokens.Color.brandGreen).accessibilityHidden(true)
+                Text(areaLabel).plugText(.label).fontWeight(.medium)
+                    .foregroundStyle(PlugTokens.Color.ink900)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(lines)
+                    .fixedSize(horizontal: lines == 1, vertical: true)
+                Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+                    .foregroundStyle(PlugTokens.Color.ink600).accessibilityHidden(true)
+            }
+            .padding(.horizontal, PlugTokens.Space.s3)
+            .frame(minHeight: PlugTokens.minTouchTarget - 6)
+            .background(PlugTokens.Color.sunk, in: shape)
+            .overlay(shape.strokeBorder(PlugTokens.Color.ruleControl, lineWidth: PlugShape.rule))
+            .frame(minHeight: PlugTokens.minTouchTarget)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PlugPressStyle())
+        .disabled(sending)
+        .accessibilityLabel("Search area: \(areaLabel)")
+        .accessibilityHint("Opens the search area")
+        .accessibilityIdentifier("home-area")
     }
 
     var homeTitle: some View {

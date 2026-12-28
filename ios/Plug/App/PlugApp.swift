@@ -182,7 +182,8 @@ struct RootView: View {
             Group {
                 if environment.requestsEnabled {
                     AskView(model: requestModel, provider: provider?.userId == session.account.userId ? provider : nil,
-                            service: requests, isGuest: session.account.isGuest) { provider = $0 }
+                            service: requests, isGuest: session.account.isGuest,
+                            onSeeAllPlaces: { openPlaces(near: $0) }) { provider = $0 }
                         .id(session.account.userId)
                 } else {
                     foundationPage("Ask", detail: "Requests aren’t available right now.")
@@ -190,10 +191,9 @@ struct RootView: View {
             }
             .plugTab("Ask")
             if environment.liveChecksEnabled {
-                KnowBeforeSheet(location: scoutLocation, liveService: requests) { question in
+                KnowBeforeSheet(location: scoutLocation, liveService: requests, askRunning: requestModel.isBusy) { question in
                     // The Ask screen sends it through its own ask(): location prompt and text errors included.
-                    requestModel.text = question
-                    requestModel.pendingSubmit = true
+                    requestModel.sendFromPlaces(question)
                     selectedTab = "Ask"
                 }
                 .id("now-" + session.account.userId)
@@ -241,6 +241,20 @@ struct RootView: View {
     }
 
     private func select(_ tab: String) { selectedTab = tab }
+
+    /// Opens Places on the area Home shows: a chosen address is copied; for a device area, Places
+    /// takes its own fix unless it already has a fresh one. This link never raises a location prompt.
+    private func openPlaces(near area: RequestLocationModel) {
+        if let chosen = area.location {
+            if area.fixedAt == nil, let label = area.label {
+                scoutLocation.setResolvedLocation(label: label, latitude: chosen.latitude, longitude: chosen.longitude,
+                                                  areaName: area.areaName)
+            } else if !scoutLocation.followsDeviceLocation || scoutLocation.location == nil || scoutLocation.isStale() {
+                scoutLocation.useDeviceLocation(prompting: false)
+            }
+        }
+        select("Places")
+    }
 
     /// The active tab uses the filled symbol, brand color, and a crisp 2pt top indicator.
     private var navigationBar: some View {

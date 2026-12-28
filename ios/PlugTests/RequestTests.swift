@@ -348,6 +348,12 @@ final class RequestTests: XCTestCase {
         XCTAssertEqual(PlaceSearch.maxMetres, 10_000)
     }
 
+    func testPlaceSearchSendsOnlyARoundedCentre() {
+        let centre = PlaceSearch.searchCentre(RequestLocation(latitude: 32.5284912, longitude: -92.7148234, precision: .coarse))
+        XCTAssertEqual(centre.latitude, 32.528, accuracy: 1e-9)
+        XCTAssertEqual(centre.longitude, -92.715, accuracy: 1e-9)
+    }
+
     func testAskingPlaceQuestionPollsWithoutInventingAnswers() async throws {
         let service = StubRequests()
         var json = try object("asks.create", "place-question")
@@ -393,6 +399,39 @@ final class RequestTests: XCTestCase {
         XCTAssertTrue(model.isCached)
         XCTAssertNotNil(model.errorMessage)
         XCTAssertEqual(model.placeQuestion, result.placeQuestion)
+    }
+
+    func testPlacesQuestionIsNeverDroppedByAnEarlierAsk() async throws {
+        for status in ["asking", "unknown"] {
+            let service = StubRequests()
+            var json = try object("asks.create", "place-question")
+            var place = try XCTUnwrap(json["place_question"] as? [String: Any])
+            place["status"] = status
+            place["answer"] = NSNull()
+            json["place_question"] = place
+            let result = try PlugJSON.decoder.decode(AskResult.self, from: JSONSerialization.data(withJSONObject: json))
+            var sent: [String] = []
+            service.onAsk = { body, _ in sent.append(body.text); return result }
+            let model = RequestModel(service: service)
+            model.setActive(false)
+            model.text = "Is the DMV busy?"
+            await model.submit(location: location)
+            XCTAssertEqual(model.hasActiveAsk, status == "asking")
+
+            model.sendFromPlaces("How long is the line?")
+            if status == "asking" {
+                // Refused up front: the Places page keeps the question and says why.
+                XCTAssertTrue(model.isBusy)
+                XCTAssertFalse(model.pendingSubmit)
+                XCTAssertEqual(model.text, "Is the DMV busy?")
+            } else {
+                // Nothing is left for the Home tab to refresh, so the send is not dropped.
+                XCTAssertTrue(model.pendingSubmit)
+                XCTAssertFalse(model.hasAsk)
+                await model.submit(location: location)
+                XCTAssertEqual(sent, ["Is the DMV busy?", "How long is the line?"])
+            }
+        }
     }
 
     func testMalformedPlaceProgressCannotBecomeVisible() throws {
