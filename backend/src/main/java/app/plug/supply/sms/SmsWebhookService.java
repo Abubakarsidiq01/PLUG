@@ -69,8 +69,9 @@ public class SmsWebhookService {
                 record(known.isEmpty() ? null : known.getFirst(), "duplicate", now, fromLast2, null, null);
                 return "duplicate";
             }
+            // NO KEY: a plain FOR UPDATE blocks foreign key checks when a text is queued, which deadlocks with request writers.
             var rows = jdbc.queryForList("SELECT id, consent_state, consent_version, phone_last2, time_zone, place_id, paused_until <= ? AS elapsed"
-                    + " FROM suppliers WHERE phone_hash=? FOR UPDATE", now, phoneHash);
+                    + " FROM suppliers WHERE phone_hash=? FOR NO KEY UPDATE", now, phoneHash);
             Map<String, Object> supplier = rows.isEmpty() ? null : new HashMap<>(rows.getFirst());
             String id = supplier == null ? null : (String) supplier.get("id");
             if (supplier != null && Boolean.TRUE.equals(supplier.get("elapsed"))) {
@@ -181,7 +182,7 @@ public class SmsWebhookService {
         switch (parsed.result()) {
             case "confirm" -> {
                 Instant available = res.get("available_at") == null ? null : ((Timestamp) res.get("available_at")).toInstant();
-                // The supplier row is already locked FOR UPDATE in inbound(), serializing cross-request confirms.
+                // The supplier row is already locked in inbound(), serializing cross-request confirms.
                 if (available != null && !available.isAfter(now.toInstant())) {
                     return handleNoOpenContext(id, fromLast2, now);
                 }

@@ -302,6 +302,79 @@ class TrustScoreTest {
         }
     }
 
+    private void waitingOnLocks(int sessions) {
+        org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(10)).until(() -> jdbc.queryForObject(
+                "SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted"
+                + " AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname=current_database())", Integer.class) == sessions);
+    }
+
+    /// Two dispatchers, as with two servers. The block must not hold the blocker's profile while it waits
+    /// for a request: the first dispatcher holds q and wants the blocker, the second holds the pair's
+    /// request and wants q. The held profile m stops the first dispatcher between q and the blocker.
+    @Test void blockingDoesNotDeadlockWithTwoDispatchers() throws Exception {
+        var byId = new java.util.HashMap<String, JsonNode>();
+        for (int n = 0; n < 3; n++) {
+            var account = guest();
+            byId.put(userId(account), account);
+        }
+        // Dispatch locks profiles in database id order: q, then m, then the blocker.
+        var order = jdbc.queryForList("SELECT id FROM users WHERE id=ANY(?) ORDER BY id", String.class,
+                (Object) byId.keySet().toArray(String[]::new));
+        var blocker = byId.get(order.get(2));
+        provide(blocker);
+        Ask pair = ask();
+        String path = "/v1/me/blocks/" + matchId(pair.id(), blocker);
+        provide(byId.get(order.get(0)));
+        provide(byId.get(order.get(1)));
+        // The pair's request is due its second wave. The new one was never checked, so it is dispatched first.
+        CLOCK.now = CLOCK.now.plusSeconds(121);
+        unworked();
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(3)) {
+            var calls = new TransactionTemplate(transactions).execute(ignored -> {
+                jdbc.queryForList("SELECT user_id FROM provider_profiles WHERE user_id=? FOR NO KEY UPDATE", order.get(1));
+                var first = pool.submit(service::workOnce);
+                waitingOnLocks(1);
+                var second = pool.submit(service::workOnce);
+                waitingOnLocks(2);
+                var block = pool.submit(() -> putAccount(blocker, path, "{\"blocked\":true,\"revision\":1}", key())
+                        .andExpect(status().isOk()));
+                waitingOnLocks(3);
+                return List.<java.util.concurrent.Future<?>>of(first, second, block);
+            });
+            for (var call : calls) assertThat(call).succeedsWithin(Duration.ofSeconds(5));
+        }
+    }
+
+    /// Foreign key checks take KEY SHARE on the account. Blocking them can deadlock with the worker.
+    private void assertOnlyWritersWait(String user, Runnable locks) {
+        var second = new TransactionTemplate(transactions);
+        second.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        new TransactionTemplate(transactions).executeWithoutResult(held -> {
+            locks.run();
+            second.executeWithoutResult(ignored -> {
+                String lock = "SELECT id FROM users WHERE id=? FOR ";
+                assertThat(jdbc.queryForList(lock + "NO KEY UPDATE SKIP LOCKED", user)).as("a writer waits").isEmpty();
+                assertThat(jdbc.queryForList(lock + "KEY SHARE SKIP LOCKED", user)).as("a foreign key check passes").hasSize(1);
+            });
+        });
+    }
+
+    @Test void standingLockDoesNotBlockForeignKeyChecks() throws Exception {
+        var owner = staffMember("owner", true);
+        var provider = guest();
+        provide(provider);
+        assertOnlyWritersWait(userId(provider),
+                () -> providers.setStanding(owner, userId(provider), "suspended", "Under review."));
+    }
+
+    @Test void licenceLockDoesNotBlockForeignKeyChecks() throws Exception {
+        var owner = staffMember("owner", true);
+        var provider = guest();
+        provide(provider);
+        assertOnlyWritersWait(userId(provider),
+                () -> providers.setLicenceVerified(owner, userId(provider), false, "Under review."));
+    }
+
     @Autowired ReputationLedger ledger;
 
     private String syntheticCompletion(String provider, String customer) {
