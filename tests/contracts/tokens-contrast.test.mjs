@@ -29,7 +29,7 @@ const TEXT = [
   ]),
 ];
 const NON_TEXT = [
-  ["rule.control", "card"], ["rule.control", "paper"], ["ink.900", "paper"],
+  ["rule.control", "card"], ["rule.control", "paper"],
   ["ink.400", "paper"], ["ink.400", "card"], ["brand.brass", "paper"],
 ];
 

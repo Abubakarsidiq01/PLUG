@@ -605,7 +605,6 @@ final class RequestTests: XCTestCase {
         XCTAssertEqual(keys.count, 2)
         XCTAssertNotEqual(keys.first, keys.last)
         XCTAssertTrue(model.hasActiveAsk)
-        XCTAssertTrue(model.hasActiveAsk)
     }
 
     func testBusinessDetailsRoundTripAndUnsafeLinksStayInert() throws {
