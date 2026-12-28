@@ -2689,7 +2689,8 @@ paths:
       summary: Say "I can help", free or with your own price (0.14.0, approved)
       description: >
         A neighbor reply is not an Offer: never ranked, never booked, never a truth label.
-        One reply per helper per ask. The same key and body replay the original 201.
+        One reply per helper per ask. The same key and body replay the original 201; the same
+        key with a different body is 409 conflict with details[0].code `idempotency_key_reused`.
         409 details[0].code is request_closed (the ask expired, was canceled or its request
         closed; an expired or closed ask is 409, never 404) or already_replied. An ask that is
         not this caller's or is malformed is 404.
@@ -2830,9 +2831,12 @@ paths:
         flag off, a malformed id, a caller who is not one of the two parties, a reply that is
         not accepted, and a block in either direction. A guest account or a suspended sender is
         403. While `plug.neighbors.enabled` is off this route is 404, whatever the caller sends.
-        The same key and body replay the original 201. After either party closes the thread, or
-        7 days after the reply was accepted, sending is 409 conflict with details[0].code
-        `messages_closed` (the booking token). Validation failures are 400 validation_failed,
+        The same key and body replay the original 201; the same key with a different body is
+        409 conflict with details[0].code `idempotency_key_reused`. After either party closes
+        the thread, or 7 days after the reply was accepted, or if the helper turns helping off or
+        either party is suspended after accept, the thread counts as closed (`closed: true`) and
+        sending is 409 conflict with details[0].code `messages_closed` (the booking token);
+        reading stays allowed until the purge, not 404. Validation failures are 400 validation_failed,
         field `body`: code `invalid` for length or control characters, code `contact_details`
         for phone numbers, links or handles (the same filter as reply notes). Limits: 10 sends
         per minute per caller and 50 per sender per thread per rolling 24 hours, then 429
@@ -2870,7 +2874,9 @@ paths:
       summary: Close the message thread of an accepted neighbor reply (0.15.0, approved)
       description: >
         Either party may close. Closing an already closed thread is 204 again. After close
-        neither party can send (409 `messages_closed`); reading stays allowed until the purge.
+        neither party can send (409 `messages_closed`); reading stays allowed until the purge. The
+        thread also counts as closed if the helper turns helping off or either party is suspended
+        after accept.
         A uniform 404 covers the flag off, a malformed id, a caller who is not one of the two
         parties, a reply that is not accepted, and a block in either direction. A guest account
         is 403. While `plug.neighbors.enabled` is off this route is 404, whatever the caller sends.
@@ -3292,8 +3298,9 @@ components:
           type: string
           pattern: '^[A-Z]{1,3}$'
           description: >
-            Absent until the asker accepts the reply. Once accepted these are the helper's Scout
-            initials, and they may still be absent when the helper has none.
+            Absent from the asker's view until the asker accepts the reply. The helper's own reply
+            response may include the helper's own initials. Once accepted they are the helper's
+            Scout initials and may be absent.
         distance_m: { type: integer, minimum: 500, maximum: 3500, multipleOf: 500, description: Same fuzzing as NeighborAsk.distance_m. }
         price_cents: { oneOf: [{ type: integer, minimum: 1, maximum: 500000 }, { type: 'null' }] }
         currency: { type: string, const: USD }

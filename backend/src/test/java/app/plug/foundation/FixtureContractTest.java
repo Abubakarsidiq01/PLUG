@@ -101,7 +101,9 @@ class FixtureContractTest {
             Map.entry("neighbors.listAsks", "NeighborAskList"),
             Map.entry("neighbors.reply", "NeighborReply"),
             Map.entry("requests.neighbor-accept", "NeighborReply"),
-            Map.entry("requests.neighbor-replies", "NeighborReplyList"));
+            Map.entry("requests.neighbor-replies", "NeighborReplyList"),
+            Map.entry("neighbors.messages", "NeighborMessageList"),
+            Map.entry("neighbors.sendMessage", "NeighborMessage"));
 
     @Test
     void everyFixtureMatchesItsSchema() throws Exception {
