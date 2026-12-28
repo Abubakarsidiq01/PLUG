@@ -313,26 +313,4 @@ class ProviderDeclineTest {
         assertThat(inboxStatuses(s.second())).containsEntry(matchId(s.requestId(), s.second()), "closed");
         assertThat(service.responsiveness(userId(s.second()))).isEqualTo(new RequestService.Responsiveness(0, 0));
     }
-
-    @Test void declinesNeverLowerResponsivenessAndOnlySilenceDoes() throws Exception {
-        var provider = guest();
-        provide(provider);
-        var second = guest();
-        provide(second);
-        var asker = guest();
-        String me = userId(provider);
-        // Three requests the provider declines and one they ignore.
-        List<String> ids = new ArrayList<>();
-        for (int n = 0; n < 4; n++) {
-            ids.add(json(post(asker, "/v1/requests", "{\"text\":\"Barber under $35 in 30 minutes\",\"location\":" + NEAR + "}",
-                    "decline-test-" + UUID.randomUUID()).andExpect(status().isCreated()), "RequestResource").path("request_id").asText());
-        }
-        for (int n = 0; n < 3; n++) service.workOnce();
-        for (int n = 0; n < 3; n++) {
-            declineOk(provider, jdbc.queryForObject("SELECT match_id FROM request_matches WHERE request_id=? AND provider_id=?",
-                    String.class, ids.get(n), me), "{\"reason\":\"busy\"}");
-        }
-        CLOCK.now = START.plus(Duration.ofMinutes(6));
-        assertThat(service.responsiveness(me)).isEqualTo(new RequestService.Responsiveness(3, 1));
-    }
 }

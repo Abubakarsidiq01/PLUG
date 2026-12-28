@@ -74,7 +74,7 @@ if [ "${PLUG_SKIP_BUILD:-}" != 1 ]; then
         || { grep -E 'error:' "${TMPDIR:-/tmp}/plug-smoke-build.log" | head -8 >&2; echo 'Build failed.' >&2; exit 1; }
 fi
 
-tests='testProviderInboxSendsAnOfferAndConfirmsABooking testLiveCheckStartAndStop testScoutQuestionAndCredit testChoosingAnOfferWaitsForTheProviderThenConfirms
+tests='testProviderInboxSendsAnOfferAndConfirmsABooking testRunningCheckIsSetAsideFromAskAndResumedFromPlaces testScoutQuestionAndCredit testChoosingAnOfferWaitsForTheProviderThenConfirms
 testProviderConfirmsWhileWithdrawingDoesNotCancel testLiveCheckUnknownBeforeWeb testComparePlacesWithoutInvitingScouts testReleasedReservationReturnsToTheOtherOffers'
 [ "$(echo "$sims" | wc -w | tr -d ' ')" = 2 ] || tests=$(echo "$tests" | tr '\n' ' ')
 index=0

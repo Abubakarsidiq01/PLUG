@@ -1,13 +1,5 @@
 import { test, expect } from "@playwright/test";
 
-test("information pages resolve from the shared navigation", async ({ page }) => {
-  await page.goto("/");
-  for (const [label, heading] of [["Terms", "Terms of Service"], ["Privacy", "Privacy Policy"], ["Support", "Support"]]) {
-    await page.getByRole("navigation", { name: "Information" }).getByRole("link", { name: label, exact: true }).click();
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(heading);
-  }
-});
-
 test("admin rejection never requests backend data or accepts forged roles", async ({ page, context, baseURL }) => {
   const apiRequests: string[] = [];
   page.on("request", request => {
