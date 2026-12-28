@@ -10,11 +10,41 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '0 9 * * 1'
 permissions:
   contents: read
+# A new push cancels the PR's older run. Other events are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          PATTERN: '^(docs/onboarding/windows|tools/bruno/|backend/gradlew\.bat|backend/gradle/|package\.json|pnpm-lock|pnpm-workspace|\.github/workflows/windows-onboarding-check\.yml$)'
+        run: |
+          run=true
+          if [ "$EVENT" = pull_request ]; then
+            files=$(git diff --name-only --no-renames "$BASE...$HEAD")
+            grep -qE "$PATTERN" <<<"$files" || run=false
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
   validate:
     name: Windows onboarding
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -40,21 +70,9 @@ jobs:
           npm audit --prefix tools/bruno --json | node tools/bruno/audit-gate.cjs
           if ($LASTEXITCODE -ne 0) { throw "Bruno dependency audit failed" }
 
-      - name: Web install + build (steps 4-5)
-        run: |
-          pnpm install --frozen-lockfile
-          if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed" }
-          pnpm test:contracts
-          if ($LASTEXITCODE -ne 0) { throw "Fixture and dataset checks failed" }
-          pnpm --filter @plug/web build
-          if ($LASTEXITCODE -ne 0) { throw "Web build failed" }
-
-      - name: Playwright (step 5)
-        # web/playwright.config.ts's mobile/tablet projects use device presets
-        # backed by webkit, not chromium — both are needed, matching web.yml.
-        run: |
-          pnpm --filter @plug/web exec playwright install --with-deps chromium webkit
-          pnpm --filter @plug/web test:e2e
+      # Contract, web build and Playwright checks run in web.yml; only the install is Windows-specific here.
+      - name: Web install (step 4)
+        run: pnpm install --frozen-lockfile
 
       # A fresh runner downloads Gradle and every dependency and compiles before bootRun
       # can serve anything. Doing that here, outside the health wait, keeps the wait about
@@ -126,9 +144,3 @@ jobs:
             bootrun.log
             bootrun-err.log
             bruno-results.json
-
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: windows-playwright-report
-          path: web/playwright-report/
