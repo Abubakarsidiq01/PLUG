@@ -192,7 +192,7 @@ public class NeighborMessageController {
         JsonNode body = json.get("body");
         if (body == null || !body.isTextual() || body.asText().length() > 2000) throw invalid;
         String text = Normalizer.normalize(body.asText(), Normalizer.Form.NFKC);
-        if (text.isBlank() || text.codePointCount(0, text.length()) > 500 || NeighborAskController.HIDDEN.matcher(text).find()) throw invalid;
+        if (text.isBlank() || text.codePointCount(0, text.length()) > 500 || NeighborAskController.hidden(text)) throw invalid;
         if (ContactFilter.hasContactDetails(text)) throw contact();
         return text;
     }

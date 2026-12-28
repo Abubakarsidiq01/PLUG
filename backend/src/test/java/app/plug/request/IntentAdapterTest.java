@@ -217,11 +217,21 @@ class IntentAdapterTest {
         try (var adapter = adapter((text, now, zone, deadline) -> flagged).withCustomSkills(skills)) {
             assertThatThrownBy(() -> adapter.classify("Teach my roommate a lesson he will not forget", HERE, "America/Chicago",
                     "usr_asker")).isInstanceOf(IntentAdapter.Refused.class).hasMessage("model_flagged");
-            // An explicit, already chosen skill was judged when the ask was made.
+            // The clarification answer path (no requester id): the ask was judged when it was made.
             assertThat(adapter.extract(new Create("Barber", "barber", null, null, null, null, HERE, null)).constraints()
                     .category()).isEqualTo("barber");
         }
         assertThat(registered).containsExactly("Bring dead iphones back");
+    }
+
+    @Test void aClientCategoryDoesNotSkipTheModelRefusal() {
+        String flagged = "{\"ask_type\":\"service_request\",\"skill_tags\":[],\"place_name\":null,\"budget_cents\":null,"
+                + "\"needed_by\":null,\"max_distance_m\":null,\"service_label\":null,\"restricted\":true}";
+        try (var adapter = adapter((text, now, zone, deadline) -> flagged)) {
+            var input = new Create("Teach my roommate a lesson he will not forget", "handyman", null, null, null, null, HERE, null);
+            assertThatThrownBy(() -> adapter.extract(input, "usr_asker")).isInstanceOfSatisfying(IntentAdapter.Refused.class,
+                    refused -> assertThat(refused.rule()).isEqualTo("model_flagged"));
+        }
     }
 
     @Test void skillTagsComeOnlyFromTheVocabulary() {

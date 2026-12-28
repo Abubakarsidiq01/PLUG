@@ -324,6 +324,15 @@ class NeighborMessageDatabaseTest {
         sent(pair.asker(), pair.replyId(), "a".repeat(500));
     }
 
+    /// R5: the joiner inside one emoji is not a hidden character; the text comes back unchanged.
+    @Test
+    void joinedEmojiIsAccepted() throws Exception {
+        var pair = accepted();
+        String text = "On my way \uD83D\uDC69\u200D\uD83D\uDD27"; // woman mechanic
+        assertThat(sent(pair.helper(), pair.replyId(), text).get("body").asText()).isEqualTo(text);
+        assertThat(thread(pair.asker(), pair.replyId(), null).at("/items/0/body").asText()).isEqualTo(text);
+    }
+
     /// R6: messages go with the ask in the 30-day purge.
     @Test
     void purgeRemovesMessagesWithTheAsk() throws Exception {
