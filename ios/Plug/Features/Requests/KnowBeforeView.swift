@@ -86,13 +86,20 @@ final class PlaceSearch: ObservableObject {
         places.filter { ($0.metres ?? .greatestFiniteMagnitude) <= limit }
     }
 
+    /// The only centre Apple Maps receives: rounded, like the location sent with an ask.
+    nonisolated static func searchCentre(_ near: RequestLocation) -> CLLocationCoordinate2D {
+        let coarse = near.coarsened
+        return CLLocationCoordinate2D(latitude: coarse.latitude, longitude: coarse.longitude)
+    }
+
     func load(near: RequestLocation?, only: MKPointOfInterestCategory? = nil) async {
         generation += 1
         let current = generation
+        // Unrounded, for the distances worked out on the phone.
         let centre = near.map { CLLocation(latitude: $0.latitude, longitude: $0.longitude) }
         let search: MKLocalSearch
-        if let centre {
-            let request = MKLocalPointsOfInterestRequest(center: centre.coordinate, radius: 2_000)
+        if let near {
+            let request = MKLocalPointsOfInterestRequest(center: Self.searchCentre(near), radius: 2_000)
             request.pointOfInterestFilter = MKPointOfInterestFilter(including: only.map { [$0] } ?? Self.categories.map(\.0))
             search = MKLocalSearch(request: request)
         } else {
@@ -133,13 +140,16 @@ final class PlaceSearch: ObservableObject {
 struct KnowBeforeSheet: View {
     @ObservedObject var location: RequestLocationModel
     var liveService: RequestService? = nil
+    /// One ask runs at a time; until it ends, a question stays on its page instead of being sent.
+    var askRunning = false
     var initialQuery = ""
     @State private var directory: [LivePlace] = []
     @State private var directoryFailed = false
     @State private var selectedItem: MKMapItem?
     @State private var member = false
     @State private var memberKnown = false
-    let onSend: (String) -> Void
+    /// Returns false when the question was refused, so its page stays open.
+    let onSend: (String) -> Bool
     @StateObject private var search = PlaceSearch()
     @State private var query = ""
     @State private var place: String?
@@ -165,7 +175,7 @@ struct KnowBeforeSheet: View {
                             let item = match.place
                             NavigationLink {
                                 LiveChecksView(service: liveService, location: location,
-                                               selection: match, onOther: onSend, resumesRunningCheck: true)
+                                               selection: match, onOther: askRunning ? nil : { _ = onSend($0) }, resumesRunningCheck: true)
                             } label: {
                                 HStack {
                                     SymbolTile(name: PlaceKind.resolve(item.name).rawValue)
@@ -199,9 +209,8 @@ struct KnowBeforeSheet: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $place) { chosen in
-                KnowBeforeQuestion(place: chosen, mapItem: selectedItem) { question in
-                    place = nil
-                    onSend(question)
+                KnowBeforeQuestion(place: chosen, mapItem: selectedItem, askRunning: askRunning) { question in
+                    if onSend(question) { place = nil }
                 }
             }
             .task { await loadDirectory() }
@@ -382,7 +391,8 @@ struct KnowBeforeSheet: View {
                 VStack(spacing: 0) {
                     PlugDivider()
                     ForEach(Array(nearbyMatches.enumerated()), id: \.offset) { index, item in
-                        placeRow(item).accessibilityIdentifier("kbg-place-\(index)")
+                        NearbyPlaceRow(item: item) { selectedItem = item.mapItem; place = item.label }
+                            .accessibilityIdentifier("kbg-place-\(index)")
                         PlugDivider()
                     }
                 }
@@ -422,16 +432,26 @@ struct KnowBeforeSheet: View {
                 } else {
                     caption("To browse nearby places, share your approximate location with Apple Maps.")
                 }
-                Button("Show places near me") { location.useDeviceLocation() }
-                    .buttonStyle(PlugButtonStyle(kind: .secondary, fullWidth: false))
-                    .accessibilityIdentifier("kbg-use-location")
+                if !location.accessOff {
+                    Button("Show places near me") { location.useDeviceLocation() }
+                        .buttonStyle(PlugButtonStyle(kind: .secondary, fullWidth: false))
+                        .accessibilityIdentifier("kbg-use-location")
+                }
             }
         }
         .padding(.top, PlugTokens.Space.s1)
     }
 
-    private func placeRow(_ item: NearbyPlace) -> some View {
-        Button { selectedItem = item.mapItem; place = item.label } label: {
+    private var chevron: some View { PlaceChevron() }
+}
+
+/// One Apple Maps place, shared by Home and the Places tab.
+struct NearbyPlaceRow: View {
+    let item: NearbyPlace
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
             HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
                 SymbolTile(name: PlaceKind.resolve(item.name, category: item.category).rawValue)
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
@@ -443,7 +463,7 @@ struct KnowBeforeSheet: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                chevron
+                PlaceChevron()
             }
             .multilineTextAlignment(.leading)
             .padding(.vertical, PlugTokens.Space.s4)
@@ -453,8 +473,12 @@ struct KnowBeforeSheet: View {
         .buttonStyle(PlugPressStyle())
         .foregroundStyle(PlugTokens.Color.ink900)
     }
+}
 
-    private var chevron: some View {
+private struct PlaceChevron: View {
+    @ScaledMetric(relativeTo: .body) private var glyph: CGFloat = 14
+
+    var body: some View {
         Image(systemName: "chevron.right").font(.system(size: min(glyph, PlugTokens.Layout.iconMax), weight: .medium))
             .foregroundStyle(PlugTokens.Color.brandGreen).accessibilityHidden(true)
     }
@@ -465,6 +489,7 @@ struct KnowBeforeQuestion: View {
     let place: String
     let mapItem: MKMapItem?
     var customOnly = false
+    var askRunning = false
     let onSend: (String) -> Void
     @State private var topic: KnowBefore.Topic?
     @State private var other = ""
@@ -501,8 +526,9 @@ struct KnowBeforeQuestion: View {
             VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
                 Button { if let question { onSend(question) } } label: { Text("Ask people nearby") }
                     .buttonStyle(PlugButtonStyle(kind: .primary))
-                    .disabled(question == nil)
+                    .disabled(question == nil || askRunning)
                     .accessibilityIdentifier("kbg-send")
+                if askRunning { caption("Your ask is running. You can send this when it ends.") }
                 caption(KnowBeforeCopy.howItWorks)
                 caption(KnowBeforeCopy.location)
             }

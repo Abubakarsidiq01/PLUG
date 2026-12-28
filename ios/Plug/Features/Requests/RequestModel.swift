@@ -21,6 +21,21 @@ final class RequestModel: ObservableObject {
     /// Set by the Places tab: the Ask screen sends the current text through its own ask() once.
     @Published var pendingSubmit = false
 
+    /// submit() would drop a new ask now, so Places keeps the question on its own page instead.
+    var isBusy: Bool { isWorking || hasActiveAsk }
+
+    /// A finished ask is cleared first: returning to Home refreshes a held one, and submit()
+    /// drops a send while that refresh is in flight. With none held, nothing is reset, so
+    /// resending the same question after a lost response keeps its idempotency key.
+    @discardableResult
+    func sendFromPlaces(_ question: String) -> Bool {
+        guard !isBusy else { return false }
+        if hasAsk { startAgain() }
+        text = question
+        pendingSubmit = true
+        return true
+    }
+
     var askedText: String { request?.text ?? placeQuestion?.text ?? text }
 
     var statusTitle: String {

@@ -1,3 +1,4 @@
+import CoreLocation
 import Combine
 import XCTest
 @testable import Plug
@@ -305,6 +306,19 @@ final class RequestTests: XCTestCase {
         XCTAssertFalse(RequestLocationModel().isStale())
     }
 
+    func testLeavingDuringALocationRequestEndsIt() {
+        let manager = NoFixLocationManager()
+        let location = RequestLocationModel(manager: manager)
+        location.useDeviceLocation()
+        XCTAssertTrue(location.isWorking)
+        XCTAssertEqual(manager.desiredAccuracy, kCLLocationAccuracyNearestTenMeters)
+        location.pauseFollowing()
+        XCTAssertFalse(location.isWorking)
+        XCTAssertNotNil(location.errorMessage)
+        XCTAssertEqual(manager.desiredAccuracy, kCLLocationAccuracyHundredMeters)
+        XCTAssertEqual(manager.distanceFilter, 500)
+    }
+
     func testKnowBeforeQuestionsAreExactAndStayWithinTheAskLimit() throws {
         let place = KnowBefore.placeName("H-E-B", street: "South Congress Avenue")
         XCTAssertEqual(place, "H-E-B on South Congress Avenue")
@@ -346,6 +360,12 @@ final class RequestTests: XCTestCase {
                                            place("other city", 1_200_000), place("no distance", nil)])
         XCTAssertEqual(kept.map(\.name), ["near", "edge"])
         XCTAssertEqual(PlaceSearch.maxMetres, 10_000)
+    }
+
+    func testPlaceSearchSendsOnlyARoundedCentre() {
+        let centre = PlaceSearch.searchCentre(RequestLocation(latitude: 32.5284912, longitude: -92.7148234, precision: .coarse))
+        XCTAssertEqual(centre.latitude, 32.528, accuracy: 1e-9)
+        XCTAssertEqual(centre.longitude, -92.715, accuracy: 1e-9)
     }
 
     func testAskingPlaceQuestionPollsWithoutInventingAnswers() async throws {
@@ -393,6 +413,55 @@ final class RequestTests: XCTestCase {
         XCTAssertTrue(model.isCached)
         XCTAssertNotNil(model.errorMessage)
         XCTAssertEqual(model.placeQuestion, result.placeQuestion)
+    }
+
+    func testPlacesQuestionIsNeverDroppedByAnEarlierAsk() async throws {
+        for status in ["asking", "unknown"] {
+            let service = StubRequests()
+            var json = try object("asks.create", "place-question")
+            var place = try XCTUnwrap(json["place_question"] as? [String: Any])
+            place["status"] = status
+            place["answer"] = NSNull()
+            json["place_question"] = place
+            let result = try PlugJSON.decoder.decode(AskResult.self, from: JSONSerialization.data(withJSONObject: json))
+            var sent: [String] = []
+            service.onAsk = { body, _ in sent.append(body.text); return result }
+            let model = RequestModel(service: service)
+            model.setActive(false)
+            model.text = "Is the DMV busy?"
+            await model.submit(location: location)
+            XCTAssertEqual(model.hasActiveAsk, status == "asking")
+
+            model.sendFromPlaces("How long is the line?")
+            if status == "asking" {
+                // Refused up front: the Places page keeps the question and says why.
+                XCTAssertTrue(model.isBusy)
+                XCTAssertFalse(model.pendingSubmit)
+                XCTAssertEqual(model.text, "Is the DMV busy?")
+            } else {
+                // Nothing is left for the Home tab to refresh, so the send is not dropped.
+                XCTAssertTrue(model.pendingSubmit)
+                XCTAssertFalse(model.hasAsk)
+                await model.submit(location: location)
+                XCTAssertEqual(sent, ["Is the DMV busy?", "How long is the line?"])
+            }
+        }
+    }
+
+    func testPlacesResendAfterLostResponseKeepsItsKey() async {
+        let service = StubRequests()
+        var keys: [String] = []
+        service.onAsk = { _, key in keys.append(key); throw URLError(.networkConnectionLost) }
+        let model = RequestModel(service: service)
+        for question in ["How long is the line?", "How long is the line?", "Is it open right now?"] {
+            model.sendFromPlaces(question)
+            XCTAssertTrue(model.pendingSubmit)
+            XCTAssertEqual(model.text, question)
+            await model.submit(location: location)
+        }
+        XCTAssertEqual(keys.count, 3)
+        XCTAssertEqual(keys[0], keys[1], "The server may hold the first ask, so a resend must replay it")
+        XCTAssertNotEqual(keys[1], keys[2])
     }
 
     func testMalformedPlaceProgressCannotBecomeVisible() throws {
@@ -2058,6 +2127,15 @@ final class RequestTests: XCTestCase {
         XCTAssertEqual(fetched, 1)
         XCTAssertEqual(first, 1)
     }
+}
+
+/// Location is allowed, but no fix ever arrives.
+private final class NoFixLocationManager: CLLocationManager {
+    override var authorizationStatus: CLAuthorizationStatus { .authorizedWhenInUse }
+    override var accuracyAuthorization: CLAccuracyAuthorization { .fullAccuracy }
+    override var location: CLLocation? { nil }
+    override func startUpdatingLocation() {}
+    override func stopUpdatingLocation() {}
 }
 
 @MainActor

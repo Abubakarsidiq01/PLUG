@@ -120,14 +120,18 @@ extension AskView {
                               || !model.canRetry || ((model.isWorking || location.isWorking) && !sending))
                     .allowsHitTesting(!sending)
                     .sensoryFeedback(.impact(weight: .medium), trigger: sending) { _, now in now }
-                if !model.text.isEmpty || textFocused || sending || location.errorMessage != nil {
+                // With nothing typed, the Near you section states a location error instead.
+                if composing || (location.errorMessage != nil && !showsPlaces) {
                     if let note = voice.message { caption(note) }
                     if showValidation, let error = model.textError { fieldError(error) }
                     locationNote
-                } else if location.isWorking { ProgressView() }
+                } else if location.isWorking && !showsPlaces { ProgressView() }
             }
         }
     }
+
+    /// The composer shows its own location note, errors included.
+    var composing: Bool { !model.text.isEmpty || textFocused || sending }
 
     /// The examples and places while nothing is being asked.
     var discovery: some View {
@@ -151,10 +155,22 @@ extension AskView {
                         }
                     }
                 }
+                if showsPlaces {
+                    HomeNearby(location: location, areaLabel: areaLabel,
+                               errorShownAbove: composing && location.location == nil,
+                               onSeeAll: { onSeeAllPlaces(location) }) { place in
+                        guard !model.isWorking else { return }
+                        voice.stop()
+                        sheet = .nearby(place)
+                    }
+                }
             }
         }
         .foregroundStyle(PlugTokens.Color.ink900)
     }
+
+    /// True when the Places tab exists, so See all has somewhere to go.
+    var showsPlaces: Bool { (service as? RequestService)?.client.environment.liveChecksEnabled == true }
 
     /// Each shortcut opens a sheet for review before sending.
     func categoryTile(_ category: (String, String, [String], String)) -> some View {
@@ -354,7 +370,124 @@ extension AskView {
             }
         } else {
             caption(location.isWorking ? "Finding your approximate location…"
-                    : "PLUG sends your approximate location only when you ask.")
+                    : "PLUG receives your approximate location only when you ask.")
+        }
+    }
+}
+
+/// Home's short list of the nearest places in the search area. The full list is the Places tab.
+struct HomeNearby: View {
+    @ObservedObject var location: RequestLocationModel
+    let areaLabel: String
+    /// The composer already states the location error.
+    let errorShownAbove: Bool
+    let onSeeAll: () -> Void
+    let onOpen: (NearbyPlace) -> Void
+    @StateObject private var search = PlaceSearch()
+    @State private var loaded: RequestLocation?
+    /// Set by a tap on the button, so VoiceOver hears how that tap ended and nothing else.
+    @State private var announces = false
+    private static let failedText = "Nearby places are unavailable. Use See all to search by name."
+    private static let emptyText = "No places found nearby."
+
+    private var near: RequestLocation? { location.isStale() ? nil : location.location }
+    /// "you" for a device fix, the area's name for a chosen address.
+    private var area: String { near != nil && location.fixedAt == nil ? areaLabel : "you" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    heading
+                    Spacer(minLength: PlugTokens.Space.s2)
+                    seeAll
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    heading.fixedSize(horizontal: false, vertical: true)
+                    seeAll
+                }
+            }
+            if near == nil {
+                locationPrompt
+            } else if !search.places.isEmpty {
+                VStack(spacing: 0) {
+                    PlugDivider()
+                    ForEach(Array(search.places.prefix(4).enumerated()), id: \.offset) { index, place in
+                        NearbyPlaceRow(item: place) { onOpen(place) }
+                            .accessibilityIdentifier("home-place-\(index)")
+                        PlugDivider()
+                    }
+                }
+                caption("Places and distances from Apple Maps.")
+            } else if near != loaded || search.isSearching {
+                caption("Finding places near \(area)\u{2026}")
+            } else if search.failed {
+                caption(Self.failedText)
+            } else {
+                caption(Self.emptyText)
+            }
+        }
+        .task(id: near) {
+            // Coming back to Home with the same area keeps its list; a failed or empty one is tried again.
+            let target = near
+            if target != loaded || search.places.isEmpty {
+                loaded = target
+                await search.load(near: target)
+            }
+            // A newer area took over, or there is none yet: that load announces instead.
+            guard target != nil, target == loaded else { return }
+            announce(!search.places.isEmpty ? "Showing places near \(area)" : search.failed ? Self.failedText : Self.emptyText)
+        }
+        .onChange(of: location.errorMessage) { _, _ in
+            if let locationError { announce(locationError) }
+        }
+    }
+
+    private func announce(_ message: String) {
+        guard announces else { return }
+        announces = false
+        AccessibilityNotification.Announcement(message).post()
+    }
+
+    private var locationError: String? {
+        guard location.errorMessage != nil else { return nil }
+        // Not following the device means the last attempt was an address lookup.
+        if !location.followsDeviceLocation { return "We could not set your area. Use the area button above to enter an address." }
+        return location.accessOff ? "Location is off. Use the area button above to enter an address."
+            : "Your location is unavailable. Use the area button above to enter an address."
+    }
+
+    private var heading: some View {
+        Text("Near \(area)").plugText(.title2).foregroundStyle(PlugTokens.Color.ink900)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var seeAll: some View {
+        Button("See all", action: onSeeAll)
+            .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
+            .accessibilityHint("Opens Places")
+            .accessibilityIdentifier("home-see-all")
+    }
+
+    /// Only request a device fix after an explicit tap.
+    @ViewBuilder private var locationPrompt: some View {
+        if location.isWorking || (location.awaitingFix && location.errorMessage == nil) {
+            caption("Finding places near you\u{2026}")
+        } else {
+            if let locationError {
+                if !errorShownAbove { caption(locationError) }
+            } else {
+                caption("To browse nearby places, share your approximate location with Apple Maps.")
+            }
+            // With access off the tap could do nothing.
+            if !location.accessOff {
+                Button("Show places near me") {
+                    announces = true
+                    location.useDeviceLocation()
+                }
+                .buttonStyle(PlugButtonStyle(kind: .secondary, fullWidth: false))
+                .accessibilityIdentifier("home-show-places")
+            }
         }
     }
 }

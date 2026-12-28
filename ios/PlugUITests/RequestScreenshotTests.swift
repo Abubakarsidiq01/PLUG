@@ -166,11 +166,29 @@ final class RequestScreenshotTests: XCTestCase {
             XCTAssertTrue(preview.waitForExistence(timeout: 5))
             XCTAssertTrue(preview.label.contains("How long is the line at Walmart on Ben White right now?"))
             capture("visual-know-before-question-\(suffix)")
-            app.buttons["kbg-send"].tap()
+            let send = app.buttons["kbg-send"]
+            reveal(send, in: app)
+            send.tap()
             let answer = app.navigationBars["Your ask"]
             allowLocation(unless: { answer.exists })
             XCTAssertTrue(answer.waitForExistence(timeout: 30))
         }
+    }
+
+    func testHomeAreaAndNearbyPlaces() {
+        let app = launch(largest: false, live: true)
+        enterGuest(app)
+        let area = app.buttons["home-area"]
+        XCTAssertTrue(area.waitForExistence(timeout: 10))
+        let seeAll = app.buttons["home-see-all"]
+        XCTAssertTrue(seeAll.exists || app.buttons["home-show-places"].exists)
+        area.tap()
+        XCTAssertTrue(app.buttons["area-use-gps"].waitForExistence(timeout: 5))
+        app.navigationBars["Search area"].buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["area-use-gps"].waitForNonExistence(timeout: 5))
+        reveal(seeAll, in: app)
+        seeAll.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["kbg-search"].waitForExistence(timeout: 10))
     }
 
     func testDirectSkillEntryWithoutSuggestions() throws {
