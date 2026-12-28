@@ -823,7 +823,8 @@ public class RequestService {
     }
     public void lockAccount(PlugPrincipal caller) {
         requireCaller(caller);
-        if (jdbc.queryForList("SELECT id FROM users WHERE id=? AND status='active' FOR UPDATE", caller.userId()).isEmpty()) {
+        // NO KEY: a plain FOR UPDATE blocks other transactions' foreign key checks on this user, which deadlocks with the worker.
+        if (jdbc.queryForList("SELECT id FROM users WHERE id=? AND status='active' FOR NO KEY UPDATE", caller.userId()).isEmpty()) {
             throw ApiException.unauthenticated("Sign in to continue.");
         }
     }

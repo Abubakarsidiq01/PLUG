@@ -231,6 +231,21 @@ class RequestV2Test {
             assertThat(json(read(owner,path).andExpect(status().isOk())).path("status").asText()).isEqualTo("canceled");
         }
     }
+    /// The worker updates a request twice in one transaction, so PostgreSQL re-checks its user_id key and
+    /// takes KEY SHARE on the account. If an API call's account lock blocked that, the two would deadlock.
+    @Test void accountLockNeverBlocksTheWorker() throws Exception {
+        var owner = guest();
+        String id = json(create(owner, BODY, "lock").andExpect(status().isCreated())).path("request_id").asText();
+        var caller = new PlugPrincipal(owner.at("/account/user_id").asText(), "test",
+                java.util.Set.of(PlugPrincipal.SCOPE_MEMBER), false);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(held -> {
+                service.lockAccount(caller);
+                assertThat(pool.submit(service::workOnce)).succeedsWithin(java.time.Duration.ofSeconds(3));
+            });
+        }
+        assertThat(jdbc.queryForObject("SELECT status FROM requests WHERE id=?", String.class, id)).isNotEqualTo("submitted");
+    }
     @Test void noCoverageNoBudgetMatchAndDraftExpiryAreHonest() throws Exception {
         var owner = guest();
         var far = json(create(owner,BODY.replace("32.528", "0.0"),"far").andExpect(status().isCreated()));

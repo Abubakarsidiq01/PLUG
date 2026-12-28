@@ -166,7 +166,7 @@ public class AccountSafetyController {
         requests.requireConsent(caller);
         String other = counterpart(user, ref, "interaction");
         // Both directions acquire the pair in the same order, before matching or offer changes.
-        db.queryForList("SELECT id FROM users WHERE id IN (?,?) ORDER BY id FOR UPDATE", user, other);
+        db.queryForList("SELECT id FROM users WHERE id IN (?,?) ORDER BY id FOR NO KEY UPDATE", user, other);
         authorize(caller);
         var input = List.of(ref, ordered(body));
         var replay = requests.replay(caller, "block", retry, input, ObjectNode.class);
