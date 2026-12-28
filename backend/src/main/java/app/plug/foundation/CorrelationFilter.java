@@ -92,7 +92,9 @@ public class CorrelationFilter extends OncePerRequestFilter {
             new Route("/v1/me/blocks/{interaction_id}"),
             new Route("/v1/neighbors/me/asks/{ask_id}/reply"),
             new Route("/v1/requests/{request_id}/neighbor-replies"),
-            new Route("/v1/requests/{request_id}/neighbor-replies/{reply_id}/accept"));
+            new Route("/v1/requests/{request_id}/neighbor-replies/{reply_id}/accept"),
+            new Route("/v1/neighbors/replies/{reply_id}/messages"),
+            new Route("/v1/neighbors/replies/{reply_id}/messages/close"));
 
     private String safeResourcePath(String path) {
         for (Route route : RESOURCES) {

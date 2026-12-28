@@ -1878,6 +1878,114 @@ final class RequestTests: XCTestCase {
         XCTAssertEqual(NeighborHelp.priceText(replies.items[1]), "$45")
     }
 
+    func testNeighborMessageModelsAndBodyEncoding() throws {
+        let list = try PlugJSON.decoder.decode(NeighborMessageList.self, from: Data(#"""
+        {"items":[{"message_id":"nmg_01J9Z6Q3V8M2K4P7R5T1W0XY4A","sender_role":"asker","body":"Thanks for helping. Could you come by around 3?","created_at":"2026-12-27T18:10:00Z"},
+        {"message_id":"nmg_01J9Z6Q3V8M2K4P7R5T1W0XY4B","sender_role":"helper","body":"Yes, 3 works. I will bring my tools.","created_at":"2026-12-27T18:12:00Z"}],"closed":false}
+        """#.utf8))
+        XCTAssertEqual(list.items.map(\.senderRole), [.asker, .helper])
+        XCTAssertTrue(list.items.allSatisfy(\.isValid))
+        XCTAssertFalse(list.closed)
+        XCTAssertFalse(try PlugJSON.decoder.decode(NeighborMessage.self, from: Data(#"""
+        {"message_id":"msg_1","sender_role":"helper","body":"Hi","created_at":"2026-12-27T18:12:00Z"}
+        """#.utf8)).isValid)
+        XCTAssertThrowsError(try PlugJSON.decoder.decode(NeighborMessage.self, from: Data(#"""
+        {"message_id":"nmg_1","sender_role":"provider","body":"Hi","created_at":"2026-12-27T18:12:00Z"}
+        """#.utf8)))
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: PlugJSON.encoder.encode(NeighborMessageBody(body: "See you at 3"))) as? [String: Any])
+        XCTAssertEqual(body as? [String: String], ["body": "See you at 3"])
+
+        let accepted = try PlugJSON.decoder.decode(NeighborAsk.self, from: Data(#"""
+        {"ask_id":"nbr_01J9Z6Q3V8M2K4P7R5T1W0XY3E","service_name":"Assemble a bookshelf","category":"handyman","distance_m":1000,"expires_at":"2026-12-27T17:00:00Z","replied":true,"reply_id":"nrp_01J9Z6Q3V8M2K4P7R5T1W0XY3D","accepted":true}
+        """#.utf8))
+        XCTAssertTrue(accepted.isValid)
+        XCTAssertEqual(accepted.threadReplyId, "nrp_01J9Z6Q3V8M2K4P7R5T1W0XY3D")
+        let older = try PlugJSON.decoder.decode(NeighborAsk.self, from: Data(#"""
+        {"ask_id":"nbr_01J9Z6Q3V8M2K4P7R5T1W0XY3B","service_name":"Pipe repair","category":"plumbing_minor","distance_m":500,"expires_at":"2026-12-27T20:00:00Z","replied":true}
+        """#.utf8))
+        XCTAssertNil(older.threadReplyId)
+        XCTAssertFalse(try PlugJSON.decoder.decode(NeighborAsk.self, from: Data(#"""
+        {"ask_id":"nbr_1","service_name":"x","category":"errands","distance_m":500,"expires_at":"2026-12-27T20:00:00Z","replied":true,"reply_id":"bad","accepted":true}
+        """#.utf8)).isValid)
+    }
+
+    func testNeighborMessageBodyValidationAndErrors() throws {
+        XCTAssertNil(NeighborHelp.sendable(""))
+        XCTAssertNil(NeighborHelp.sendable("   \n "))
+        XCTAssertEqual(NeighborHelp.sendable("  See you at 3 "), "See you at 3")
+        XCTAssertNotNil(NeighborHelp.sendable(String(repeating: "a", count: 500)))
+        XCTAssertNil(NeighborHelp.sendable(String(repeating: "a", count: 501)))
+
+        func error(_ status: Int, _ json: String) -> APIError { APIError(status: status, body: Data(json.utf8), requestID: nil) }
+        XCTAssertEqual(NeighborHelp.messageError(for: error(400, #"{"error":{"code":"validation_failed","message":"x","details":[{"field":"body","code":"contact_details"}]}}"#)),
+                       "Phone numbers, links and handles aren’t allowed in messages.")
+        XCTAssertEqual(NeighborHelp.messageError(for: error(400, #"{"error":{"code":"validation_failed","message":"x","details":[{"field":"body","code":"invalid"}]}}"#)),
+                       "Keep it to 500 characters.")
+        XCTAssertEqual(NeighborHelp.messageError(for: error(429, #"{"error":{"code":"rate_limited","message":"x","retry_after_seconds":30}}"#)),
+                       "You’re sending too fast. Try again in a minute.")
+        XCTAssertEqual(NeighborHelp.messageError(for: error(409, #"{"error":{"code":"conflict","message":"x","details":[{"field":"reply_id","code":"messages_closed"}]}}"#)),
+                       "This chat is closed.")
+        XCTAssertEqual(NeighborHelp.messageError(for: error(500, "")), "Couldn’t send. Please try again.")
+    }
+
+    func testNeighborMessagePollUsesCursorHonorsRetryAfterAndStopsOn404() async throws {
+        func message(_ id: String) -> NeighborMessage {
+            NeighborMessage(messageId: id, senderRole: .helper, body: "Hi", createdAt: Date())
+        }
+        let limited = APIError(status: 429, body: Data(#"{"error":{"code":"rate_limited","message":"x","retry_after_seconds":30}}"#.utf8), requestID: nil)
+        let missing = APIError(status: 404, body: Data(#"{"error":{"code":"not_found","message":"x"}}"#.utf8), requestID: nil)
+        var results: [Result<NeighborMessageList, Error>] = [
+            .success(NeighborMessageList(items: [message("nmg_a"), message("nmg_b")], closed: false)),
+            .failure(limited),
+            .failure(URLError(.notConnectedToInternet)),
+            .success(NeighborMessageList(items: [message("nmg_c")], closed: false)),
+            .failure(missing),
+        ]
+        var held: [NeighborMessage] = []
+        var cursors: [String?] = []
+        var waits: [Int] = []
+        var stop: APIError?
+        await NeighborHelp.pollMessages(cursor: { held.last?.messageId },
+                                        fetch: { cursors.append($0); return try results.removeFirst().get() },
+                                        received: { held += $0.items },
+                                        stopped: { stop = $0 },
+                                        sleep: { waits.append($0) })
+        XCTAssertEqual(cursors, [nil, "nmg_b", "nmg_b", "nmg_b", "nmg_c"])
+        XCTAssertEqual(waits, [10, 30, 10, 10])
+        XCTAssertEqual(held.map(\.messageId), ["nmg_a", "nmg_b", "nmg_c"])
+        XCTAssertEqual(stop?.code, "not_found")
+        XCTAssertTrue(results.isEmpty)
+    }
+
+    func testNeighborMessageLineBreaksBecomeSingleSpaces() {
+        XCTAssertEqual(NeighborHelp.oneLine("a\r\nb\nc\rd\u{2028}e\u{2029}f"), "a b c d e f")
+        XCTAssertEqual(NeighborHelp.sendable("\n See you\nat 3 \r\n"), "See you at 3")
+        XCTAssertNil(NeighborHelp.sendable("\n\r\n\u{2028}"))
+        // Each break counts as one character, like the space the server will see.
+        XCTAssertNotNil(NeighborHelp.sendable(String(repeating: "a\r\n", count: 250)))
+        XCTAssertNil(NeighborHelp.sendable(String(repeating: "a\r\n", count: 251)))
+    }
+
+    func testNeighborThreadPollCursorIgnoresLocalSendsAndDeduplicates() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        func message(_ id: String, _ role: NeighborMessage.Role, _ seconds: TimeInterval) -> NeighborMessage {
+            NeighborMessage(messageId: id, senderRole: role, body: "Hi", createdAt: start.addingTimeInterval(seconds))
+        }
+        var thread = NeighborThread()
+        thread.received(NeighborMessageList(items: [message("nmg_a", .helper, 0)], closed: false))
+        XCTAssertEqual(thread.cursor, "nmg_a")
+        // The helper wrote nmg_b just before my nmg_c reached the server.
+        thread.sent(message("nmg_c", .asker, 20))
+        XCTAssertEqual(thread.cursor, "nmg_a")
+        thread.received(NeighborMessageList(items: [message("nmg_b", .helper, 10), message("nmg_c", .asker, 20)], closed: false))
+        XCTAssertEqual(thread.messages.map(\.messageId), ["nmg_a", "nmg_b", "nmg_c"])
+        XCTAssertEqual(thread.cursor, "nmg_c")
+        thread.received(NeighborMessageList(items: [], closed: false))
+        XCTAssertEqual(thread.cursor, "nmg_c")
+        thread.sent(message("nmg_c", .asker, 20))
+        XCTAssertEqual(thread.messages.count, 3)
+    }
+
     func testNeighborNoteAndPriceValidation() {
         XCTAssertNil(NeighborHelp.noteError("I have a pipe wrench and can come now."))
         XCTAssertNil(NeighborHelp.noteError("About 2 hours, 15 minutes."))
