@@ -317,6 +317,10 @@ class NeighborMessageDatabaseTest {
             detail(reply, "validation_failed", "body", "invalid");
             assertThat(reply.body().at("/error/message").asText()).isEqualTo("Check the highlighted fields.");
         }
+        // As the helper: the asker's 10 sends a minute are nearly used up.
+        for (String body : List.of("{\"body\":\"two\\u2028lines\"}", "{\"body\":\"two\\u2029lines\"}")) {
+            detail(message(pair.helper(), pair.replyId(), body, "msg-" + UUID.randomUUID(), 400), "validation_failed", "body", "invalid");
+        }
         sent(pair.asker(), pair.replyId(), "a".repeat(500));
     }
 
