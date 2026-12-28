@@ -3,7 +3,7 @@
 Screen names are what a user sees. Root and tabs are in `App/PlugApp.swift`
 (`RootView.tabs`). Tabs: Ask, Places, Inbox, Activity, Profile. Places shows
 only when live checks are on; Inbox only for an account with a provider profile.
-Folders `Activity`, `Ask`, `Reservation`, `Results` and `Scout` are empty:
+Folders `Ask`, `Reservation`, `Results` and `Scout` are empty:
 those screens live in the files below, not in their folder.
 
 | Screen (as users see it) | Swift file(s) |
@@ -22,13 +22,13 @@ those screens live in the files below, not in their folder.
 | Featured reports and trends | `Features/Now/PlaceDiscovery.swift` (`FeaturedReports`, `PlaceTrends`) |
 | Live checks, visit watch | `Features/Requests/LiveChecksView.swift` (`LiveChecksView`), `PlaceDiscovery.swift` (`VisitWatch`) |
 | Scout | `LiveChecksView.swift` (`ScoutView`) |
-| Inbox tab (provider requests, reply, booking) | `Features/Requests/InboxView.swift` (`InboxView`, `InboxItemView`, `BookingCoordinationCard`) |
-| Provider ratings, dispute | `InboxView.swift` (`ProviderRatingsView`, `DisputeForm`) |
+| Inbox tab (provider requests, reply, booking) | `Features/Requests/InboxView.swift` (`InboxModel`, `InboxView`), `InboxItemView.swift` (list row, one request, offer note), `BookingCoordinationCard.swift` |
+| Provider ratings, dispute | `Features/Requests/ProviderRatingsView.swift` (`ProviderRatingsView`, `DisputeForm`) |
 | Provider setup (business, skills) | `Features/Requests/ProviderView.swift` (`ProviderOnboardingView`) |
 | New-match alerts (local notifications) | `Features/Requests/LocalMatchAlerts.swift` |
-| Activity tab | `App/PlugApp.swift` (`ActivityView`) |
-| Profile tab | `App/PlugApp.swift` (`ProfileView`) |
-| Account settings, active sessions | `App/PlugApp.swift` (`AccountSettings`, `ActiveSessionsView`) |
+| Activity tab | `Features/Activity/ActivityView.swift` |
+| Profile tab | `Features/Profile/ProfileView.swift` (`ProfileView`) |
+| Account settings, active sessions | `Features/Profile/ProfileView.swift` (`AccountSettings`, `ActiveSessionsView`) |
 | Privacy and safety controls, blocks | `Features/Profile/AccountControls.swift` |
 | Server health (engineering) | `Features/Engineering/HealthView.swift` |
 
