@@ -530,7 +530,7 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["check-topic-open"].waitForExistence(timeout: 10))
     }
 
-    func testActiveCheckDoesNotOverrideANewVisit() {
+    func testRunningCheckIsSetAsideFromAskAndResumedFromPlaces() {
         let app = launch(largest: false, live: true)
         enterGuest(app)
         app.buttons["navigation-now"].tap()
@@ -543,7 +543,20 @@ final class RequestScreenshotTests: XCTestCase {
         }
         XCTAssertTrue(app.buttons["Stop Live Check"].waitForExistence(timeout: 10))
         app.navigationBars.buttons.element(boundBy: 0).tap()
+        // Opened from the Ask suggestion, the running check is set aside: a new visit, not a resume.
+        app.buttons["navigation-ask"].tap()
+        let field = app.descendants(matching: .any).matching(identifier: "request-text").firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        field.tap()
+        field.typeText("Market Square")
+        let suggestion = app.buttons["suggestion-plc_demo"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 8))
+        suggestion.tap()
+        XCTAssertTrue(app.buttons["check-topic-parking"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Start Live Check"].exists)
+        app.buttons["Close"].tap()
         // Opened from the Places tab, a running check at this place is resumed, not set aside.
+        app.buttons["navigation-now"].tap()
         market.tap()
         XCTAssertFalse(app.buttons["check-topic-parking"].exists)
         let stop = app.buttons["Stop Live Check"]

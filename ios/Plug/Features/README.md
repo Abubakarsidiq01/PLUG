@@ -19,7 +19,7 @@ those screens live in the files below, not in their folder.
 | Search area picker (Change on the location line, Change area on no coverage) | `SearchAreaSheet.swift`; `RequestLocationModel.swift` |
 | Voice dictation | `VoiceDictation.swift` |
 | Places tab (know before you go) | `Features/Requests/KnowBeforeView.swift` (`KnowBeforeSheet`) |
-| Place directory and trends | `Features/Now/PlaceDiscovery.swift` (`PlaceDirectory`, `PlaceTrends`) |
+| Featured reports and trends | `Features/Now/PlaceDiscovery.swift` (`FeaturedReports`, `PlaceTrends`) |
 | Live checks, visit watch | `Features/Requests/LiveChecksView.swift` (`LiveChecksView`), `PlaceDiscovery.swift` (`VisitWatch`) |
 | Scout | `LiveChecksView.swift` (`ScoutView`) |
 | Inbox tab (provider requests, reply, booking) | `Features/Requests/InboxView.swift` (`InboxView`, `InboxItemView`, `BookingCoordinationCard`) |

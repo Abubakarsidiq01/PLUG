@@ -20,25 +20,6 @@ final class RequestModel: ObservableObject {
     var openAnswer = false
     /// Set by the Places tab: the Ask screen sends the current text through its own ask() once.
     @Published var pendingSubmit = false
-    struct Summary: Identifiable {
-        let id = UUID()
-        let title: String
-        let status: String
-        let at: Date
-        let symbol: String
-    }
-    @Published private(set) var recent: [Summary] = []
-
-    /// Keep only closed summaries for this signed-in session. Never archive answers or addresses.
-    private func recordClosed() {
-        guard !hasActiveAsk, let refreshedAt, request != nil || placeQuestion != nil else { return }
-        let title = request?.constraints.serviceName ?? (placeQuestion == nil ? "Service request" : "Place question")
-        let symbol = placeQuestion == nil ? "briefcase" : "mappin.circle"
-        recent.insert(Summary(title: title, status: statusTitle, at: refreshedAt, symbol: symbol), at: 0)
-        if recent.count > 10 { recent.removeLast() }
-    }
-
-    func removeSummary(_ id: UUID) { recent.removeAll { $0.id == id } }
 
     var askedText: String { request?.text ?? placeQuestion?.text ?? text }
 
@@ -290,7 +271,6 @@ final class RequestModel: ObservableObject {
 
     func startAgain() {
         guard !isWorking, !hasActiveAsk else { return }
-        recordClosed()
         resetComposer()
     }
 
@@ -361,7 +341,6 @@ final class RequestModel: ObservableObject {
     private func accept(_ result: AskResult, token: UUID, replacing: Bool = false) async throws {
         _ = try result.validated()
         if replacing {
-            recordClosed()
             createAttempt = nil
             bookingUnavailable = false
             selectAttempt = nil
@@ -471,7 +450,6 @@ final class RequestModel: ObservableObject {
                 cooldown?.cancel()
                 cooldown = nil
                 retryAfter = nil
-                recent = []
                 // A revoked or switched account must never keep displaying the previous account's snapshot.
                 request = nil
                 askId = nil

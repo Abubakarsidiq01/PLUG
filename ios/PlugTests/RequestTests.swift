@@ -605,11 +605,6 @@ final class RequestTests: XCTestCase {
         XCTAssertEqual(keys.count, 2)
         XCTAssertNotEqual(keys.first, keys.last)
         XCTAssertTrue(model.hasActiveAsk)
-        XCTAssertEqual(model.recent.count, 1)
-        let summary = try XCTUnwrap(model.recent.first)
-        XCTAssertEqual(summary.status, "Ask stopped")
-        model.removeSummary(summary.id)
-        XCTAssertTrue(model.recent.isEmpty)
         XCTAssertTrue(model.hasActiveAsk)
     }
 
@@ -1031,7 +1026,6 @@ final class RequestTests: XCTestCase {
         XCTAssertEqual(attempts, 1)
         model.leaveBookingForNewRequest()
         XCTAssertFalse(model.hasAsk)
-        XCTAssertTrue(model.recent.isEmpty)
         XCTAssertEqual(attempts, 1)
     }
 
