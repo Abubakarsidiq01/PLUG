@@ -138,11 +138,10 @@ account, and records the deletion audit. A public deletion API and in-app flow
 remain separate implementation work; no data-erasure behavior is claimed.
 
 Implementation can cover deletion UI/API, revocation tests, approved retention
-jobs, age/parental-permission controls and synchronized legal pages. Before
+jobs, the 18+ confirmation and synchronized legal pages. Before
 publishing, resolve the concrete operational decisions:
 
-1. Confirm whether testing is invitation-only adults while teen safeguards are
-   implemented; keep the intended eventual minimum age at 15+.
+1. Keep testing invitation-only for people 18 or older. The minimum age is 18.
 2. Set and approve actual retention periods for accounts, sessions, consent,
    audit records and backups. Do not copy example periods that are not enforced.
 3. Identify who handles privacy requests, the mailbox provider, backup locations

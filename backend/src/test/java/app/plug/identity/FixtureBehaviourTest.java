@@ -17,7 +17,10 @@ class FixtureBehaviourTest extends IdentityTestSupport {
 
     @Test
     void theGuestRequestExampleSignsInAGuest() throws Exception {
-        var session = body(post("/v1/auth/guest", example("auth-guest-request.json")).andExpect(status().isCreated()));
+        // The frozen example keeps the version it was published with; only the current one is accepted.
+        var request = ((com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(example("auth-guest-request.json")))
+                .put("consent_version", CONSENT);
+        var session = body(post("/v1/auth/guest", request.toString()).andExpect(status().isCreated()));
         ContractSchemas.validate("Session", session);
         assertEquals(fixture("auth.guest/success.json").get("account").get("scopes"), session.get("account").get("scopes"));
     }

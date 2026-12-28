@@ -55,7 +55,7 @@ class NeighborPreferenceDatabaseTest {
     record Who(String token, String userId) {}
 
     Who account(String type) throws Exception {
-        var session = send(post("/v1/auth/guest").content("{\"consent_version\":\"2026-09-01\"}"), null, 201).body();
+        var session = send(post("/v1/auth/guest").content("{\"consent_version\":\"2026-12-28\"}"), null, 201).body();
         String id = session.at("/account/user_id").asText();
         if (!type.equals("guest")) db.update("UPDATE users SET account_type=? WHERE id=?", type, id);
         return new Who(session.get("access_token").asText(), id);

@@ -23,7 +23,7 @@ num() { echo "+1555${RUN}$1"; }
 API=${PLUG_API_URL:-http://127.0.0.1:8080}
 # Written by DevelopmentPhoneCodeSender; local only, never a log, never staging.
 CODES=${PLUG_DEV_CODES:-backend/build/development-phone-codes.txt}
-CONSENT=2026-09-01
+CONSENT=2026-12-28
 pass=0; fail=0
 
 check() { # name expected actual

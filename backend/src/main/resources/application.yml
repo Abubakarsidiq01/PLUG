@@ -127,7 +127,7 @@ plug:
     enabled: false
     # The publication date of the Terms and Privacy Policy the app displays. A sign-in that
     # sends any other version is refused rather than recorded as agreement to unknown text.
-    consent-version: "2026-09-01"
+    consent-version: "2026-12-28"
     pepper: ${PLUG_IDENTITY_PEPPER:}
     # Decided here and written into the contract. Changing either after Phase 1 ripples
     # through every screen that can be open when a session ends (manual.docx 27.2).

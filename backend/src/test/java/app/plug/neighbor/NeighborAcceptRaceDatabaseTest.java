@@ -47,7 +47,7 @@ class NeighborAcceptRaceDatabaseTest {
     String token() throws Exception {
         var session = mapper.readTree(mvc.perform(post("/v1/auth/guest").contentType("application/json")
                 .with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
-                .content("{\"consent_version\":\"2026-09-01\"}")).andReturn().getResponse().getContentAsByteArray());
+                .content("{\"consent_version\":\"2026-12-28\"}")).andReturn().getResponse().getContentAsByteArray());
         String id = session.at("/account/user_id").asText();
         users.add(id);
         db.update("UPDATE users SET account_type='phone' WHERE id=?", id);

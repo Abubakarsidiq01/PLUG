@@ -7,7 +7,7 @@ the Phase 2 collection is deliberately separate.
 
 Use a **fresh disposable local database and backend**, seeded by its migrations,
 with no SMS or model-provider credentials. Both suites create their own guest
-accounts using consent version `2026-09-01`; no personal tokens are supplied.
+accounts using consent version `2026-12-28`; no personal tokens are supplied.
 Keep the original backend/database and identity pepper untouched. The synthetic
 supplier zone is the fixture location; this is test data, not a live marketplace.
 The runner refuses external origins and requires a disposable-runtime declaration.

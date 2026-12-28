@@ -53,7 +53,7 @@ try {
   assert(ready && web.exitCode === null, 'Local web server failed to start');
   const accept = () => api('staff/invites/accept', null, { invite_token: latest(/token=(sti_[\w-]+)/g), password }, 204);
   await accept();
-  const guest = () => api('auth/guest', null, { consent_version: '2026-09-01' });
+  const guest = () => api('auth/guest', null, { consent_version: '2026-12-28' });
   const customer = await guest();
   const provider = await guest();
   const location = { latitude: 47, longitude: -101, precision: 'coarse' };

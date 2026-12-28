@@ -13,6 +13,12 @@ struct WelcomeView: View {
     @AppStorage("lastAuthMethod") private var lastMethod = ""
     // A guest may explicitly choose an existing account after a link conflict.
     @State private var existingOnly = false
+    @State private var adultConfirmed = false
+    /// The re-accept screen drops the welcome header so the notice links stay in view.
+    private var showsWelcomeHeader: Bool {
+        if case .consentRequired = model.state { return false }
+        return page == .welcome
+    }
     private var accountIntent: Bool? { existingOnly ? false : nil }
     @State private var email = ""
     private var emailHint: String { email.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -28,7 +34,7 @@ struct WelcomeView: View {
         GeometryReader { viewport in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if page == .welcome {
+                    if showsWelcomeHeader {
                         header
                         Spacer(minLength: PlugTokens.Space.s4 + PlugTokens.Space.s1)
                         Text("Ask for a service or ask about a place nearby.")
@@ -40,7 +46,7 @@ struct WelcomeView: View {
                             .frame(maxWidth: .infinity)
                             .accessibilityAddTraits(.isHeader)
                         Spacer(minLength: PlugTokens.Space.s6)
-                    } else {
+                    } else if page != .welcome {
                         navigation
                     }
                     VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
@@ -53,7 +59,7 @@ struct WelcomeView: View {
                         ConsentNotice(environment: environment)
                     }
                     .padding(.horizontal, PlugTokens.Space.s6)
-                    .padding(.top, page == .welcome ? 0 : PlugTokens.Space.s8)
+                    .padding(.top, showsWelcomeHeader ? 0 : PlugTokens.Space.s8)
                     .padding(.bottom, PlugTokens.Space.s2)
                     .frame(maxWidth: AuthLayout.contentWidth)
                     .frame(maxWidth: .infinity)
@@ -67,7 +73,7 @@ struct WelcomeView: View {
         }
         .background(PlugTokens.Color.paper.ignoresSafeArea())
         .overlay(alignment: .top) {
-            if page == .welcome {
+            if showsWelcomeHeader {
                 GeometryReader { proxy in
                     PlugTokens.Color.sunk
                         .frame(height: proxy.safeAreaInsets.top)
@@ -216,7 +222,8 @@ struct WelcomeView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                providerChoices
+                AdultConfirmation(isOn: $adultConfirmed)
+                providerChoices.disabled(!adultConfirmed)
                 secondaryActions
                 .buttonStyle(.plain)
                 .font(.subheadline.weight(.medium))
@@ -257,7 +264,9 @@ struct WelcomeView: View {
                 .foregroundStyle(PlugTokens.Color.ink600)
                 .fixedSize(horizontal: false, vertical: true)
             if phoneEnabled {
+                AdultConfirmation(isOn: $adultConfirmed)
                 PlugPrimaryButton(title: "Continue with phone") { page = .phone }
+                    .disabled(!adultConfirmed)
             } else {
                 Text("Text-message sign-in isn’t available right now.").plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
             }
@@ -325,6 +334,8 @@ struct WelcomeView: View {
                 .signInWithAppleButtonStyle(.black)
                 .frame(maxWidth: .infinity).frame(height: PlugTokens.Space.s12)
                 .clipShape(RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous))
+                // Apple's button does not follow PlugButtonStyle, so it is dimmed here while disabled.
+                .opacity(adultConfirmed ? 1 : 0.4)
                 .lastUsed(lastMethod == "apple")
             }
             Button { Task { await handleGoogle() } } label: {
@@ -430,13 +441,28 @@ struct WelcomeView: View {
 
     private var consentUpdate: some View {
         VStack(alignment: .leading, spacing: PlugSpacing.medium) {
-            StateMessage(title: "Our Terms have been updated",
-                         detail: "Take a moment to review the notices below before continuing.",
+            StateMessage(title: "Confirm your age",
+                         detail: "PLUG is for people 18 or older, and our Terms now say so. Our Privacy Policy changed too: Home now sends your approximate search area to Apple Maps to list nearby places.",
                          systemImage: "doc.text")
-            PlugPrimaryButton(title: "I agree") {
+            AdultConfirmation(isOn: $adultConfirmed)
+            PlugPrimaryButton(title: "Agree to Terms and continue") {
                 Task { await model.acceptConsent() }
             }
+            .disabled(!adultConfirmed)
+            Text("Under 18? You can’t use PLUG. Sign out, and ask the person who invited you to close your account.")
+                .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Sign out") {
+                Task {
+                    await model.signOut()
+                    adultConfirmed = false
+                    page = .welcome
+                }
+            }
+            .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
         }
+        // The tick must be made here, not carried over from the welcome page.
+        .onAppear { adultConfirmed = false }
     }
 
     private func startOverButton(_ title: String) -> some View {
@@ -483,6 +509,33 @@ struct WelcomeView: View {
         case .checkingCode: return "Checking your code…"
         case .restoring: return "Checking your session…"
         }
+    }
+}
+
+/// The 18+ confirmation, used before sign-in and when an account accepts new terms.
+private struct AdultConfirmation: View {
+    @Binding var isOn: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
+            // The switch keeps its own touches; the label lets them through to the row behind it,
+            // so a tap anywhere toggles exactly once.
+            Toggle(isOn: $isOn) { Text("I’m 18 or older").allowsHitTesting(false) }
+                .plugText(.body).tint(PlugTokens.Color.brandGreen)
+                .frame(minHeight: PlugTokens.minTouchTarget)
+                .background {
+                    Color.clear.contentShape(Rectangle())
+                        .onTapGesture { isOn.toggle() }
+                        .accessibilityHidden(true)
+                }
+                .accessibilityIdentifier("adult-confirmation")
+            if !isOn {
+                Text("Confirm your age to continue.")
+                    .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

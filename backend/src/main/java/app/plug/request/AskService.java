@@ -116,6 +116,7 @@ public class AskService {
 
     private AnswerPlan lockAnswer(PlugPrincipal caller, String id, String key, Answer answer) {
         requests.lockAccount(caller);
+        requests.requireConsent(caller);
         lockOwned(caller, id);
         AskResult replay = requests.replay(caller, "ask-clarify:" + id, key, answer, AskResult.class);
         if (replay != null) return new AnswerPlan(replay, null);

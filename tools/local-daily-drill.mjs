@@ -72,7 +72,7 @@ try {
   assert.equal(inconsistent.state_mismatches, 1);
   assert.equal(inconsistent.state_review, 'investigate_p1');
   assert.equal(report().requests, 0);
-  const guest = async () => (await api('auth/guest', null, { consent_version: '2026-09-01' })).access_token;
+  const guest = async () => (await api('auth/guest', null, { consent_version: '2026-12-28' })).access_token;
   const customer = await guest();
   const provider = await guest();
   assert.notEqual(customer, provider);

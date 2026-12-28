@@ -1,6 +1,6 @@
 # Support - private-test starter draft
 
-Prepared September 30, 2026. Not a public-launch agreement; existing consent version unchanged.
+Prepared September 30, 2026; terms and privacy updated December 28, 2026. Not a public-launch agreement; the current app consent version is 2026-12-28.
 
 Generated from `web/src/content/legal-starter.json`; edit that shared source and regenerate this review copy.
 

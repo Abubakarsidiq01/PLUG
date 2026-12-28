@@ -102,7 +102,7 @@ class ClassificationAdmissionTest {
     private com.fasterxml.jackson.databind.JsonNode guest() throws Exception {
         var result = mapper.readTree(mvc.perform(post("/v1/auth/guest")
                 .with(request -> { request.setRemoteAddr(UUID.randomUUID().toString()); return request; })
-                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-09-01\"}"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-28\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         users.add(result.at("/account/user_id").asText());
         jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", result.at("/account/user_id").asText());

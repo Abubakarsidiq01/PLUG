@@ -64,17 +64,20 @@ public class MatchService {
     private final boolean expansion;
     private final boolean smsFanout;
     private final ObjectMapper mapper;
+    private final String consent;
 
-    public MatchService(JdbcTemplate jdbc, Clock clock, boolean expansion) {
-        this(jdbc, clock, expansion, false, new ObjectMapper());
+    public MatchService(JdbcTemplate jdbc, Clock clock, boolean expansion, String consent) {
+        this(jdbc, clock, expansion, false, new ObjectMapper(), consent);
     }
 
-    public MatchService(JdbcTemplate jdbc, Clock clock, boolean expansion, boolean smsFanout, ObjectMapper mapper) {
+    public MatchService(JdbcTemplate jdbc, Clock clock, boolean expansion, boolean smsFanout, ObjectMapper mapper,
+            String consent) {
         this.jdbc = jdbc;
         this.clock = clock;
         this.expansion = expansion;
         this.smsFanout = smsFanout;
         this.mapper = mapper;
+        this.consent = consent;
     }
 
     /// Wave 1: notifies the best matching providers/suppliers when the request is routed. Returns how many.
@@ -204,6 +207,7 @@ public class MatchService {
                   LEFT JOIN provider_scores ps ON ps.user_id = pp.user_id
                  WHERE pp.accepting AND pp.standing = 'active'
                    AND pp.user_id <> ?
+                   AND EXISTS (SELECT 1 FROM consents a WHERE a.user_id = pp.user_id AND a.version = ?)
                    AND (EXISTS (SELECT 1 FROM provider_skills s WHERE s.user_id = pp.user_id AND s.skill_tag = ANY(?))
                         OR EXISTS (SELECT 1 FROM provider_custom_skills cs WHERE cs.user_id = pp.user_id
                                     AND cardinality(ARRAY(SELECT unnest(cs.keywords) INTERSECT SELECT unnest(?::text[])))
@@ -216,7 +220,7 @@ public class MatchService {
                 """, (rs, row) -> new Candidate("app", rs.getString("user_id"), rs.getInt("distance_m"),
                         rs.getDouble("response_rate"), rs.getInt("trust_score"), rs.getString("time_zone"),
                         new ArrayList<>(), new ArrayList<>()),
-                c.location().longitude(), c.location().latitude(), requester, c.skillTags().toArray(String[]::new),
+                c.location().longitude(), c.location().latitude(), requester, consent, c.skillTags().toArray(String[]::new),
                 (c.category() != null && c.category().startsWith("custom_")
                         ? CustomSkills.keywords(c.serviceName() + " " + request.text())
                         : List.<String>of()).toArray(String[]::new),

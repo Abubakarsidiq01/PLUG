@@ -9,6 +9,23 @@ extension XCTestCase {
         XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 32.528, longitude: -92.714))
         #endif
     }
+
+    /// Turns on the 18+ control, which always starts off, by its switch or by its label text.
+    func confirmAdult(_ app: XCUIApplication, byLabel: Bool = false) {
+        let toggle = app.switches["adult-confirmation"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 20))
+        XCTAssertEqual(toggle.value as? String, "0")
+        let inner = toggle.switches.firstMatch
+        let control = inner.exists ? inner : toggle
+        for _ in 0..<8 where !control.isHittable { app.swipeUp(velocity: .slow) }
+        if byLabel {
+            // The label is part of the switch element, so its text is reached by position.
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).tap()
+        } else {
+            control.tap()
+        }
+        XCTAssertEqual(toggle.value as? String, "1")
+    }
 }
 
 /// Synthetic fixture-server screenshots exercise real SwiftUI and HTTP decoding. They
@@ -20,6 +37,25 @@ final class RequestScreenshotTests: XCTestCase {
 
     func testRequestStatesDefaultText() throws { try walk(largest: false) }
     func testRequestStatesLargestText() throws { try walk(largest: true) }
+
+    /// An account on older terms confirms its age once more; the welcome page's tick does not count.
+    func testOlderTermsAskForAgeAgain() {
+        let app = launch(largest: false, oldConsent: true)
+        confirmAdult(app)
+        let guest = app.buttons["Continue as guest"]
+        reveal(guest, in: app)
+        guest.tap()
+        XCTAssertTrue(app.staticTexts["Confirm your age"].waitForExistence(timeout: 15))
+        let agree = app.buttons["Agree to Terms and continue"]
+        XCTAssertFalse(agree.isEnabled)
+        XCTAssertTrue(app.buttons["Sign out"].exists)
+        XCTAssertTrue(app.buttons["Terms of Service"].isHittable)
+        XCTAssertTrue(app.buttons["Privacy Policy"].isHittable)
+        confirmAdult(app, byLabel: true)
+        reveal(agree, in: app)
+        agree.tap()
+        XCTAssertTrue(app.staticTexts["ask-home-title"].waitForExistence(timeout: 15))
+    }
 
     func testInteractionSafety() {
         let app = launch(largest: false, safety: true)
@@ -1703,7 +1739,7 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertEqual(response.status, 200)
     }
 
-    private func launch(largest: Bool, safety: Bool = false, ratings: Bool = false, live: Bool = false, scout: Bool = false, closed: Bool = false, neighbors: Bool = false) -> XCUIApplication {
+    private func launch(largest: Bool, safety: Bool = false, ratings: Bool = false, live: Bool = false, scout: Bool = false, closed: Bool = false, neighbors: Bool = false, oldConsent: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-plug-ui-test-reset"]
         if largest { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
@@ -1712,6 +1748,7 @@ final class RequestScreenshotTests: XCTestCase {
         var api = fixtureBaseURLString
         if scout { api += "/scout-fixture" }
         if closed { api += "/closed-fixture" }
+        if oldConsent { api += "/old-consent-fixture" }
         if safety { app.launchEnvironment["PLUG_ACCOUNT_SAFETY_ENABLED"] = "YES" }
         if ratings { app.launchEnvironment["PLUG_RATINGS_ENABLED"] = "YES" }
         if live { app.launchEnvironment["PLUG_LIVE_CHECKS_ENABLED"] = "YES" }
@@ -1724,6 +1761,8 @@ final class RequestScreenshotTests: XCTestCase {
     private func enterGuest(_ app: XCUIApplication) {
         XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 20))
         let guest = app.buttons["Continue as guest"]
+        XCTAssertFalse(guest.isEnabled)
+        confirmAdult(app)
         reveal(guest, in: app)
         guest.tap()
         XCTAssertTrue(app.staticTexts["ask-home-title"].waitForExistence(timeout: 15))

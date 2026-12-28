@@ -12,7 +12,7 @@ export default function Terms() {
   return (
     <LegalPage
       title="Terms of Service"
-      updated="Dated September 30, 2026."
+      updated="Dated September 30, 2026. Acceptance and age requirement updated December 28, 2026."
       sections={legal.terms.sections}
     />
   );

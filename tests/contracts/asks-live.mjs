@@ -21,7 +21,7 @@ async function guest() {
   const response = await fetch(new URL('/v1/auth/guest', base), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ consent_version: process.env.PHASE2_CONSENT_VERSION || '2026-09-01' }),
+    body: JSON.stringify({ consent_version: process.env.PHASE2_CONSENT_VERSION || '2026-12-28' }),
     signal: AbortSignal.timeout(15000),
   });
   if (response.status !== 201) throw new Error(`Guest sign-in failed with HTTP ${response.status}.`);
