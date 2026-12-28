@@ -39,6 +39,8 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /// P3.S5 inbound SMS offer, decline, confirm, release, hints and late replies against signed Twilio webhooks.
 @Tag("database")
@@ -63,6 +65,7 @@ class SmsInboundOfferTest extends TwilioWebhookBase {
     }
 
     @Autowired OutboundSmsWorker outbound;
+    @Autowired PlatformTransactionManager transactions;
     private final List<String> users = new ArrayList<>();
     private final List<String> requests = new ArrayList<>();
     private final List<String> places = new ArrayList<>();
@@ -228,6 +231,31 @@ class SmsInboundOfferTest extends TwilioWebhookBase {
         assertThat(jdbc.queryForObject("SELECT declined_at IS NOT NULL AND replied_at = declined_at FROM request_matches"
                 + " WHERE request_id=? AND supplier_id=?", Boolean.class, reqId, s.id())).isTrue();
         assertThat(outboxAll(s)).isZero();
+    }
+
+    /// Queuing a text takes KEY SHARE on the supplier. Blocking it while waiting for a request can deadlock.
+    @Test void inboundWaitingForRequestDoesNotBlockTextsToTheSupplier() throws Exception {
+        Sup s = verifiedSupplier();
+        String reqId = createRequestWithSmsMatch(asker(), s, 4500, neededBy);
+        var form = inboundForm(newSid(), s.phone(), "No, busy today");
+        try (var pool = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            var call = new TransactionTemplate(transactions).execute(held -> {
+                jdbc.queryForList("SELECT id FROM requests WHERE id=? FOR UPDATE", reqId);
+                var sent = pool.submit(() -> {
+                    emptyTwiml(signed(INBOUND, form));
+                    return null;
+                });
+                org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(10)).until(() -> jdbc.queryForObject(
+                        "SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted"
+                        + " AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname=current_database())", Integer.class) == 1);
+                String lock = "SELECT id FROM suppliers WHERE id=? FOR ";
+                assertThat(jdbc.queryForList(lock + "NO KEY UPDATE SKIP LOCKED", s.id())).as("a writer waits").isEmpty();
+                assertThat(jdbc.queryForList(lock + "KEY SHARE SKIP LOCKED", s.id())).as("a foreign key check passes").hasSize(1);
+                return sent;
+            });
+            assertThat(call).succeedsWithin(Duration.ofSeconds(10));
+        }
+        assertThat(parseCount(s, "decline")).isEqualTo(1);
     }
 
     @Test void reservationConfirmAndReleaseHandleBookingRefAndWrongRefHints() throws Exception {

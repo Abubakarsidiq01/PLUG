@@ -180,9 +180,10 @@ enum NeighborHelp {
     static let closeConfirm = "Close this chat? Neither of you can send more messages."
     static let messagePollSeconds = 10
 
-    /// The contract refuses control characters, so every line break becomes one space.
+    /// The contract refuses control characters, so line breaks and tabs become one space; NFKC matches how the server counts.
     static func oneLine(_ draft: String) -> String {
-        draft.replacingOccurrences(of: "\r\n|[\n\r\u{0085}\u{2028}\u{2029}]", with: " ", options: .regularExpression)
+        draft.replacingOccurrences(of: "\r\n|[\n\r\t\u{0085}\u{2028}\u{2029}]", with: " ", options: .regularExpression)
+            .precomposedStringWithCompatibilityMapping
     }
 
     /// The one-line trimmed body to send, or nil when it is empty or over the limit (code points, like the contract).

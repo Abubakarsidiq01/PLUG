@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 // another's session. These are the cases gate G1 is judged on.
 class SessionLifecycleTest extends IdentityTestSupport {
     @Autowired AccountService accounts;
+    @Autowired IdentityRepository identities;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
 
     @org.junit.jupiter.api.AfterEach
@@ -121,6 +122,24 @@ class SessionLifecycleTest extends IdentityTestSupport {
                 SELECT count(*) FROM audit_events WHERE resource_id=? AND
                 (action='account.deleted' OR (action='session.revoked_all' AND reason LIKE 'account_deleted%'))
                 """, Integer.class, userId));
+    }
+
+    // Foreign key checks take KEY SHARE on the account. Blocking them can deadlock with the request worker.
+    @Test
+    void deletionLockHoldsOffWritersButNotForeignKeyChecks() throws Exception {
+        var member = memberSession("+15551260012");
+        String userId = member.at("/account/user_id").asText();
+        String sessionId = sessionIdOf(member);
+        var second = new org.springframework.transaction.support.TransactionTemplate(transactions);
+        second.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(held -> {
+            assertEquals(userId, identities.lockForDeletion(userId, sessionId).orElseThrow().id());
+            second.executeWithoutResult(ignored -> {
+                String lock = "SELECT id FROM users WHERE id=? FOR ";
+                assertEquals(0, jdbc.queryForList(lock + "NO KEY UPDATE SKIP LOCKED", userId).size());
+                assertEquals(1, jdbc.queryForList(lock + "KEY SHARE SKIP LOCKED", userId).size());
+            });
+        });
     }
 
     @Test

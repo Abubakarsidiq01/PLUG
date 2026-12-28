@@ -228,7 +228,7 @@ public class ProviderService {
             // Take the same account lock as deletion and provider writes, then read the
             // latest committed standing. A concurrent suspension may have finished while waiting.
             if (!userId.matches("usr_[A-Za-z0-9-]{1,60}") || jdbc.queryForList(
-                    "SELECT id FROM users WHERE id=? AND status='active' FOR UPDATE", userId).isEmpty())
+                    "SELECT id FROM users WHERE id=? AND status='active' FOR NO KEY UPDATE", userId).isEmpty())
                 throw ApiException.notFound("That provider was not found.");
             var prior = jdbc.queryForList("SELECT standing FROM provider_profiles WHERE user_id=? AND retired_at IS NULL",
                     String.class, userId);
@@ -256,7 +256,7 @@ public class ProviderService {
     public ProviderPayloads.AdminProvider setLicenceVerified(PlugPrincipal caller, String userId, boolean verified, String reason) {
         return transaction.execute(ignored -> {
             if (!userId.matches("usr_[A-Za-z0-9-]{1,60}") || jdbc.queryForList(
-                    "SELECT id FROM users WHERE id=? AND status='active' FOR UPDATE", userId).isEmpty()) {
+                    "SELECT id FROM users WHERE id=? AND status='active' FOR NO KEY UPDATE", userId).isEmpty()) {
                 throw ApiException.notFound("That provider was not found.");
             }
             var rows = jdbc.queryForList(

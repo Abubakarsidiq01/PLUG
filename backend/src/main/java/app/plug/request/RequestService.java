@@ -490,8 +490,9 @@ public class RequestService {
     }
     void closeInteractions(String first, String second) {
         // Serialize against dispatch before closing invitations. Never touch other customers.
-        jdbc.queryForList("SELECT user_id FROM provider_profiles WHERE user_id IN (?,?) ORDER BY user_id FOR NO KEY UPDATE",
-                first, second);
+        // Lock requests, not profiles: dispatch holds a request while it waits for profiles, so the reverse order deadlocks.
+        jdbc.queryForList("SELECT id FROM requests WHERE user_id IN (?,?)"
+                + " AND status NOT IN ('completed','confirmed','expired','canceled','blocked') ORDER BY id FOR UPDATE", first, second);
         jdbc.update("""
                 UPDATE scout_tasks t SET canceled=true FROM live_checks c WHERE c.id=t.check_id AND t.reply IS NULL
                 AND ((t.scout=? AND c.requester=?) OR (t.scout=? AND c.requester=?))

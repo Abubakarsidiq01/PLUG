@@ -2004,6 +2004,17 @@ final class RequestTests: XCTestCase {
         XCTAssertNil(NeighborHelp.sendable(String(repeating: "a\r\n", count: 251)))
     }
 
+    func testNeighborMessageTabBecomesOneSpace() {
+        XCTAssertEqual(NeighborHelp.oneLine("a\tb"), "a b")
+        XCTAssertEqual(NeighborHelp.sendable("\tSee you\tat 3\t"), "See you at 3")
+    }
+
+    func testNeighborMessageIsNormalizedBeforeCounting() {
+        XCTAssertEqual(NeighborHelp.sendable("Wait…"), "Wait...")
+        // 500 code points as typed, 502 once "…" becomes "...".
+        XCTAssertNil(NeighborHelp.sendable(String(repeating: "a", count: 499) + "…"))
+    }
+
     func testNeighborThreadPollCursorIgnoresLocalSendsAndDeduplicates() {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         func message(_ id: String, _ role: NeighborMessage.Role, _ seconds: TimeInterval) -> NeighborMessage {
