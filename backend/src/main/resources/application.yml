@@ -141,6 +141,11 @@ plug:
     apple-jwk-set-uri: https://appleid.apple.com/auth/keys
     # Set twilio for real SMS. Development writes local test codes only; none fails closed.
     phone-delivery: ${PLUG_IDENTITY_PHONE_DELIVERY:none}
+    # Most sign-in texts the whole service may send per day and per calendar month
+    # (UTC). Twilio delivery only. 500 keeps the bill under the owner's $10 a month: see
+    # docs/runbooks/auth-provider-setup.md before raising it.
+    phone-daily-limit: ${PLUG_PHONE_DAILY_LIMIT:50}
+    phone-monthly-limit: ${PLUG_PHONE_MONTHLY_LIMIT:500}
     google-client-id: ${PLUG_GOOGLE_SERVER_CLIENT_ID:}
     # Exact addresses allowed to pass on their caller's address in X-Forwarded-For, such as
     # the staff console's web server (ADR-013). Empty: every limit counts the connection.

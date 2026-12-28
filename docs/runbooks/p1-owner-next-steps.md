@@ -40,35 +40,9 @@ ADR-007 originally defers delivery; its amendment permits optional Twilio OTP.
 The mechanism is tested, but real receipt needs a sender and provider permission.
 Two-way SMS/iMessage integration is later-phase work.
 
-1. In Twilio Console, check Phone Numbers -> Manage -> Active numbers.
-2. You need an SMS-capable sender owned by the configured Twilio account. If none
-   exists, follow Twilio's offered trial/upgrade and sender-registration steps.
-   Availability and destination rules depend on the account and number type.
-3. A Messaging Service SID is optional in this implementation: an owned sender
-   can be used instead. In ignored `secrets/auth.env`, retain your account SID
-   and auth token and configure:
-
-   ```dotenv
-   PLUG_IDENTITY_PHONE_DELIVERY=twilio
-   PLUG_SMS_FROM_NUMBER=+YOUR_TWILIO_NUMBER
-   PLUG_SMS_MESSAGING_SERVICE_SID=
-   ```
-
-   Replace the sender placeholder with the real E.164 number. This is the Twilio
-   sender, not your personal recipient number. Never put these secrets in Xcode.
-4. If the account is a trial, verify the recipient in Twilio and meet any required
-   destination/registration restrictions. Trial service is not a promise of free
-   unrestricted production SMS.
-5. Restart the backend using the steps below. Enable
-   `PLUG_PHONE_SIGN_IN_ENABLED = YES` in ignored Local.xcconfig only once the
-   provider is configured. Rebuild the phone app.
-6. Enter your recipient number, confirm receipt, submit the code, reopen and
-   sign out. Also try a wrong code and verify a controlled error. Do not send
-   screenshots of live OTPs, tokens or provider credentials.
-
-For no-cost local development, the existing development sender writes a code to
-an ignored restricted file. It tests the flow but does not send an SMS, and must
-not be enabled on staging or described as real phone-number verification.
+To switch on real texts, follow only
+[Turning on phone sign-in with a spending limit](auth-provider-setup.md#turning-on-phone-sign-in-with-a-spending-limit-owner-checklist).
+Do not send screenshots of live OTPs, tokens or provider credentials.
 
 ## 3. Restart for physical testing
 

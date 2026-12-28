@@ -69,6 +69,11 @@ class TwilioPhoneCodeSenderTest {
         assertTrue(body.contains("From=%2B15555550100"));
         assertTrue(body.contains("To=%2B15555550123"));
         assertFalse(body.contains("MessagingServiceSid"));
+        // One SMS segment: plain GSM-7 characters, 160 at most. A second segment doubles the price.
+        String text = java.net.URLDecoder.decode(body.substring(body.indexOf("&Body=") + 6),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(text.contains("123456"));
+        assertTrue(text.matches("[A-Za-z0-9 .,]{1,160}"), text);
     }
 
     @Test

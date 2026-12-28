@@ -52,12 +52,24 @@ class PhoneVerificationService {
     // The response is the same whether or not the number is already known to PLUG. An
     // endpoint that answers differently for a known number is an account-enumeration tool.
     StartedChallenge start(String phoneNumber, String addressPrefix) {
+        boolean paidTexts = settings.phoneDelivery() == IdentitySettings.PhoneDelivery.TWILIO;
+        // US only for now. +1 also covers Canada and the Caribbean, so the real block is Twilio's
+        // geographic permissions (docs/runbooks/auth-provider-setup.md).
+        if (paidTexts && !phoneNumber.matches("\\+1[2-9][0-9]{9}")) {
+            throw ApiException.validation("phone_number", "invalid", "Phone sign-in works with US numbers only right now.");
+        }
         String phoneHash = secrets.hashSubject(phoneNumber);
         limiter.checkStart(phoneHash, addressPrefix);
         if (!sender.isAvailable()) {
             audit.recordAnonymous("otp.start_unavailable", addressPrefix, "no_delivery_channel");
-            throw ApiException.dependencyUnavailable(
-                    "We cannot send codes right now. Choose another sign-in method or continue as a guest.", 60);
+            throw cannotSend();
+        }
+        if (paidTexts) {
+            limiter.checkDailyTexts(phoneHash, addressPrefix);
+            if (!limiter.trySpendText(settings.phoneDailyLimit(), settings.phoneMonthlyLimit(),
+                    clock.instant(), addressPrefix)) {
+                throw cannotSend();
+            }
         }
         String code = Secrets.numericCode(CODE_DIGITS);
         Instant expiresAt = clock.instant().plus(settings.phoneCodeTtl());
@@ -114,6 +126,11 @@ class PhoneVerificationService {
         });
         limiter.clearChallenge(challengeId);
         return result;
+    }
+
+    private static ApiException cannotSend() {
+        return ApiException.dependencyUnavailable(
+                "We cannot send codes right now. Choose another sign-in method or continue as a guest.", 60);
     }
 
     private static ApiException expired() {

@@ -417,16 +417,18 @@ struct WelcomeView: View {
     private var phoneEntry: some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
             Text("Continue with phone").plugText(.title)
-            PlugTextField(title: "Phone number, including country code", text: $phoneNumber)
+            PlugTextField(title: "Phone number, including country code", text: $phoneNumber,
+                          error: AuthenticationModel.isNonUSPhone(phoneNumber) ? AuthenticationModel.nonUSPhoneMessage : nil)
                 .textContentType(.telephoneNumber)
                 .keyboardType(.phonePad)
-            Text("Include + and your country code, such as +1 312 555 0123 or +234 803 123 4567. We’ll text you a six-digit code. No password needed.")
+            Text("US numbers only for now. Start with +1, such as +1 312 555 0123. We’ll text you a six-digit code. No password needed.")
                 .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
                 .fixedSize(horizontal: false, vertical: true)
             PlugPrimaryButton(title: "Send me a code") {
                 Task { await model.sendCode(to: phoneNumber.trimmingCharacters(in: .whitespaces)) }
             }
-            .disabled(AuthenticationModel.normalizedPhone(phoneNumber) == nil)
+            .disabled(AuthenticationModel.normalizedPhone(phoneNumber) == nil
+                      || AuthenticationModel.isNonUSPhone(phoneNumber))
         }
     }
 
