@@ -28,20 +28,10 @@ final class RequestScreenshotTests: XCTestCase {
         let settings = app.buttons["Settings and help"]
         reveal(settings, in: app)
         settings.tap()
-        let choices = app.buttons["Notification choices"]
-        XCTAssertTrue(choices.waitForExistence(timeout: 8))
-        choices.tap()
-        let toggle = app.switches["Provider matches"].firstMatch
-        XCTAssertTrue(toggle.waitForExistence(timeout: 8))
-        let control = toggle.switches.firstMatch
-        (control.exists ? control : toggle).tap()
-        app.buttons["Save changes"].tap()
-        XCTAssertTrue(app.staticTexts["Changes saved."].waitForExistence(timeout: 8))
-        capture("settings-notifications")
-        app.navigationBars.buttons.firstMatch.tap()
-        choices.tap()
-        XCTAssertTrue(toggle.waitForExistence(timeout: 8))
-        XCTAssertEqual(toggle.value as? String, "1")
+        // The remote notification editor is hidden while remote alerts are not available; the local mute stays.
+        XCTAssertTrue(app.buttons["Blocks on this iPhone"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Notification choices"].exists)
+        XCTAssertTrue(app.switches["mute-matches"].firstMatch.exists)
     }
 
     func testInteractionSafety() {
@@ -91,8 +81,7 @@ final class RequestScreenshotTests: XCTestCase {
         for mode in [modes[1], modes[2], initial] {
             mode.tap()
             XCTAssertTrue(until({ mode.isSelected }, timeout: 5))
-            XCTAssertTrue(app.staticTexts["Your corner of PLUG"].exists)
-            capture("settings-" + mode.identifier)
+            XCTAssertTrue(app.staticTexts["Profile"].firstMatch.exists)
         }
         app.buttons["navigation-ask"].tap()
         XCTAssertTrue(app.staticTexts["ask-home-title"].waitForExistence(timeout: 5))
@@ -199,9 +188,7 @@ final class RequestScreenshotTests: XCTestCase {
         for largest in [false, true] {
             let app = launch(largest: largest)
             enterGuest(app)
-            let offer = app.buttons["offer-service"]
-            reveal(offer, in: app)
-            offer.tap()
+            openProviderSetup(app)
             let field = app.descendants(matching: .any).matching(identifier: "provider-description").firstMatch
             XCTAssertTrue(field.waitForExistence(timeout: 20))
             field.tap()
@@ -224,15 +211,18 @@ final class RequestScreenshotTests: XCTestCase {
             reveal(mornings, in: app)
             if !mornings.isSelected { mornings.tap() }
             XCTAssertTrue(mornings.isSelected)
-            let base = app.buttons["Use my approximate location"]
-            reveal(base, in: app)
-            base.tap()
+            // The location may already be set by the home screen; only ask when it is not.
             let located = app.descendants(matching: .any)
                 .matching(NSPredicate(format: "label CONTAINS 'Current approximate location'")).firstMatch
-            allowLocation(unless: { located.exists })
-            for _ in 0..<2 where !located.waitForExistence(timeout: 20) {
+            if !located.exists {
+                let base = app.buttons["Use my approximate location"]
                 reveal(base, in: app)
                 base.tap()
+                allowLocation(unless: { located.exists })
+                for _ in 0..<2 where !located.waitForExistence(timeout: 20) {
+                    reveal(base, in: app)
+                    base.tap()
+                }
             }
             XCTAssertTrue(located.waitForExistence(timeout: 20))
             let save = app.buttons["provider-save"]
@@ -248,7 +238,7 @@ final class RequestScreenshotTests: XCTestCase {
     /// Apple's accessibility audit (contrast, element detection, hit regions, clipped and
     /// non-scaling text, traits) on every main screen. Issues are recorded as attachments.
     func testAccessibilityAudit() throws {
-        let app = launch(largest: false)
+        let app = launch(largest: false, live: true)
         enterGuest(app)
         func audit(_ screen: String) throws { try self.audit(app, screen) }
         try audit("ask-home")
@@ -277,12 +267,7 @@ final class RequestScreenshotTests: XCTestCase {
         try audit("activity")
         app.buttons["navigation-profile"].tap()
         try audit("profile")
-        app.buttons["navigation-ask"].tap()
-        swipeBack(app)
-        let offer = app.buttons["offer-service"]
-        XCTAssertTrue(offer.waitForExistence(timeout: 20))
-        reveal(offer, in: app)
-        offer.tap()
+        openProviderSetup(app, openProfile: false)
         XCTAssertTrue(app.descendants(matching: .any)["provider-description"].waitForExistence(timeout: 20))
         try audit("provider-setup")
         // P3.S16: the Inbox and a matched request, once this account offers a service.
@@ -517,30 +502,28 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["kbg-send"].isEnabled)
     }
 
-    func testHomePlaceWatchAndBookmark() {
+    func testPlaceWatch() {
         let app = launch(largest: false, live: true)
         enterGuest(app)
-        let market = app.buttons["directory-plc_demo"]
+        app.buttons["navigation-now"].tap()
+        let market = app.buttons["place-result-plc_demo"]
+        allowLocation(unless: { market.exists })
         XCTAssertTrue(market.waitForExistence(timeout: 12))
         market.tap()
         XCTAssertFalse(app.buttons["Set an alert"].exists)
+        XCTAssertTrue(app.buttons["check-topic-line"].waitForExistence(timeout: 10))
         app.buttons["check-topic-line"].tap()
         let watch = app.buttons["Set an alert"]
         XCTAssertTrue(watch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Checkout wait"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["1–5 min"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["Typical ranges by hour"].waitForExistence(timeout: 5))
-        capture("place-wait")
-        app.buttons["Save place"].tap()
-        XCTAssertTrue(app.buttons["Remove saved place"].waitForExistence(timeout: 5))
-        app.buttons["Remove saved place"].tap()
         watch.tap()
         app.buttons["No wait"].tap()
         XCTAssertTrue(app.buttons["Stop watching"].waitForExistence(timeout: 5))
         app.buttons["Stop watching"].tap()
         XCTAssertFalse(app.buttons["Stop Live Check"].exists)
-        app.buttons["Close"].tap()
-        app.buttons["navigation-now"].tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         let row = app.buttons["place-result-plc_demo"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
@@ -550,25 +533,19 @@ final class RequestScreenshotTests: XCTestCase {
     func testActiveCheckDoesNotOverrideANewVisit() {
         let app = launch(largest: false, live: true)
         enterGuest(app)
-        let market = app.buttons["directory-plc_demo"]
+        app.buttons["navigation-now"].tap()
+        let market = app.buttons["place-result-plc_demo"]
+        allowLocation(unless: { market.exists })
         for button in [market, app.buttons["check-topic-busy"], app.buttons["Start Live Check"]] {
             guard button.waitForExistence(timeout: 12) else { XCTFail("Missing \(button)"); return }
             reveal(button, in: app)
             button.tap()
         }
         XCTAssertTrue(app.buttons["Stop Live Check"].waitForExistence(timeout: 10))
-        app.buttons["Close"].tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        // Opened from the Places tab, a running check at this place is resumed, not set aside.
         market.tap()
-        let parking = app.buttons["check-topic-parking"]
-        guard parking.waitForExistence(timeout: 10) else { XCTFail("Stuck on the previous question"); return }
-        parking.tap()
-        XCTAssertTrue(app.buttons["Set an alert"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["Start Live Check"].exists)
-        app.buttons["Close"].tap()
-        app.buttons["navigation-now"].tap()
-        let row = app.buttons["place-result-plc_demo"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
-        row.tap()
+        XCTAssertFalse(app.buttons["check-topic-parking"].exists)
         let stop = app.buttons["Stop Live Check"]
         XCTAssertTrue(stop.waitForExistence(timeout: 10))
         reveal(stop, in: app)
@@ -580,6 +557,7 @@ final class RequestScreenshotTests: XCTestCase {
         let app = launch(largest: false, live: true)
         enterGuest(app)
         app.buttons["navigation-now"].tap()
+        allowLocation(unless: { app.buttons["open-compare-places"].exists })
         for title in ["open-compare-places", "check-topic-busy", "compare-place", "East Market", "Compare now"] {
             let button = title == "East Market"
                 ? app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
@@ -740,8 +718,7 @@ final class RequestScreenshotTests: XCTestCase {
             closeOffer(app)
             swipeBack(app)
             app.buttons["navigation-profile"].tap()
-            XCTAssertTrue(app.staticTexts["Your corner of PLUG"].waitForExistence(timeout: 20))
-            capture("marketplace-profile-\(suffix)")
+            XCTAssertTrue(app.staticTexts["Profile"].firstMatch.waitForExistence(timeout: 20))
             app.buttons["navigation-activity"].tap()
             XCTAssertTrue(app.staticTexts["Your requests"].waitForExistence(timeout: 20))
             capture("activity-\(suffix)")
@@ -773,7 +750,7 @@ final class RequestScreenshotTests: XCTestCase {
             XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 20))
             enterGuest(app)
             // Signing in resets the app to Ask once the session loads; open Profile after that.
-            let profileTitle = app.staticTexts["Your corner of PLUG"]
+            let profileTitle = app.staticTexts["Profile"].firstMatch
             for _ in 0..<3 where !profileTitle.waitForExistence(timeout: 3) { app.buttons["navigation-profile"].tap() }
             XCTAssertTrue(profileTitle.exists)
             let signOut = app.buttons["Sign out"]
@@ -829,9 +806,9 @@ final class RequestScreenshotTests: XCTestCase {
         app.launchEnvironment["PLUG_LIVE_CHECKS_ENABLED"] = "YES"
         app.launch()
         if app.buttons["Continue as guest"].waitForExistence(timeout: 4) { enterGuest(app) }
-        let gym = app.buttons["directory-plc_gym"]
+        app.buttons["navigation-now"].tap()
+        let gym = app.buttons["place-result-plc_gym"]
         XCTAssertTrue(gym.waitForExistence(timeout: 15))
-        capture("home-local")
         gym.tap()
         XCTAssertTrue(app.buttons["check-topic-parking"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Set an alert"].exists)
@@ -847,12 +824,11 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["Set an alert"].exists)
         XCTAssertFalse(app.staticTexts["Checkout wait"].exists)
         capture("gym-local")
-        app.buttons["Close"].tap()
-        app.buttons["directory-plc_pilot"].tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["place-result-plc_pilot"].tap()
         app.buttons["check-topic-line"].tap()
         XCTAssertTrue(app.staticTexts["Checkout wait"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Set an alert"].exists)
-        app.buttons["Close"].tap()
     }
 
     private func localBookingApp(latitude: Double) throws -> XCUIApplication {
@@ -871,9 +847,7 @@ final class RequestScreenshotTests: XCTestCase {
 
     func testLocalProviderConfirmsIndependentCustomer() throws {
         let app = try localBookingApp(latitude: 47)
-        let offer = app.buttons["offer-service"]
-        reveal(offer, in: app)
-        offer.tap()
+        openProviderSetup(app)
         finishProviderSetup(app, description: "Barber", skill: "Barber")
         app.buttons["navigation-inbox"].tap()
         let open = app.buttons["inbox-item-open"].firstMatch
@@ -1313,10 +1287,17 @@ final class RequestScreenshotTests: XCTestCase {
     }
 
     /// Offers a service from the Ask tab; the description picks the fixture server's inbox mode.
-    private func becomeProvider(_ app: XCUIApplication, description: String) {
-        let offer = app.buttons["offer-service"]
+    /// Provider setup is reached from Profile; Home no longer has an "Offer your services" row.
+    private func openProviderSetup(_ app: XCUIApplication, openProfile: Bool = true) {
+        if openProfile { app.buttons["navigation-profile"].tap() }
+        let offer = app.buttons["profile-provider-action"]
+        XCTAssertTrue(offer.waitForExistence(timeout: 20))
         reveal(offer, in: app)
         offer.tap()
+    }
+
+    private func becomeProvider(_ app: XCUIApplication, description: String) {
+        openProviderSetup(app)
         finishProviderSetup(app, description: description)
     }
 
@@ -1384,9 +1365,7 @@ final class RequestScreenshotTests: XCTestCase {
         capture("ask-\(suffix)")
 
         // Figure A2: offer a service on this same account; the Inbox tab appears after.
-        let offer = app.buttons["offer-service"]
-        reveal(offer, in: app)
-        offer.tap()
+        openProviderSetup(app)
         let describe = app.descendants(matching: .any).matching(identifier: "provider-description").firstMatch
         XCTAssertTrue(describe.waitForExistence(timeout: 20))
         describe.tap()
@@ -1417,16 +1396,18 @@ final class RequestScreenshotTests: XCTestCase {
         reveal(business, in: app, upward: false)
         business.tap()
         XCTAssertFalse(businessName.exists)
-        let base = app.buttons["Use my approximate location"]
-        reveal(base, in: app)
-        base.tap()
         let located = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS 'Current approximate location'")).firstMatch
-        allowLocation(unless: { located.exists })
-        // The simulator's one-shot location occasionally answers "unknown"; ask again before failing.
-        for _ in 0..<2 where !located.waitForExistence(timeout: 20) {
+        if !located.exists {
+            let base = app.buttons["Use my approximate location"]
             reveal(base, in: app)
             base.tap()
+            allowLocation(unless: { located.exists })
+            // The simulator's one-shot location occasionally answers "unknown"; ask again before failing.
+            for _ in 0..<2 where !located.waitForExistence(timeout: 20) {
+                reveal(base, in: app)
+                base.tap()
+            }
         }
         XCTAssertTrue(located.waitForExistence(timeout: 20))
         let save = app.buttons["provider-save"]
@@ -1656,9 +1637,11 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertTrue(app.staticTexts[text].waitForExistence(timeout: 20))
         RunLoop.current.run(until: Date().addingTimeInterval(2.5))
         capture(name)
-        let close = app.buttons["Close"]
-        for _ in 0..<8 where !close.isHittable { app.swipeUp() }
-        close.tap()
+        // The offer sheet underneath also has a Close button: use the one that can be tapped.
+        let closes = app.buttons.matching(identifier: "Close")
+        func topClose() -> XCUIElement { closes.allElementsBoundByIndex.first(where: \.isHittable) ?? closes.firstMatch }
+        for _ in 0..<8 where !topClose().isHittable { app.swipeUp() }
+        topClose().tap()
         XCTAssertTrue(app.staticTexts[text].waitForNonExistence(timeout: 10))
     }
     /// The offer is a sheet over the results; its Close button closes it.

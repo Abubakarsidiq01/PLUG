@@ -247,12 +247,12 @@ extension AskView {
             case .noCoverage:
                 let radius = distance(request.constraints.maxDistanceM)
                 PlugNotice(title: "No providers within \(radius)",
-                           message: "Edit your distance or try another area. Nothing will be sent until you ask again.",
-                           actionTitle: "Change area") {
-                    showArea = true
-                }
+                           message: "Try a wider distance below, or change your area. Nothing will be sent until you ask again.")
                 .accessibilityIdentifier("request-no-coverage")
                 quickTweakChips(for: request)
+                Button("Change area") { showArea = true }
+                    .buttonStyle(PlugButtonStyle(kind: .outline))
+                    .accessibilityIdentifier("change-area")
             case .clarificationUnanswered:
                 PlugNotice(title: "Request expired", message: "Add the missing detail and ask again.")
             case .noOffers, nil:
@@ -282,7 +282,9 @@ extension AskView {
                         let bumped = (cents / 100) + 15
                         tweakChip("Up to $\(bumped)", tweaked: "\(base), up to $\(bumped)")
                     }
-                    tweakChip("Within 10 mi", tweaked: "\(base) within 10 miles")
+                    if request.constraints.maxDistanceM < 16_093 {
+                        tweakChip("Within 10 mi", tweaked: "\(base) within 10 miles")
+                    }
                     tweakChip("Later today", tweaked: "\(base) later today")
                 }
             }

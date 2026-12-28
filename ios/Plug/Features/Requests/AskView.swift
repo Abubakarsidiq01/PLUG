@@ -10,8 +10,6 @@ import UniformTypeIdentifiers
 struct AskView: View {
     @ObservedObject var model: RequestModel
     let provider: ProviderProfile?
-    @StateObject var workLocation = RequestLocationModel()
-    @State var offeringService = false
     @StateObject var location = RequestLocationModel()
     @StateObject var voice = VoiceDictation()
     @Environment(\.scenePhase) var scenePhase
@@ -23,10 +21,8 @@ struct AskView: View {
     @State var comparingOffers = false
     @State var offerOrder = OfferOrder.soonest
     @State var showArea = false
-    @State var browseNearby = false
-    @StateObject var nearbySearch = PlaceSearch()
+    /// Loaded only to match the composer's suggestions; Home does not list places.
     @State var directory: [LivePlace] = []
-    @State var savedPlaces: Set<String> = []
     @State var liveSelection: LiveSelection?
     @State var selectedOffer: ServiceOffer?
     @State var toast: String?
@@ -57,15 +53,14 @@ struct AskView: View {
     /// The one disclosure left from the preview: shown only where example (seed) offers appear.
     static let exampleNote = "Example offers can't be booked."
     @State var tileTaps = 0
-    /// Know before you go, or one category's example asks. A sheet sends its ask itself; nothing
-    /// is put in the home field for the person to notice.
+    /// One category's example asks. The sheet sends its ask itself; nothing is put in the home
+    /// field for the person to notice.
     @State var sheet: AskSheet?
     @State var pendingAsk: String?
     enum AskSheet: Identifiable {
-        case nearby(NearbyPlace), examples(title: String, asks: [String])
+        case examples(title: String, asks: [String])
         var id: String {
             switch self {
-            case .nearby(let place): return "nearby-\(place.name)-\(place.street ?? "")"
             case .examples(let title, _): return title
             }
         }
@@ -137,22 +132,8 @@ struct AskView: View {
                 if id != nil { locatingDraft = nil }
             }
             .onChange(of: voice.transcript) { _, words in if !words.isEmpty { model.text = words } }
-            .sheet(isPresented: $offeringService) {
-                ProviderOnboardingView(service: service, location: workLocation, current: provider, isGuest: isGuest) { profile in
-                    offeringService = false
-                    onProviderChange(profile)
-                    toast = "Your provider profile is saved."
-                }
-            }
             .sheet(item: $sheet, onDismiss: sendPendingAsk) { shown in
                 switch shown {
-                case .nearby(let place):
-                    NavigationStack {
-                        KnowBeforeQuestion(place: place.label, mapItem: place.mapItem) { question in
-                            pendingAsk = question
-                            sheet = nil
-                        }.modifier(FlatToolbarButton(label: "Close", showsTitle: true, placement: .topBarLeading) { sheet = nil })
-                    }
                 case .examples(let title, let asks):
                     ExampleAskSheet(title: title, asks: asks) { pendingAsk = $0 }
                 }
@@ -169,38 +150,25 @@ struct AskView: View {
                                    onOther: model.hasActiveAsk ? nil : { pendingAsk = $0; liveSelection = nil })
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) { Button("Close") { liveSelection = nil } }
-                            ToolbarItem(placement: .topBarTrailing) {
-                                let id = selection.place.placeId
-                                let saved = savedPlaces.contains(id)
-                                Button {
-                                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) {
-                                        if saved { savedPlaces.remove(id) } else { savedPlaces.insert(id) }
-                                    }
-                                    UserDefaults.standard.set(Array(savedPlaces), forKey: bookmarkKey)
-                                } label: {
-                                    Image(systemName: saved ? "bookmark.fill" : "bookmark")
-                                        .symbolEffect(.bounce, value: reduceMotion ? false : saved)
-                                }.accessibilityLabel(saved ? "Remove saved place" : "Save place")
-                            }
                         }
                 }
             }
         }
         .sheet(isPresented: $showArea) {
-            SearchAreaSheet(location: location, browseNearby: $browseNearby)
+            SearchAreaSheet(location: location)
         }
         .onChange(of: showArea) { _, open in
             if open { locatingDraft = nil }
         }
-        .task(id: browseNearby ? location.location : nil) {
-            guard browseNearby, let fix = location.location, !location.isStale() else { return }
-            await nearbySearch.load(near: fix)
-        }
         // Active means the Ask tab is on screen; attached to the stack, not a page in it.
         .task {
             if model.openAnswer { path = [.answer]; model.openAnswer = false }
-            savedPlaces = Set(UserDefaults.standard.stringArray(forKey: bookmarkKey) ?? [])
             location.startFollowingIfAuthorized()
+        }
+        .task {
+            guard let live = service as? RequestService, live.client.environment.liveChecksEnabled,
+                  let found = try? await live.liveDirectory() else { return }
+            directory = found
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
@@ -256,68 +224,10 @@ struct AskView: View {
         }
     }
 
-    var bookmarkKey: String {
-        let client = service as? RequestService
-        return "places." + (client?.client.environment.baseURL?.absoluteString ?? "") + "." + (client?.userId ?? "")
-    }
-
-    var areaLabel: String {
-        if !location.isStale() {
-            if let area = location.areaName, !area.isEmpty {
-                return area
-            }
-            if location.fixedAt == nil, let label = location.label, !label.isEmpty {
-                return label
-            }
-        }
-        return location.fixedAt == nil ? "Set location" : "Near me"
-    }
-
     /// PLUG on cream.
     var masthead: some View {
-        // Wraps below the logotype when the area name does not fit beside it.
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
-                PlugLogotype(size: 32)
-                Spacer(minLength: PlugTokens.Space.s2)
-                areaChip(lines: 1)
-            }
-            VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
-                PlugLogotype(size: 32)
-                areaChip(lines: 3)
-            }
-        }
-        .padding(.top, PlugTokens.Space.s1)
-    }
-
-    func areaChip(lines: Int) -> some View {
-        Group {
-            Button { showArea = true } label: {
-                let shape = RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous)
-                HStack(spacing: PlugTokens.Space.s1 + 2) {
-                    Image(systemName: "location.fill")
-                        .font(.caption)
-                        .foregroundStyle(PlugTokens.Color.brandGreen)
-                    Text(areaLabel)
-                        .plugText(.label).fontWeight(.medium)
-                        .foregroundStyle(PlugTokens.Color.ink900)
-                        .lineLimit(lines)
-                        // One line never truncates: ViewThatFits falls back to the wrapped layout instead.
-                        .fixedSize(horizontal: lines == 1, vertical: true)
-                    Image(systemName: "chevron.down")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(PlugTokens.Color.ink600)
-                }
-                .padding(.horizontal, PlugTokens.Space.s3)
-                .frame(minHeight: PlugTokens.minTouchTarget - 6)
-                .background(PlugTokens.Color.sunk, in: shape)
-                .overlay(shape.strokeBorder(PlugTokens.Color.rule200, lineWidth: PlugShape.rule))
-                .frame(minHeight: PlugTokens.minTouchTarget)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PlugPressStyle())
-            .disabled(sending)
-        }
+        PlugLogotype(size: 32)
+            .padding(.top, PlugTokens.Space.s1)
     }
 
     var homeTitle: some View {

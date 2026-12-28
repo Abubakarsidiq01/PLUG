@@ -6,7 +6,6 @@ import UniformTypeIdentifiers
 
 struct SearchAreaSheet: View {
     @ObservedObject var location: RequestLocationModel
-    @Binding var browseNearby: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var placeName = ""
     @State private var savedNotice: String?
@@ -16,14 +15,13 @@ struct SearchAreaSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
                     VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
-                        Text("Your search area helps match local requests. Choose GPS, enter an address, or pick a saved place.")
+                        Text("Your search area helps match your ask. Choose GPS, enter an address, or pick a saved place.")
                             .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
                     VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
                         Button {
-                            browseNearby = true
                             location.useDeviceLocation()
                             dismiss()
                         } label: {
@@ -51,7 +49,6 @@ struct SearchAreaSheet: View {
                             Task {
                                 await location.resolveAddress()
                                 if location.location != nil && location.errorMessage == nil {
-                                    browseNearby = true
                                     dismiss()
                                 }
                             }
@@ -91,7 +88,6 @@ struct SearchAreaSheet: View {
                                         location.setResolvedLocation(label: place.name,
                                                                      latitude: place.latitude,
                                                                      longitude: place.longitude)
-                                        browseNearby = true
                                         dismiss()
                                     } label: {
                                         VStack(alignment: .leading, spacing: 2) {

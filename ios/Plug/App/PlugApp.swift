@@ -438,45 +438,6 @@ private struct ActivityView: View {
                                 .padding(.top, PlugTokens.Space.s1)
                         }.plugCard()
                     }
-                    if enabled && scope == .active && !signedOut && !model.recent.isEmpty {
-                        VStack(alignment: .leading, spacing: 0) {
-                            VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
-                                Text("Earlier this session").plugText(.title2).accessibilityAddTraits(.isHeader)
-                                caption("Closed items from this session only.")
-                            }
-                            .padding(.bottom, PlugTokens.Space.s3)
-                            PlugDivider()
-                            ForEach(model.recent) { item in
-                                HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
-                                    SymbolTile(name: item.symbol, size: 40)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(item.title).plugText(.title3)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                        Text(item.status).plugText(.bodySmall)
-                                            .foregroundStyle(PlugTokens.Color.ink600)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                        Text(item.at, style: .time).plugText(.caption)
-                                            .foregroundStyle(PlugTokens.Color.ink600)
-                                    }
-                                    Spacer(minLength: PlugTokens.Space.s2)
-                                    Button {
-                                        withAnimation(reduceMotion ? nil : .snappy) { model.removeSummary(item.id) }
-                                    } label: {
-                                        Image(systemName: "xmark")
-                                            .font(.system(size: PlugTokens.TypeSize.label, weight: .medium))
-                                            .foregroundStyle(PlugTokens.Color.ink600)
-                                            .frame(width: PlugTokens.minTouchTarget, height: PlugTokens.minTouchTarget)
-                                            .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel("Hide \(item.title) from this session")
-                                }
-                                .padding(.vertical, PlugTokens.Space.s3)
-                                .transition(.plugRemoval(reduceMotion: reduceMotion))
-                                PlugDivider()
-                            }
-                        }
-                    }
                 }
                 .foregroundStyle(PlugTokens.Color.ink900)
                 .frame(maxWidth: PlugTokens.Layout.measure, alignment: .leading).frame(maxWidth: .infinity)
@@ -734,25 +695,6 @@ struct ProfileView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
                     PageTitle(title: "Profile")
-                    HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
-                        PlugMark(ink: PlugTokens.Color.paper)
-                            .padding(PlugTokens.Space.s3)
-                            .frame(width: PlugTokens.Layout.portraitMedium, height: PlugTokens.Layout.portraitMedium)
-                            .background(PlugTokens.Color.brandGreen, in: Circle())
-                        VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
-                            Text("Your corner of PLUG")
-                                .plugText(.title).foregroundStyle(PlugTokens.Color.ink900)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Text(session.account.isGuest ? "Exploring as a guest" : "Signed in")
-                                .plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
-                        }
-                    }
-                    VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
-                        Text("Account").plugText(.title2).padding(.bottom, PlugTokens.Space.s1)
-                        PlugDivider()
-                        detailRow("Signed in with", description(of: session.account.type))
-                        PlugDivider()
-                    }
                     AppearanceControl()
                     if environment.requestsEnabled {
                         VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
@@ -807,8 +749,6 @@ struct ProfileView: View {
                         .plugCard(PlugTokens.Color.sunk)
                     }
                     VStack(spacing: 0) {
-                        PlugDivider()
-                        detailRow("Terms accepted", formattedConsentDate(session.consent.acceptedVersion))
                         PlugDivider()
                         Button { showingSettings = true } label: {
                             HStack(spacing: PlugTokens.Space.s3) {
@@ -896,49 +836,6 @@ struct ProfileView: View {
         }
     }
 
-    private func formattedConsentDate(_ raw: String?) -> String {
-        guard let raw else { return "Not yet" }
-        let parser = DateFormatter()
-        parser.locale = Locale(identifier: "en_US_POSIX")
-        parser.timeZone = TimeZone.current
-        parser.dateFormat = "yyyy-MM-dd"
-        guard let date = parser.date(from: raw) else { return raw }
-        return date.formatted(date: .abbreviated, time: .omitted)
-    }
-
-    /// A label and its value, side by side while that fits and stacked when it does not, so
-    /// the value is never clipped at the largest Dynamic Type size.
-    private func detailRow(_ label: String, _ value: String) -> some View {
-        ViewThatFits(in: .horizontal) {
-            // Both sides keep their full width here, so a row that does not fit stacks instead of
-            // truncating.
-            HStack(alignment: .firstTextBaseline) {
-                Text(label).plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
-                    .fixedSize(horizontal: true, vertical: false)
-                Spacer(minLength: PlugTokens.Space.s2)
-                Text(value).plugText(.body).fontWeight(.medium).foregroundStyle(PlugTokens.Color.ink900)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            .accessibilityElement(children: .combine)
-            VStack(alignment: .leading, spacing: PlugSpacing.small / 2) {
-                Text(label).plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
-                Text(value).plugText(.title3)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityElement(children: .combine)
-        }
-        .padding(.vertical, PlugTokens.Space.s2)
-    }
-
-    private func description(of type: Account.AccountType) -> String {
-        switch type {
-        case .apple: return "Apple"
-        case .google: return "Google"
-        case .phone: return "Phone number"
-        case .guest: return "Guest"
-        }
-    }
 }
 
 private struct AccountSettings: View {
