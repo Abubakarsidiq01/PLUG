@@ -65,6 +65,7 @@
 		D20000000000000000001006 /* Features/Requests/ProviderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000006 /* Features/Requests/ProviderView.swift */; };
 		D20000000000000000001007 /* Features/Requests/InboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000007 /* Features/Requests/InboxView.swift */; };
 		D20000000000000000001008 /* Features/Requests/LocalMatchAlerts.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000008 /* Features/Requests/LocalMatchAlerts.swift */; };
+		D20000000000000000001009 /* Features/Requests/NeighborHelp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000009 /* Features/Requests/NeighborHelp.swift */; };
 		D30000000000000000001001 /* RequestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D30000000000000000000001 /* RequestTests.swift */; };
 		D30000000000000000001018 /* LocalMatchAlertsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D30000000000000000000018 /* LocalMatchAlertsTests.swift */; };
 		D30000000000000000001002 /* ../../fixtures/requests.create in Resources */ = {isa = PBXBuildFile; fileRef = D30000000000000000000002 /* ../../fixtures/requests.create */; };
@@ -169,6 +170,7 @@
 		D20000000000000000000006 /* Features/Requests/ProviderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/ProviderView.swift; sourceTree = "<group>"; };
 		D20000000000000000000007 /* Features/Requests/InboxView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/InboxView.swift; sourceTree = "<group>"; };
 		D20000000000000000000008 /* Features/Requests/LocalMatchAlerts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/LocalMatchAlerts.swift; sourceTree = "<group>"; };
+		D20000000000000000000009 /* Features/Requests/NeighborHelp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/NeighborHelp.swift; sourceTree = "<group>"; };
 		D30000000000000000000001 /* RequestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestTests.swift; sourceTree = "<group>"; };
 		D30000000000000000000018 /* LocalMatchAlertsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalMatchAlertsTests.swift; sourceTree = "<group>"; };
 		D30000000000000000000002 /* ../../fixtures/requests.create */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ../../fixtures/requests.create; sourceTree = "<group>"; };
@@ -253,6 +255,7 @@
 				D20000000000000000000006 /* Features/Requests/ProviderView.swift */,
 				D20000000000000000000007 /* Features/Requests/InboxView.swift */,
 				D20000000000000000000008 /* Features/Requests/LocalMatchAlerts.swift */,
+				D20000000000000000000009 /* Features/Requests/NeighborHelp.swift */,
 				D20000000000000000000004 /* Features/Requests/RequestLocationModel.swift */,
 				D20000000000000000000003 /* Features/Requests/RequestModel.swift */,
 				D20000000000000000000002 /* Features/Requests/RequestService.swift */,
@@ -553,6 +556,7 @@
 				D20000000000000000001006 /* Features/Requests/ProviderView.swift in Sources */,
 				D20000000000000000001007 /* Features/Requests/InboxView.swift in Sources */,
 				D20000000000000000001008 /* Features/Requests/LocalMatchAlerts.swift in Sources */,
+				D20000000000000000001009 /* Features/Requests/NeighborHelp.swift in Sources */,
 				D20000000000000000001004 /* Features/Requests/RequestLocationModel.swift in Sources */,
 				D20000000000000000001003 /* Features/Requests/RequestModel.swift in Sources */,
 				D20000000000000000001002 /* Features/Requests/RequestService.swift in Sources */,

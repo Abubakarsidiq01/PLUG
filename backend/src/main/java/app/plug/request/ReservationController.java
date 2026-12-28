@@ -32,7 +32,7 @@ public class ReservationController {
     /// Contact details in an NFKC-normalized note: seven or more digits whatever separates them, an
     /// email (also "jo at gmail dot com"), a link, any word.tld, or a spaced or spelled ".com". A regex
     /// cannot catch every spelled-out number ("five one two ..."); moderation is the backstop.
-    static final Pattern CONTACT = Pattern.compile("(?:\\p{Nd}[^\\p{L}\\p{Nd}]{0,3}){6,}\\p{Nd}"
+    public static final Pattern CONTACT = Pattern.compile("(?:\\p{Nd}[^\\p{L}\\p{Nd}]{0,3}){6,}\\p{Nd}"
             + "|[^\\s@]+@[^\\s@]+\\.[^\\s@]+"
             + "|(?i:[\\p{L}\\p{Nd}._-]+\\s*[(\\[]?\\s*\\bat\\b\\s*[)\\]]?\\s*[\\p{L}\\p{Nd}-]+\\s*[(\\[]?\\s*\\bdot\\b)"
             + "|(?i:https?://|www\\.)"

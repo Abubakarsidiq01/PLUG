@@ -212,6 +212,7 @@ extension AskView {
             if let question = request.clarification { questionCard(question) }
         case .waitForOffers:
             offerList(request)
+            neighborReplies(request)
         case .awaitSupplierConfirmation:
             if let reservation = request.reservation { bookingCard(reservation) }
         case .showResult where request.status == .completed:
@@ -239,6 +240,7 @@ extension AskView {
                     .buttonStyle(PlugButtonStyle(kind: .outline))
                     .disabled(model.isWorking || !model.canRetry)
             }
+            neighborReplies(request)
         case .showNoResult:
             switch request.noResultReason {
             case .notConfirmed:

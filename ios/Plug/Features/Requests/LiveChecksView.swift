@@ -865,6 +865,13 @@ struct ScoutView: View {
                             if let error = location.errorMessage { PlugNotice(message: error, tone: .alert) }
                         }
                     }
+                    if neighborOn && !neighborWantsOn {
+                        NavigationLink { NeighborAsksView(service: service) } label: {
+                            PlugRow(title: "Neighbor asks", subtitle: "See and answer asks near you.", showsChevron: true)
+                        }
+                        .buttonStyle(PlugPressStyle())
+                        .accessibilityIdentifier("neighbor-asks-link")
+                    }
                     if neighborBusy { ProgressView().accessibilityLabel("Saving") }
                 }
             }
@@ -877,6 +884,7 @@ struct ScoutView: View {
             let saved = try await service.getNeighborPreference()
             neighborOn = saved.helpRequests
             neighborAreaAt = saved.areaUpdatedAt
+            NotificationCenter.default.post(name: NeighborAskAlerts.preferenceChanged, object: saved.helpRequests)
             neighborLoaded = true
             await refreshNeighborArea()
         } catch let error as APIError {
@@ -895,6 +903,7 @@ struct ScoutView: View {
             let saved = try await service.setNeighborPreference(.init(adultConfirmed: true, location: fix))
             neighborOn = saved.helpRequests
             neighborAreaAt = saved.areaUpdatedAt
+            NotificationCenter.default.post(name: NeighborAskAlerts.preferenceChanged, object: saved.helpRequests)
         } catch let error as APIError where error.code == "unauthenticated" {
             neighborNotice = Self.neighborMessage(error)
         } catch {}
@@ -917,6 +926,7 @@ struct ScoutView: View {
             let saved = try await service.setNeighborPreference(update)
             neighborOn = saved.helpRequests
             neighborAreaAt = saved.areaUpdatedAt
+            NotificationCenter.default.post(name: NeighborAskAlerts.preferenceChanged, object: saved.helpRequests)
             neighborWantsOn = false
             neighborAdult = false
         } catch let error as APIError { neighborNotice = Self.neighborMessage(error)

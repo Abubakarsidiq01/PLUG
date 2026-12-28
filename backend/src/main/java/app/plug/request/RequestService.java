@@ -61,6 +61,9 @@ public class RequestService {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setReputation(ReputationLedger ledger) { this.reputation = ledger; }
+    private RoutedRequestHook routedHook;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setRoutedHook(RoutedRequestHook hook) { this.routedHook = hook; }
 
     public void refreshReputation(String provider, String cause) {
         if (reputation != null && provider != null && provider.startsWith("usr_")) reputation.refresh(provider, cause);
@@ -1076,6 +1079,20 @@ public class RequestService {
         matches.notify(resource);
         transition(resource.requestId(), "routed", null);
         if (progress(resource.requestId()).contacted() == 0) transition(resource.requestId(), "expired", "no_coverage");
+        // Neighbor help runs alongside the provider flow and never changes it; a request that just expired reaches nobody.
+        else if (routedHook != null) neighborFanOut(resource);
+    }
+    /// A savepoint keeps a failed fan-out from aborting the routing transaction. Only the exception
+    /// class is logged: database messages can carry row values (location, service name).
+    private void neighborFanOut(Resource resource) {
+        jdbc.execute("SAVEPOINT neighbor_fan_out");
+        try {
+            routedHook.routed(resource);
+            jdbc.execute("RELEASE SAVEPOINT neighbor_fan_out");
+        } catch (RuntimeException e) {
+            jdbc.execute("ROLLBACK TO SAVEPOINT neighbor_fan_out");
+            org.slf4j.LoggerFactory.getLogger(RequestService.class).warn("neighbor fan-out skipped: {}", e.getClass().getSimpleName());
+        }
     }
     private void reply(Resource resource) {
         String id = resource.requestId();

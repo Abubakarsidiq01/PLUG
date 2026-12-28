@@ -401,36 +401,99 @@ final class RequestScreenshotTests: XCTestCase {
     func testNeighborHelpOptIn() {
         for largest in [false, true] {
             let app = launch(largest: largest, live: true, scout: true, neighbors: true)
+            enableNeighborHelp(app)
+            app.terminate()
+        }
+    }
+
+    /// From a fresh launch to "Help neighbors with small jobs" on, with the area saved.
+    private func enableNeighborHelp(_ app: XCUIApplication) {
+        enterGuest(app)
+        app.buttons["navigation-now"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["kbg-search"].waitForExistence(timeout: 20))
+        allowLocation(unless: { app.buttons["kbg-place-0"].exists || app.buttons["kbg-use-location"].exists })
+        let scout = app.buttons["open-scout"]
+        XCTAssertTrue(scout.waitForExistence(timeout: 10))
+        reveal(scout, in: app)
+        scout.tap()
+        let toggle = app.switches["neighbor-help-toggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        reveal(toggle, in: app)
+        toggle.tap()
+        let adult = app.switches["neighbor-adult-toggle"]
+        XCTAssertTrue(adult.waitForExistence(timeout: 5))
+        reveal(adult, in: app)
+        adult.tap()
+        // Either a fresh fix already saved the choice (adult row gone), or a location button is offered.
+        let use = app.buttons["Use my location"]
+        let deadline = Date().addingTimeInterval(10)
+        while !use.exists && adult.exists && Date() < deadline { usleep(200_000) }
+        if adult.exists {
+            XCTAssertTrue(use.exists, "Neither a saved state nor a location button appeared.")
+            reveal(use, in: app)
+            use.tap()
+            allowLocation(unless: { !adult.exists })
+        }
+        XCTAssertEqual(toggle.value as? String, "1")
+        // The toggle reads on as soon as the choice is made; the adult row goes only once the area is saved.
+        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: adult)
+        XCTAssertEqual(XCTWaiter().wait(for: [done], timeout: 10), .completed)
+    }
+
+    private static let neighborBanner = "PLUG doesn’t vet neighbors. Meet in public if you can, and nothing is booked until you both agree."
+
+    func testNeighborHelperReply() {
+        for largest in [false, true] {
+            let app = launch(largest: largest, live: true, scout: true, neighbors: true)
+            enableNeighborHelp(app)
+            let link = app.buttons["neighbor-asks-link"]
+            XCTAssertTrue(link.waitForExistence(timeout: 10))
+            reveal(link, in: app)
+            link.tap()
+            XCTAssertTrue(app.staticTexts[Self.neighborBanner].waitForExistence(timeout: 10))
+            let row = app.buttons["neighbor-ask-row"].firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 10))
+            reveal(row, in: app)
+            row.tap()
+            XCTAssertTrue(app.staticTexts[Self.neighborBanner].waitForExistence(timeout: 10))
+            let price = app.textFields["neighbor-reply-price"]
+            XCTAssertTrue(price.waitForExistence(timeout: 10))
+            price.tap()
+            price.typeText("45")
+            // The decimal pad has no return key and covers the lower half; the drags in reveal would start on it.
+            dismissKeyboard(app)
+            let note = app.textFields["neighbor-reply-note"]
+            reveal(note, in: app)
+            note.tap()
+            note.typeText("I can come now.")
+            dismissKeyboard(app)
+            let send = app.buttons["neighbor-reply-send"]
+            reveal(send, in: app)
+            send.tap()
+            // Back on the list, the answered ask is no longer a button.
+            let answered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["neighbor-ask-row"].firstMatch)
+            XCTAssertEqual(XCTWaiter().wait(for: [answered], timeout: 15), .completed)
+            XCTAssertTrue(app.staticTexts["Replied"].exists)
+            app.terminate()
+        }
+    }
+
+    func testNeighborAskerAccept() throws {
+        for largest in [false, true] {
+            // The scout fixture signs in a member; guests cannot ask neighbors.
+            let app = launch(largest: largest, scout: true, neighbors: true)
             enterGuest(app)
-            app.buttons["navigation-now"].tap()
-            XCTAssertTrue(app.descendants(matching: .any)["kbg-search"].waitForExistence(timeout: 20))
-            allowLocation(unless: { app.buttons["kbg-place-0"].exists || app.buttons["kbg-use-location"].exists })
-            let scout = app.buttons["open-scout"]
-            XCTAssertTrue(scout.waitForExistence(timeout: 10))
-            reveal(scout, in: app)
-            scout.tap()
-            let toggle = app.switches["neighbor-help-toggle"]
-            XCTAssertTrue(toggle.waitForExistence(timeout: 10))
-            reveal(toggle, in: app)
-            toggle.tap()
-            let adult = app.switches["neighbor-adult-toggle"]
-            XCTAssertTrue(adult.waitForExistence(timeout: 5))
-            reveal(adult, in: app)
-            adult.tap()
-            // Either a fresh fix already saved the choice (adult row gone), or a location button is offered.
-            let use = app.buttons["Use my location"]
-            let deadline = Date().addingTimeInterval(10)
-            while !use.exists && adult.exists && Date() < deadline { usleep(200_000) }
-            if adult.exists {
-                XCTAssertTrue(use.exists, "Neither a saved state nor a location button appeared.")
-                reveal(use, in: app)
-                use.tap()
-                allowLocation(unless: { !adult.exists })
-            }
-            XCTAssertEqual(toggle.value as? String, "1")
-            // The toggle reads on as soon as the choice is made; the adult row goes only once the area is saved.
-            let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: adult)
-            XCTAssertEqual(XCTWaiter().wait(for: [done], timeout: 10), .completed)
+            try submit(app, text: "neighbor barber")
+            let accept = app.buttons["neighbor-accept"].firstMatch
+            XCTAssertTrue(accept.waitForExistence(timeout: 30))
+            XCTAssertTrue(app.staticTexts[Self.neighborBanner].exists)
+            XCTAssertFalse(app.staticTexts["neighbor-accepted"].exists)
+            reveal(accept, in: app)
+            accept.tap()
+            let accepted = app.staticTexts["neighbor-accepted"]
+            XCTAssertTrue(accepted.waitForExistence(timeout: 10))
+            XCTAssertEqual(accepted.label, "Accepted, AB")
+            XCTAssertFalse(app.buttons["neighbor-accept"].exists)
             app.terminate()
         }
     }

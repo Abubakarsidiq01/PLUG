@@ -85,6 +85,7 @@ class IdentityRepository {
         jdbc.update("DELETE FROM scout_presence WHERE user_id=?", userId);
         jdbc.update("DELETE FROM scout_preferences WHERE user_id=?", userId);
         jdbc.update("DELETE FROM neighbor_preferences WHERE user_id=?", userId);
+        jdbc.update("DELETE FROM neighbor_asks WHERE helper_id=? OR asker_id=?", userId, userId);
         jdbc.update("UPDATE live_checks SET stopped=true WHERE requester=? AND NOT stopped", userId);
         jdbc.update("""
                 UPDATE scout_tasks SET canceled=true WHERE reply IS NULL AND

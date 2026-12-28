@@ -67,6 +67,8 @@ class Handler(BaseHTTPRequestHandler):
     scout_tasks = {}
     scout_until = {}
     neighbor_prefs = {}
+    neighbor_asks = {}
+    neighbor_accepted = {}
     counter = 0
     lock = threading.RLock()
 
@@ -262,6 +264,86 @@ class Handler(BaseHTTPRequestHandler):
             limited = fixture("neighbors.setPreference", "area-change-limited")
             return self.respond(limited, 429, {"Retry-After": str(limited["error"]["retry_after_seconds"])})
         return self.respond(saved)
+
+    def helper_asks(self):
+        """The caller's neighbor asks, or None until they opted in. Shapes follow fixtures/neighbors.listAsks."""
+        with Handler.lock:
+            if self.caller() not in Handler.neighbor_prefs:
+                return None
+            if self.caller() not in Handler.neighbor_asks:
+                expires = stamp(datetime.now(timezone.utc) + timedelta(minutes=30))
+                items = fixture("neighbors.listAsks", "success")["items"]
+                for item in items:
+                    item["expires_at"] = expires
+                Handler.neighbor_asks[self.caller()] = items
+            return Handler.neighbor_asks[self.caller()]
+
+    def get_neighbor_asks(self):
+        items = self.helper_asks()
+        if items is None:
+            return self.respond(fixture("neighbors.listAsks", "empty"))
+        with Handler.lock:
+            return self.respond({"items": copy.deepcopy(items)})
+
+    def post_neighbor_reply(self, ask_id, body):
+        invalid = fixture("neighbors.reply", "validation-error")
+        price, note = body.get("price_cents"), body.get("note")
+        if (not self.headers.get("Idempotency-Key") or "price_cents" not in body or set(body) - {"price_cents", "note"}
+                or (price is not None and (not isinstance(price, int) or isinstance(price, bool) or price < 1))
+                or (note is not None and (not isinstance(note, str) or len(note) > 200))):
+            return self.respond(invalid, 400)
+        if price is not None and price > 500000:
+            return self.respond(fixture("neighbors.reply", "price-too-high"), 400)
+        if note and re.search(r"@|https?:|www\.|\d{7,}|\d{3}[ -.]?\d{3}[ -.]?\d{4}", note):
+            return self.respond(fixture("neighbors.reply", "note-contact-details"), 400)
+        items = self.helper_asks()
+        with Handler.lock:
+            ask = next((item for item in items or [] if item["ask_id"] == ask_id), None)
+            if ask is None:
+                return self.respond(fixture("neighbors.reply", "not-found"), 404)
+            if ask["replied"]:
+                return self.respond(fixture("neighbors.reply", "already-replied"), 409)
+            ask["replied"] = True
+        reply = fixture("neighbors.reply", "success")
+        reply.update(price_cents=price, replied_at=stamp(datetime.now(timezone.utc)))
+        if note:
+            reply["note"] = note
+        else:
+            reply.pop("note", None)
+        return self.respond(reply, 201)
+
+    def neighbor_replies_for(self, identifier):
+        """Replies to an owned request: fixtures/requests.neighbor-replies, initials only once accepted."""
+        record = Handler.requests.get(identifier)
+        if record is None or record.get("owner") != self.caller():
+            return None
+        accepted = Handler.neighbor_accepted.get(identifier)
+        items = fixture("requests.neighbor-replies", "success")["items"]
+        return [dict(item, accepted=True, initials="AB" if item["reply_id"].endswith("3D") else "CD")
+                if item["reply_id"] == accepted else item for item in items]
+
+    def get_neighbor_replies(self, identifier):
+        with Handler.lock:
+            items = self.neighbor_replies_for(identifier)
+        if items is None:
+            return self.respond(fixture("requests.neighbor-replies", "not-found"), 404)
+        return self.respond({"items": items})
+
+    def accept_neighbor(self, identifier, reply_id):
+        if not self.headers.get("Idempotency-Key"):
+            return self.respond(fixture("requests.neighbor-accept", "validation-error"), 400)
+        with Handler.lock:
+            items = self.neighbor_replies_for(identifier)
+            chosen = next((item for item in items or [] if item["reply_id"] == reply_id), None)
+            if chosen is None:
+                return self.respond(fixture("requests.neighbor-accept", "not-found"), 404)
+            previous = Handler.neighbor_accepted.get(identifier)
+            if previous not in (None, reply_id):
+                return self.respond(fixture("requests.neighbor-accept", "already-accepted"), 409)
+            Handler.neighbor_accepted[identifier] = reply_id
+            items = self.neighbor_replies_for(identifier)
+            chosen = next(item for item in items if item["reply_id"] == reply_id)
+        return self.respond(chosen)
 
     def do_DELETE(self):
         path = urlparse(self.path).path
@@ -460,6 +542,10 @@ class Handler(BaseHTTPRequestHandler):
                         response, status = {}, 404
             return self.respond(response, status)
         parts = path.split("/")
+        if len(parts) == 7 and parts[:3] == ["", "v1", "neighbors"] and parts[3:5] == ["me", "asks"] and parts[6] == "reply":
+            return self.post_neighbor_reply(parts[5], body)
+        if len(parts) == 7 and parts[:3] == ["", "v1", "requests"] and parts[4] == "neighbor-replies" and parts[6] == "accept":
+            return self.accept_neighbor(parts[3], parts[5])
         if len(parts) < 4 or parts[1] != "v1" or parts[2] != "requests" or not parts[3]:
             return self.respond({}, 404)
         identifier = parts[3]
@@ -579,6 +665,10 @@ class Handler(BaseHTTPRequestHandler):
             with Handler.lock:
                 saved = copy.deepcopy(Handler.neighbor_prefs.get(self.caller()))
             return self.respond(saved or fixture("neighbors.getPreference", "off"))
+        if path == "/v1/neighbors/me/asks":
+            return self.get_neighbor_asks()
+        if path.startswith("/v1/requests/") and path.endswith("/neighbor-replies") and len(path.split("/")) == 5:
+            return self.get_neighbor_replies(path.split("/")[3])
         if path == "/v1/scout/preferences":
             with Handler.lock:
                 available_until = Handler.scout_until.get(self.caller())

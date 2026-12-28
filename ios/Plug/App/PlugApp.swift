@@ -82,6 +82,7 @@ private struct LaunchSplash: View {
 /// in one place is what stops a screen from being reachable without a session later.
 struct RootView: View {
     @State private var scoutLink: ScoutLink?
+    @State private var neighborPollEpoch = 0
     @StateObject private var scoutLocation = RequestLocationModel()
     @State private var hasRestored = false
     @State private var provider: ProviderProfile?
@@ -137,6 +138,9 @@ struct RootView: View {
                 }
             }
             notificationDelegate.onOpenInbox = { selectedTab = "Inbox" }
+            if environment.neighborsEnabled {
+                notificationDelegate.onOpenNeighbors = { selectedTab = environment.liveChecksEnabled ? "Places" : "Ask" }
+            }
             notificationDelegate.onOpenMatch = { matchId in
                 openInboxMatchId = matchId
                 selectedTab = "Inbox"
@@ -220,6 +224,11 @@ struct RootView: View {
             let active = scenePhase == .active && (selectedTab == "Ask" || selectedTab == "Activity")
             requestModel.setActive(active)
             if active && requestModel.hasAsk { await requestModel.refresh() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NeighborAskAlerts.preferenceChanged)) { _ in neighborPollEpoch += 1 }
+        .task(id: "\(environment.neighborsEnabled && scenePhase == .active && !session.account.isGuest)-\(neighborPollEpoch)") {
+            guard environment.neighborsEnabled, scenePhase == .active, !session.account.isGuest else { return }
+            await NeighborAskAlerts.shared.run(service: requests)
         }
         .task(id: session.account.userId) {
             provider = nil

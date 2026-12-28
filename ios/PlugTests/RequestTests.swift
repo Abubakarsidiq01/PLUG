@@ -1848,6 +1848,98 @@ final class RequestTests: XCTestCase {
         XCTAssertFalse(off.helpRequests)
         XCTAssertNil(off.latitude)
     }
+
+    func testNeighborModelsAndReplyEncoding() throws {
+        func json(_ body: NeighborReplyBody) throws -> [String: Any] {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: PlugJSON.encoder.encode(body)) as? [String: Any])
+        }
+        let free = try json(NeighborReplyBody(priceCents: nil, note: ""))
+        XCTAssertEqual(Set(free.keys), ["price_cents"])
+        XCTAssertTrue(free["price_cents"] is NSNull)
+        let paid = try json(NeighborReplyBody(priceCents: 4500, note: "Can come now."))
+        XCTAssertEqual(paid["price_cents"] as? Int, 4500)
+        XCTAssertEqual(paid["note"] as? String, "Can come now.")
+
+        let asks = try PlugJSON.decoder.decode(NeighborAskList.self, from: Data(#"""
+        {"items":[{"ask_id":"nbr_01J9Z6Q3V8M2K4P7R5T1W0XY3B","service_name":"Pipe repair","category":"plumbing_minor","distance_m":500,"expires_at":"2026-12-27T20:00:00Z","replied":false}]}
+        """#.utf8))
+        XCTAssertTrue(asks.items[0].isValid)
+        XCTAssertFalse(try PlugJSON.decoder.decode(NeighborAsk.self, from: Data(#"""
+        {"ask_id":"req_1","service_name":"x","category":"errands","distance_m":700,"expires_at":"2026-12-27T20:00:00Z","replied":false}
+        """#.utf8)).isValid)
+
+        let replies = try PlugJSON.decoder.decode(NeighborReplyList.self, from: Data(#"""
+        {"items":[{"reply_id":"nrp_01J9Z6Q3V8M2K4P7R5T1W0XY3E","distance_m":1500,"price_cents":null,"currency":"USD","replied_at":"2026-12-27T18:00:00Z","accepted":false},
+        {"reply_id":"nrp_01J9Z6Q3V8M2K4P7R5T1W0XY3D","initials":"AB","distance_m":500,"price_cents":4500,"currency":"USD","note":"Wrench.","replied_at":"2026-12-27T18:00:00Z","accepted":true}]}
+        """#.utf8))
+        XCTAssertTrue(replies.items.allSatisfy(\.isValid))
+        XCTAssertNil(replies.items[0].initials)
+        XCTAssertEqual(NeighborHelp.priceText(replies.items[0]), "Free")
+        XCTAssertEqual(NeighborHelp.priceText(replies.items[1]), "$45")
+    }
+
+    func testNeighborNoteAndPriceValidation() {
+        XCTAssertNil(NeighborHelp.noteError("I have a pipe wrench and can come now."))
+        XCTAssertNil(NeighborHelp.noteError("About 2 hours, 15 minutes."))
+        XCTAssertNotNil(NeighborHelp.noteError("Call 512 555 1234"))
+        XCTAssertNotNil(NeighborHelp.noteError("5125551234"))
+        XCTAssertNotNil(NeighborHelp.noteError("see https://example.com"))
+        XCTAssertNotNil(NeighborHelp.noteError("visit example.com"))
+        XCTAssertNotNil(NeighborHelp.noteError("find me @handle"))
+        XCTAssertNotNil(NeighborHelp.noteError("me at a@b.co"))
+        XCTAssertNil(NeighborHelp.noteError(String(repeating: "a", count: 200)))
+        XCTAssertNotNil(NeighborHelp.noteError(String(repeating: "a", count: 201)))
+
+        XCTAssertEqual(NeighborHelp.price(""), .free)
+        XCTAssertEqual(NeighborHelp.price("  "), .free)
+        XCTAssertEqual(NeighborHelp.price("45"), .cents(4500))
+        XCTAssertEqual(NeighborHelp.price("$20.5"), .cents(2050))
+        XCTAssertEqual(NeighborHelp.price("0.01"), .cents(1))
+        XCTAssertEqual(NeighborHelp.price("5000"), .cents(500_000))
+        for bad in ["0", "0.00", "5000.01", "-3", "abc", "1,5", "1.234", "99999"] {
+            guard case .invalid = NeighborHelp.price(bad) else { return XCTFail("\(bad) should be invalid") }
+        }
+    }
+
+    @MainActor
+    func testNeighborAlertSelectionAndBackoff() throws {
+        func ask(_ id: String, replied: Bool, expires: TimeInterval) -> NeighborAsk {
+            NeighborAsk(askId: id, serviceName: "Lawn mowing", category: "lawn_care", distanceM: 1000,
+                        expiresAt: Date(timeIntervalSince1970: expires), replied: replied)
+        }
+        let now = Date(timeIntervalSince1970: 1_000)
+        let fresh = NeighborAskAlerts.fresh([
+            ask("nbr_a", replied: false, expires: 2_000), ask("nbr_b", replied: true, expires: 2_000),
+            ask("nbr_c", replied: false, expires: 500), ask("nbr_d", replied: false, expires: 2_000),
+        ], seen: ["nbr_d"], now: now)
+        XCTAssertEqual(fresh.map(\.askId), ["nbr_a"])
+        XCTAssertEqual(NeighborAskAlerts.payload(for: fresh[0]).categoryIdentifier, "neighbor_ask")
+        // No service name or distance on the lock screen.
+        XCTAssertEqual(NeighborAskAlerts.payload(for: fresh[0]).title, "Neighbor ask nearby")
+        XCTAssertEqual(NeighborAskAlerts.payload(for: fresh[0]).body, "A neighbor needs help. Tap to see and reply.")
+
+        XCTAssertEqual(NeighborAskAlerts.nextDelay(after: 60, limited: false, retryAfter: nil), 60)
+        XCTAssertEqual(NeighborAskAlerts.nextDelay(after: 60, limited: true, retryAfter: nil), 120)
+        XCTAssertEqual(NeighborAskAlerts.nextDelay(after: 60, limited: true, retryAfter: 300), 300)
+        XCTAssertEqual(NeighborAskAlerts.nextDelay(after: 480, limited: true, retryAfter: nil), 600)
+        XCTAssertEqual(NeighborAskAlerts.nextDelay(after: 600, limited: true, retryAfter: 9_000), 600)
+    }
+
+    @MainActor
+    func testNeighborPollStopsWhenPreferenceIsOff() async {
+        let alerts = NeighborAskAlerts()
+        var fetched = 0
+        await alerts.run(userId: "u1", preference: { false }, asks: { fetched += 1; return [] })
+        XCTAssertEqual(fetched, 0)  // off: the loop returns before any ask fetch
+        var first = 0
+        let task = Task { await alerts.run(userId: "u1", preference: { true }, asks: { fetched += 1; return [] },
+                                           firstSeen: { _ in first += 1 }) }
+        try? await Task.sleep(for: .milliseconds(200))
+        task.cancel()
+        await task.value
+        XCTAssertEqual(fetched, 1)
+        XCTAssertEqual(first, 1)
+    }
 }
 
 @MainActor
