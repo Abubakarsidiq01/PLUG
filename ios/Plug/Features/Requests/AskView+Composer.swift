@@ -138,7 +138,7 @@ extension AskView {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s8) {
             if !stillAsking {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
-                    caption("Try")
+                    caption("Try").accessibilityAddTraits(.isHeader)
                     // (title, symbol, its example asks, test identifier).
                     let categories = [("Haircuts", "scissors", Example.hairBeauty, "ask-example-barber"),
                                       ("Repairs", "wrench.and.screwdriver.fill", Example.homeHelp, "ask-example-home"),

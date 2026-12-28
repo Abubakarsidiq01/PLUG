@@ -24,6 +24,14 @@ final class RequestModel: ObservableObject {
     /// submit() would drop a new ask now, so Places keeps the question on its own page instead.
     var isBusy: Bool { isWorking || hasActiveAsk }
 
+    /// Why Places cannot send a question now; nil when it can.
+    var placesHold: String? {
+        switch request?.status {
+        case .confirmed, .userSelected: return "\(statusTitle). Start another request from Activity."
+        default: return isBusy ? "Your ask is running. You can send this when it ends." : nil
+        }
+    }
+
     /// A finished ask is cleared first: returning to Home refreshes a held one, and submit()
     /// drops a send while that refresh is in flight. With none held, nothing is reset, so
     /// resending the same question after a lost response keeps its idempotency key.

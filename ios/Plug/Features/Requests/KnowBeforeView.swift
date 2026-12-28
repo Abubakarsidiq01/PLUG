@@ -140,8 +140,8 @@ final class PlaceSearch: ObservableObject {
 struct KnowBeforeSheet: View {
     @ObservedObject var location: RequestLocationModel
     var liveService: RequestService? = nil
-    /// One ask runs at a time; until it ends, a question stays on its page instead of being sent.
-    var askRunning = false
+    /// One ask runs at a time; while this says why, a question stays on its page instead of being sent.
+    var hold: String? = nil
     var initialQuery = ""
     @State private var directory: [LivePlace] = []
     @State private var directoryFailed = false
@@ -175,7 +175,7 @@ struct KnowBeforeSheet: View {
                             let item = match.place
                             NavigationLink {
                                 LiveChecksView(service: liveService, location: location,
-                                               selection: match, onOther: askRunning ? nil : { _ = onSend($0) }, resumesRunningCheck: true)
+                                               selection: match, onOther: hold != nil ? nil : { _ = onSend($0) }, resumesRunningCheck: true)
                             } label: {
                                 HStack {
                                     SymbolTile(name: PlaceKind.resolve(item.name).rawValue)
@@ -209,7 +209,7 @@ struct KnowBeforeSheet: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $place) { chosen in
-                KnowBeforeQuestion(place: chosen, mapItem: selectedItem, askRunning: askRunning) { question in
+                KnowBeforeQuestion(place: chosen, mapItem: selectedItem, hold: hold) { question in
                     if onSend(question) { place = nil }
                 }
             }
@@ -489,14 +489,23 @@ struct KnowBeforeQuestion: View {
     let place: String
     let mapItem: MKMapItem?
     var customOnly = false
-    var askRunning = false
+    /// Why the question cannot be sent now; nil when it can.
+    var hold: String? = nil
     let onSend: (String) -> Void
     @State private var topic: KnowBefore.Topic?
     @State private var other = ""
+    /// The page's bottom safe area, keyboard included.
+    @State private var bottomInset: CGFloat = 0
     @FocusState private var otherFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.bottomBarReserve) private var barReserve
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var question: String? { (customOnly ? .other : topic).flatMap { KnowBefore.question($0, place: place, other: other) } }
+    /// Measured, not read from focus: a hardware keyboard leaves the navigation bar on screen.
+    private var keyboardOpen: Bool { bottomInset > PlugNavigationBar.reserved }
+    /// At accessibility text sizes a pinned reason would cover most of the page, so it sits under the header.
+    private var holdInPage: Bool { typeSize.isAccessibilitySize }
 
     var body: some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
@@ -507,6 +516,7 @@ struct KnowBeforeQuestion: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
             }
+            if holdInPage, let hold { caption(hold) }
             if !customOnly {
                 ForEach(KnowBefore.Topic.allCases) { choice in
                     ChoiceRow(title: choice.title, selected: topic == choice) {
@@ -524,21 +534,36 @@ struct KnowBeforeQuestion: View {
             QuestionPreview(question: question, empty: customOnly ? "Type a question to preview it." : "Choose one above to see your question.")
                 .accessibilityIdentifier("kbg-preview")
             VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-                Button { if let question { onSend(question) } } label: { Text("Ask people nearby") }
-                    .buttonStyle(PlugButtonStyle(kind: .primary))
-                    .disabled(question == nil || askRunning)
-                    .accessibilityIdentifier("kbg-send")
-                if askRunning { caption("Your ask is running. You can send this when it ends.") }
                 caption(KnowBeforeCopy.howItWorks)
                 caption(KnowBeforeCopy.location)
             }
         }
         .knowBeforePage()
+        .safeAreaInset(edge: .bottom) { sendBar }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
         .navigationTitle("Your question")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(PlugTokens.Color.paper, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .sensoryFeedback(.selection, trigger: topic)
+    }
+
+    /// The button stays in view above the navigation bar while the page scrolls, with why it is off
+    /// beside it below the accessibility text sizes.
+    private var sendBar: some View {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+            if !holdInPage, let hold { caption(hold) }
+            Button { if let question { onSend(question) } } label: { Text("Ask people nearby") }
+                .buttonStyle(PlugButtonStyle(kind: .primary))
+                .disabled(question == nil || hold != nil)
+                .accessibilityIdentifier("kbg-send")
+        }
+        .padding(.horizontal, PlugTokens.Space.s6)
+        .padding(.top, PlugTokens.Space.s3)
+        .padding(.bottom, keyboardOpen ? PlugTokens.Space.s3 : max(PlugTokens.Space.s3, barReserve))
+        .frame(maxWidth: PlugTokens.Layout.measure)
+        .frame(maxWidth: .infinity)
+        .background(PlugTokens.Color.paper)
     }
 }
 

@@ -227,6 +227,55 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["kbg-search"].waitForExistence(timeout: 10))
     }
 
+    /// Compares frames: XCTest can call a button under the bottom bar hittable.
+    func testPlacesSendStaysAboveTheBottomBar() throws {
+        for largest in [false, true] {
+            let app = launch(largest: largest, live: true)
+            enterGuest(app)
+            // An ask that keeps running, so Places must also say why sending is off.
+            try submit(app, text: "progress barber")
+            XCTAssertTrue(app.descendants(matching: .any)["request-progress"].waitForExistence(timeout: 20))
+            app.buttons["navigation-now"].tap()
+            let search = app.descendants(matching: .any).matching(identifier: "kbg-search").firstMatch
+            XCTAssertTrue(search.waitForExistence(timeout: 20))
+            reveal(search, in: app)
+            search.tap()
+            search.typeText("Corner Cafe\n")
+            let typed = app.buttons["kbg-typed-place"]
+            reveal(typed, in: app)
+            typed.tap()
+
+            let title = app.navigationBars["Your question"]
+            let send = app.buttons["kbg-send"]
+            let reason = app.staticTexts["Your ask is running. You can send this when it ends."]
+            XCTAssertTrue(title.waitForExistence(timeout: 10))
+            XCTAssertTrue(send.waitForExistence(timeout: 5))
+            XCTAssertTrue(reason.exists)
+            waitUntilStill(send, max: 2)
+            let bar = app.buttons["navigation-ask"].frame
+            XCTAssertLessThanOrEqual(send.frame.maxY, bar.minY)
+            // At the largest sizes the reason is in the page, under the header, not pinned.
+            if !largest { XCTAssertLessThanOrEqual(reason.frame.maxY, bar.minY) }
+            let pinned = largest ? send : reason
+            XCTAssertGreaterThanOrEqual(pinned.frame.minY, title.frame.maxY)
+
+            // Drag inside the short strip between the title and the pinned controls.
+            let other = app.buttons["kbg-topic-other"]
+            for _ in 0..<16 where other.frame.midY > pinned.frame.minY - 20 {
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.35))
+                start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -app.frame.height * 0.18)),
+                            withVelocity: .slow, thenHoldForDuration: 0.3)
+            }
+            other.tap()
+            let keyboard = app.keyboards.firstMatch
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "Turn off the simulator's hardware keyboard")
+            waitUntilStill(send, max: 2)
+            XCTAssertLessThanOrEqual(send.frame.maxY, keyboard.frame.minY)
+            if !largest { XCTAssertLessThanOrEqual(reason.frame.maxY, keyboard.frame.minY) }
+            app.terminate()
+        }
+    }
+
     func testDirectSkillEntryWithoutSuggestions() throws {
         for largest in [false, true] {
             let app = launch(largest: largest)
