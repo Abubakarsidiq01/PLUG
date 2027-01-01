@@ -3287,6 +3287,12 @@
       "status": 200
     },
     {
+      "file": "fixtures/bookings.list/past-not-verified.json",
+      "method": "get",
+      "path": "/v1/bookings",
+      "status": 200
+    },
+    {
       "file": "fixtures/bookings.list/empty.json",
       "method": "get",
       "path": "/v1/bookings",

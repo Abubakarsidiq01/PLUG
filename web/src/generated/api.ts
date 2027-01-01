@@ -71,13 +71,13 @@ export interface paths {
         put?: never;
         /**
          * Create a service request from the person's own words
-         * @description Phase 2 (manual.docx §18.3, §27.3). `text` is required; every structured field is optional. A structured value the client sends is authoritative and is validated exactly like any other input. A value the client omits is extracted from `text` by the intent adapter, whose output is untrusted and is schema-validated and range-checked before it is persisted (§19.5). Anything still missing takes the safe default named on RequestConstraints. A model timeout or invalid model output never produces an error: the server falls back to deterministic extraction.
+         * @description Phase 2 (manual.docx §18.3, §27.3). `text` is required; every structured field is optional. A structured value the client sends is authoritative and is validated exactly like any other input. A value the client omits is extracted from `text` by the intent adapter, whose output is untrusted and is schema-validated and range-checked before it is persisted (§19.5). Anything still missing takes the safe default named on RequestConstraints. When the model is switched off or unreachable, the server falls back to deterministic extraction.
          *
          *     Any lawful service is accepted (ADR-009): shoe repair, plumbing, tutoring, a barber. Only a missing service blocks execution, so it is the only thing PLUG ever asks about, and it asks at most once per request (§27.3 ClarificationPolicy). When it must ask, the 201 response has status `draft`, next_action `answer_clarification` and a `clarification`. Location is never asked: the client sends it, from the device or from an address the person typed, so the permission-denied path still works.
          *
          *     A service no participating provider covers is not an error: the request ends expired with no_result_reason no_coverage, an honest no-result (manual v4 §2.1). Nobody who has not opted in is ever shown. A prohibited request is refused with 422 restricted_intent; it creates no outreach, writes an audit event, and the response names no rule and carries no created request resource identifier. error.request_id is still the correlation ID required by the shared error envelope.
          *
-         *     Caller must hold the guest or member scope and have accepted the current consent version, otherwise 403 forbidden with `details[0].code` = consent_required. Rate limits: 10 creations per minute per account and 30 per minute per caller address. Bodies over 16 KB are 413 before parsing.
+         *     Caller must hold the guest or member scope and have accepted the current consent version, otherwise 403 forbidden with `details[0].code` = consent_required. Rate limits: 10 creations per minute per account and 30 per minute per caller address. Bodies over 16 KB are 413 before parsing. From 0.17.0, 429 rate_limited also means the AI safety check could not run, and nothing is created: the service or the caller's network has used its model calls for the day (retry_after_seconds can be up to 86400), that count cannot be read, too many model calls are running, or the model rejected the call or answered late or unusably.
          */
         post: operations["createRequest"];
         delete?: never;
@@ -135,7 +135,7 @@ export interface paths {
          *
          *     A retry with the same Idempotency-Key and body returns the original response. Any other answer once the request has left `draft` (answered, canceled or expired) is 409 conflict with `details[0]` = { field: clarification_id, code: not_awaiting_clarification }. A value outside the options is 400 with code not_an_option. Someone else's request is 404.
          *
-         *     From 0.17.0, the answer gets the same restricted-intent check as POST /v1/asks: a refused answer is 422 restricted_intent with an audit event, and the request stays `draft`.
+         *     From 0.17.0, the answer gets the same restricted-intent check as POST /v1/asks: a refused answer is 422 restricted_intent with an audit event, and the request stays `draft`. From 0.17.0, 429 rate_limited also means the AI safety check could not run, and the request stays `draft`: the service or the caller's network has used its model calls for the day (retry_after_seconds can be up to 86400), that count cannot be read, too many model calls are running, or the model rejected the call or answered late or unusably.
          */
         post: operations["answerClarification"];
         delete?: never;
@@ -229,7 +229,11 @@ export interface paths {
         put?: never;
         /**
          * Record a participant's outcome for an enrolled confirmed booking
-         * @description Portal bookings require both participants to report `completed` before the job transitions to `completed` and updates reputation. SMS bookings require the customer. Reporting `no_show` or `problem` moves the state to `disputed` without penalizing reputation automatically. From 0.18.0, answers are due 48 hours after the booking's start plus estimated duration. If by then the provider reported `completed` and the customer reported nothing, the job completes. Any other booking that is not completed, and is not waiting for the provider after the customer reported `completed`, closes as not verified: it keeps status `confirmed`, moves to the `past` scope of `GET /v1/bookings`, and changes no score. A participant who has not given a final answer may still give one after either close; a `no_show` or `problem` then files the same safety report and changes neither the booking's status nor a score. A provider's `completed` after the deadline completes nothing unless the customer also reports it.
+         * @description Portal bookings require both participants to report `completed` before the job transitions to `completed` and updates reputation. SMS bookings require the customer. Reporting `no_show` or `problem` moves the state to `disputed` without penalizing reputation automatically.
+         *
+         *     From 0.18.0, answers are due 48 hours after the booking's start plus estimated duration. When one side reports `completed` by that deadline and the other reports nothing, the job completes: 48 hours after the report if it was the customer's, or at the deadline if it was the provider's. At the deadline every other uncompleted booking closes as not verified: it keeps status `confirmed`, moves to the `past` scope of `GET /v1/bookings` and changes no score.
+         *
+         *     A participant who has not given a final answer may still give one after either close, but one side's `completed` after the deadline never completes the job or changes a score on its own. Both sides' `completed` completes a portal booking at any time. A late `no_show` or `problem` files the same safety report and changes neither the booking's status nor a score. A final answer cannot be changed: 409 conflict, `outcome_closed`.
          */
         post: operations["submitBookingOutcome"];
         delete?: never;
@@ -289,7 +293,7 @@ export interface paths {
         put?: never;
         /**
          * The single entry point for both kinds of ask
-         * @description Manual v4 §12A, P2.S10. The restricted-intent policy runs first, before any extraction: a refused ask never reaches the model or a provider and is answered 422 restricted_intent with an audit event. Then the server classifies the ask as service_request (creating a Request exactly as POST /v1/requests does, with skill tags from contracts/skills.yaml) or place_question (Phase 2 records it and answers honestly with status unknown; the nearby pipeline is Phase 4). An ask that cannot be classified safely gets one clarification with field ask; it is never guessed. Same auth, consent, idempotency, size and rate limits as POST /v1/requests.
+         * @description Manual v4 §12A, P2.S10. The restricted-intent policy runs first, before any extraction: a refused ask never reaches the model or a provider and is answered 422 restricted_intent with an audit event. Then the server classifies the ask as service_request (creating a Request exactly as POST /v1/requests does, with skill tags from contracts/skills.yaml) or place_question (Phase 2 records it and answers honestly with status unknown; the nearby pipeline is Phase 4). An ask that cannot be classified safely gets one clarification with field ask; it is never guessed. Same auth, consent, idempotency, size and rate limits as POST /v1/requests. From 0.17.0, 429 rate_limited also means the AI safety check could not run, and nothing is created: the service or the caller's network has used its model calls for the day (retry_after_seconds can be up to 86400), that count cannot be read, too many model calls are running, or the model rejected the call or answered late or unusably.
          */
         post: operations["createAsk"];
         delete?: never;
@@ -338,7 +342,7 @@ export interface paths {
         put?: never;
         /**
          * Answer the one ask-type question
-         * @description value is a skill tag (creating the service request with that skill) or place_question. Same idempotency and conflict rules as request clarifications. From 0.16.0, an ask still unanswered 30 minutes after its `created_at` has expired: the answer is refused with 409 `conflict` / `not_awaiting_clarification` and nothing is created. A retry of an answer that succeeded earlier still replays. GET /v1/asks/{ask_id} keeps returning the clarification of an expired ask. From 0.17.0, the answer gets the same restricted-intent check as POST /v1/asks: a refused answer is 422 restricted_intent with an audit event, and the ask is left unanswered.
+         * @description value is a skill tag (creating the service request with that skill) or place_question. Same idempotency and conflict rules as request clarifications. From 0.16.0, an ask still unanswered 30 minutes after its `created_at` has expired: the answer is refused with 409 `conflict` / `not_awaiting_clarification` and nothing is created. A retry of an answer that succeeded earlier still replays. GET /v1/asks/{ask_id} keeps returning the clarification of an expired ask. From 0.17.0, the answer gets the same restricted-intent check as POST /v1/asks: a refused answer is 422 restricted_intent with an audit event, and the ask is left unanswered. From 0.17.0, 429 rate_limited also means the AI safety check could not run, and the ask is left unanswered: the service or the caller's network has used its model calls for the day (retry_after_seconds can be up to 86400), that count cannot be read, too many model calls are running, or the model rejected the call or answered late or unusably.
          */
         post: operations["answerAskClarification"];
         delete?: never;
@@ -3405,7 +3409,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description conflict. The request is not in a state that allows this action, the booking state changed relative to `If-Booking-State`, or the Idempotency-Key was reused. details[0].code is one of not_awaiting_clarification, not_cancelable, booking_changed, messages_closed, idempotency_key_reused, request_in_progress. The client reloads GET /v1/requests/{request_id} (and GET /v1/bookings if applicable) to inspect the current state before deciding and follows next_action. */
+        /** @description conflict. The request is not in a state that allows this action, the booking state changed relative to `If-Booking-State`, or the Idempotency-Key was reused. details[0].code is one of not_awaiting_clarification, not_cancelable, booking_changed, messages_closed, outcome_closed (before the booking's start, or after the caller's final answer), idempotency_key_reused, request_in_progress. The client reloads GET /v1/requests/{request_id} (and GET /v1/bookings if applicable) to inspect the current state before deciding and follows next_action. */
         RequestStateConflict: {
             headers: {
                 [name: string]: unknown;
@@ -3450,7 +3454,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description conflict. details[0].code is one of already_offered, request_closed, no_reservation, reservation_closed, idempotency_key_reused or request_in_progress. The provider app reloads the inbox. */
+        /** @description conflict. details[0].code is one of already_offered, request_closed, no_reservation, reservation_closed, slot_conflict (the offer overlaps the provider's own confirmed booking), idempotency_key_reused or request_in_progress. The provider app reloads the inbox. */
         MatchStateConflict: {
             headers: {
                 [name: string]: unknown;

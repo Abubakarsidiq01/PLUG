@@ -59,10 +59,12 @@ public class BookingOutcomeController {
         if (response != null) requests.requireConsent(caller);
         var rows = jdbc.queryForList("""
                 SELECT r.user_id, r.status, v.id, v.provider_id, o.available_at, o.source,
-                       v.customer_outcome, v.provider_outcome, m.match_id
+                       v.customer_outcome, v.provider_outcome, m.match_id,
+                       """ + RequestService.ANSWERS_DUE + """
+                        AS answers_due
                 FROM requests r JOIN request_reservations v ON v.request_id=r.id
                 JOIN request_offers o ON o.id=v.offer_id AND o.request_id=r.id
-                LEFT JOIN request_matches m ON m.request_id=r.id AND m.provider_id=v.provider_id
+                LEFT JOIN request_matches m ON m.request_id=r.id AND v.provider_id IN (m.provider_id, m.supplier_id)
                 WHERE r.id=? AND r.status IN ('confirmed','completed') AND v.status='confirmed'
                   AND v.outcome_required AND o.source IN ('portal','sms')
                   AND (r.user_id=? OR (o.source='portal' AND v.provider_id=?))
@@ -87,7 +89,8 @@ public class BookingOutcomeController {
                     : "UPDATE request_reservations SET provider_outcome=?,provider_outcome_at=? WHERE id=?",
                     response, Timestamp.from(now), row.get("id"));
             mine = response;
-            if (response.equals("completed") && !completed && (!both || "completed".equals(other))) {
+            if (response.equals("completed") && !completed && ("completed".equals(other)
+                    || (!both && !now.isAfter(((Timestamp) row.get("answers_due")).toInstant())))) {
                 requests.completeJob(id, (String) row.get("provider_id"));
                 completed = true;
             } else if (customer && concern(response)) {
@@ -101,7 +104,7 @@ public class BookingOutcomeController {
                             VALUES(?,?,'interaction',?,'other',?,?,?)
                             """, caseId, caller.userId(), matchId,
                             "no_show".equals(response) ? "Customer reported provider no-show." : "Customer reported booking problem.",
-                            Timestamp.from(now), providerId);
+                            Timestamp.from(now), both ? providerId : null);
                 }
             }
         }

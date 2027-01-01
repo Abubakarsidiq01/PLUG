@@ -364,4 +364,70 @@ class BookingOutcomeTest {
         assertThat(listed(customer, "past")).containsExactly("confirmed");
         assertThat(jobs(provider)).isZero();
     }
+
+    @Test
+    void aCustomerCompletedAloneCompletesOnlyWhenSentByTheDeadline() throws Exception {
+        for (boolean late : new boolean[] {false, true}) {
+            CLOCK.now = START;
+            Caller customer = guest();
+            Caller provider = guest();
+            Booked booked = confirmedPortalBooking(customer, provider);
+            CLOCK.now = late ? DUE.plusMillis(1) : DUE;
+            submitOutcome(customer, booked.requestId(), "completed");
+            assertThat(listed(customer, late ? "past" : "active")).as("late " + late).containsExactly("confirmed");
+            CLOCK.now = DUE.plus(Duration.ofDays(30));
+            service.workOnce();
+            assertThat(listed(customer, "past")).as("late " + late).containsExactly(late ? "confirmed" : "completed");
+            assertThat(jobs(provider)).as("late " + late).isEqualTo(late ? 0 : 1);
+        }
+    }
+
+    /// Turns a portal booking into a text booking directly in the database, so nothing is texted.
+    private String asTextBooking(Booked booked) {
+        String supplier = "sup_" + UUID.randomUUID();
+        jdbc.update("INSERT INTO suppliers(id,business_name,phone_hash,phone_ciphertext,phone_last2,verification_status,"
+                + "consent_state,consent_version,consent_changed_at,created_at,updated_at)"
+                + " VALUES(?,'Text Shop',?,'\\x00'::bytea,'00','verified','granted','sms-2026-10-09',now(),now(),now())", supplier, supplier);
+        jdbc.update("INSERT INTO places(id,name,address,category,location,is_seed) VALUES(?,'Text Shop','1 Main St','barber',"
+                + "ST_SetSRID(ST_MakePoint(-92.714,32.528),4326)::geography,FALSE)", supplier.replace("sup_", "plc_"));
+        jdbc.update("UPDATE request_matches SET channel='sms',provider_id=NULL,supplier_id=? WHERE match_id=?", supplier, booked.matchId());
+        jdbc.update("UPDATE request_offers SET source='sms',provider_id=NULL,supplier_id=?,place_id=? WHERE id=?", supplier,
+                supplier.replace("sup_", "plc_"), booked.offerId());
+        jdbc.update("UPDATE request_reservations SET provider_id=? WHERE request_id=?", supplier, booked.requestId());
+        return supplier;
+    }
+
+    @Test
+    void aTextBookingFilesTheNoShowReportAndALateCompletedDoesNotCompleteIt() throws Exception {
+        List<String> suppliers = new ArrayList<>();
+        try {
+            Caller customer = guest();
+            Booked noShow = confirmedPortalBooking(customer, guest());
+            suppliers.add(asTextBooking(noShow));
+            CLOCK.now = START.plus(Duration.ofHours(3));
+            assertThat(submitOutcome(customer, noShow.requestId(), "no_show").path("state").asText()).isEqualTo("disputed");
+            var report = jdbc.queryForMap("SELECT reference_id,subject_user FROM safety_reports WHERE reporter=?", customer.id());
+            assertThat(report.get("reference_id")).isEqualTo(noShow.matchId());
+            assertThat(report.get("subject_user")).isNull();
+
+            for (boolean late : new boolean[] {false, true}) {
+                CLOCK.now = START;
+                Caller other = guest();
+                Booked booked = confirmedPortalBooking(other, guest());
+                suppliers.add(asTextBooking(booked));
+                CLOCK.now = late ? DUE.plusMillis(1) : DUE;
+                submitOutcome(other, booked.requestId(), "completed");
+                service.workOnce();
+                assertThat(listed(other, "past")).containsExactly(late ? "confirmed" : "completed");
+            }
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM sms_outbox WHERE supplier_id = ANY(?)", Integer.class,
+                    (Object) suppliers.toArray(String[]::new))).isZero();
+        } finally {
+            for (String supplier : suppliers) {
+                jdbc.update("DELETE FROM requests WHERE id IN (SELECT request_id FROM request_matches WHERE supplier_id=?)", supplier);
+                jdbc.update("DELETE FROM suppliers WHERE id=?", supplier);
+                jdbc.update("DELETE FROM places WHERE id=?", supplier.replace("sup_", "plc_"));
+            }
+        }
+    }
 }

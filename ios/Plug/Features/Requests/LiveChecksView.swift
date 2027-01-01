@@ -854,7 +854,7 @@ struct ScoutView: View {
             set: { neighborAdult = $0; Task { await saveNeighbor() } })
         return PlugSection {
             VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
-                if !neighborNotice.isEmpty { 
+                if !neighborNotice.isEmpty {
                     PlugNotice(message: neighborNotice, tone: .alert, actionTitle: neighborRetry == nil ? nil : "Try again",
                                actionDisabled: neighborBusy) { Task { await neighborRetry?() } }
                         .accessibilityIdentifier("neighbor-notice")

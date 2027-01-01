@@ -732,16 +732,16 @@ public class RequestService implements app.plug.identity.LiveWork {
         if (progress(id).offersReady() > 0) transition(id, "ranked", null);
         else transition(id, "expired", "not_confirmed");
     }
-    private static final String ANSWERS_DUE =
+    static final String ANSWERS_DUE =
             "(o.available_at + make_interval(mins => o.estimated_duration_m) + interval '48 hours')";
     /// Confirmed reservation v of offer o is complete; binds now three times. An enrolled booking completes
     /// when one side said so in time and the other stayed silent.
     private static final String COMPLETION_DUE = "((NOT v.outcome_required AND o.available_at + interval '3 hours' <= ?)"
             + " OR (v.outcome_required AND v.customer_outcome='completed' AND v.provider_outcome IS NULL"
-            + " AND v.customer_outcome_at + interval '48 hours' <= ?)"
+            + " AND v.customer_outcome_at <= " + ANSWERS_DUE + " AND v.customer_outcome_at + interval '48 hours' <= ?)"
             + " OR (v.outcome_required AND v.customer_outcome IS NULL AND v.provider_outcome='completed'"
             + " AND v.provider_outcome_at <= " + ANSWERS_DUE + " AND " + ANSWERS_DUE + " <= ?))";
-    /// A confirmed booking closed as not verified; binds now once. Worked out on read, so a late answer still counts.
+    /// A confirmed booking closed as not verified; binds now once. Worked out on read, so a late answer is still taken.
     /// It stays open while COMPLETION_DUE is going to complete it.
     static final String NOT_VERIFIED = "(v.outcome_required AND " + ANSWERS_DUE + " <= ? AND (CASE"
             + " WHEN v.provider_outcome IS NULL THEN v.customer_outcome='completed' AND v.customer_outcome_at <= " + ANSWERS_DUE
