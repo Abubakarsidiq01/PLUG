@@ -37,11 +37,12 @@ private func fullMoment(_ date: Date) -> String {
 /// A small hairline tag; filled green only for the two states that need the provider.
 private struct StatusTag: View {
     let item: InboxItem
+    let notVerified: Bool
     var body: some View {
         let strong = [.open, .selected].contains(item.status)
         let shape = RoundedRectangle(cornerRadius: PlugTokens.Radius.badge, style: .continuous)
-        Text(item.statusTitle).plugText(.label)
-            .foregroundStyle(strong ? PlugTokens.Color.paper : PlugTokens.Color.ink900)
+        Text(notVerified ? "Not verified" : item.statusTitle).plugText(.label)
+            .foregroundStyle(strong ? PlugTokens.Color.paper : notVerified ? PlugTokens.Color.ink600 : PlugTokens.Color.ink900)
             .padding(.horizontal, PlugTokens.Space.s2).padding(.vertical, PlugTokens.Space.s1)
             .background(strong ? PlugTokens.Color.brandGreen : Color.clear, in: shape)
             .overlay { if !strong { shape.strokeBorder(PlugTokens.Color.ruleControl, lineWidth: PlugShape.rule) } }
@@ -75,18 +76,19 @@ private struct Countdown: View {
 
 struct InboxRow: View {
     let item: InboxItem
+    let notVerified: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
-        HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
+        HStack(alignment: .center, spacing: PlugTokens.Space.s2) {
             VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
                 let titleLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: PlugTokens.Space.s2))
-                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: PlugTokens.Space.s3))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: PlugTokens.Space.s2))
                 titleLayout {
                     // Untrusted display text: a plain String, never markup.
                     Text(verbatim: item.serviceName).plugText(.title3)
                         .fixedSize(horizontal: false, vertical: true)
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                    StatusTag(item: item)
+                    StatusTag(item: item, notVerified: notVerified)
                 }
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
                     Text(item.budgetText)
@@ -97,7 +99,7 @@ struct InboxRow: View {
                 .fixedSize(horizontal: false, vertical: true)
                 if item.status == .open { Countdown(until: item.respondBy, verb: "reply") }
                 if item.status == .selected, let reservation = item.reservation {
-                    Countdown(until: reservation.confirmBy, verb: "confirm")
+                    Countdown(until: reservation.deadline(startsAt: item.offer?.availableAt), verb: "confirm")
                 }
             }
             .multilineTextAlignment(.leading)
@@ -134,9 +136,12 @@ struct InboxItemView: View {
                             Task { await model.load() }
                         }
                     }
+                    if model.endedBookings.contains(item.matchId) {
+                        PlugNotice(message: Reservation.endedLine).accessibilityIdentifier("booking-ended")
+                    }
                     state(item)
-                    if RequestService.safetyEnabled, let client = model.service as? RequestService {
-                        SafetyLink(service: client, reference: item.matchId)
+                    if let client = model.service as? RequestService {
+                        SafetyControl(service: client, reference: item.matchId)
                     }
                 } else if model.availability == .unknown || model.isWorking {
                     PlugLoadingRows()
@@ -164,6 +169,8 @@ struct InboxItemView: View {
         .plugToast($toast)
         .tint(PlugTokens.Color.ink900)
         .onAppear(perform: prepare)
+        // An alert can open this page before the inbox has loaded; prepare() sets the time only once.
+        .onChange(of: model.items) { _, _ in prepare() }
     }
 
     private func prepare() {
@@ -173,15 +180,15 @@ struct InboxItemView: View {
         let now = Date()
         let soon = now.addingTimeInterval(30 * 60)
         let rounded = Date(timeIntervalSinceReferenceDate: (soon.timeIntervalSinceReferenceDate / 300).rounded(.up) * 300)
-        draft.start = max(now, min(rounded, OfferDraft.latestStart(neededBy: item.neededBy, now: now)))
+        draft.start = max(OfferDraft.earliestStart(now: now), min(rounded, OfferDraft.latestStart(neededBy: item.neededBy, now: now)))
     }
 
     private func header(_ item: InboxItem) -> some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
             let tagLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: PlugTokens.Space.s2))
                 : AnyLayout(HStackLayout())
-            tagLayout { Overline("A request near you"); if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }; StatusTag(item: item) }
-            Text(verbatim: item.serviceName).plugText(.display)
+            tagLayout { Overline("A request near you"); if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }; StatusTag(item: item, notVerified: model.isNotVerified(item)) }
+            Text(verbatim: item.serviceName).plugText([.offered, .selected, .confirmed].contains(item.status) ? .title : .hero)
                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             if item.status == .open { Countdown(until: item.respondBy, verb: "reply") }
             VStack(spacing: 0) {
@@ -191,9 +198,11 @@ struct InboxItemView: View {
                 valueRow("Distance", "\(distance(item.distanceM)) from your base")
                 valueRow("Sent to you", clock(item.notifiedAt), last: true)
             }
-            caption(item.status == .confirmed
-                ? "Confirmed booking. Keep coordination details inside your booking agreement."
-                : "You see what they need, not who they are or where they are.")
+            if !model.isNotVerified(item) {
+                caption(item.status == .confirmed
+                    ? "Confirmed booking. Keep coordination details inside your booking agreement."
+                    : "You see what they need, not who they are or where they are.")
+            }
         }
     }
 
@@ -213,9 +222,10 @@ struct InboxItemView: View {
             )
         case .selected: selected(item)
         case .confirmed:
-            if let reservation = item.reservation { booking(reservation, offer: item.offer, confirmed: true, requestId: item.requestId) }
+            if let reservation = item.reservation { booking(reservation, offer: item.offer, confirmed: true, notVerified: model.isNotVerified(item), requestId: item.requestId) }
             if let live = model.service as? RequestService {
-                BookingCoordinationCard(requestId: item.requestId, service: live, myRole: .provider, isPortal: true)
+                BookingCoordinationCard(requestId: item.requestId, service: live, myRole: .provider, isPortal: true,
+                                        readOnly: model.isNotVerified(item))
             }
             if let offer = item.offer { sentOffer(offer, title: "Your offer", line: nil, showExpiry: false) }
         case .notChosen:
@@ -249,6 +259,7 @@ struct InboxItemView: View {
 
     private func composer(_ item: InboxItem) -> some View {
         let now = Date()
+        let earliest = OfferDraft.earliestStart(now: now)
         let latest = OfferDraft.latestStart(neededBy: item.neededBy, now: now)
         let errors = showErrors ? draft.errors(for: item, now: now).merging(model.fieldErrors) { local, _ in local }
             : model.fieldErrors
@@ -258,10 +269,10 @@ struct InboxItemView: View {
                 .keyboardType(.decimalPad)
                 .onChange(of: draft.price) { _, _ in model.clearFieldError(.price) }
                 .accessibilityIdentifier("offer-price")
-            if latest > now {
+            if latest > earliest {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
                     DisclosureGroup {
-                        DatePicker("Start time", selection: $draft.start, in: now...latest,
+                        DatePicker("Start time", selection: $draft.start, in: earliest...latest,
                                    displayedComponents: [.date, .hourAndMinute])
                             .datePickerStyle(.wheel)
                             .labelsHidden()
@@ -282,12 +293,12 @@ struct InboxItemView: View {
                     if let error = errors[.start] { fieldError(error) }
                 }
             } else {
-                fieldError("Their time has passed, so a start time can’t be offered.")
+                fieldError(latest > now ? OfferDraft.windowError : "Their time has passed, so a start time can’t be offered.")
             }
             noteField(errors[.note])
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let ranOut = item.respondBy <= context.date
-                VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+                VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
                     if ranOut { PlugNotice(title: "Time to reply ran out", message: "This request no longer takes offers.") }
                     Button(model.isWorking ? "Sending…" : "Send offer") {
                         showErrors = true
@@ -295,7 +306,7 @@ struct InboxItemView: View {
                         Task { if await model.send(item, body: body) { toast = "Offer sent" } }
                     }
                     .buttonStyle(PlugButtonStyle(kind: .primary))
-                    .disabled(model.isWorking || latest <= now || ranOut)
+                    .disabled(model.isWorking || latest <= earliest || ranOut)
                     .accessibilityIdentifier("offer-send")
                 }
             }
@@ -333,9 +344,10 @@ struct InboxItemView: View {
     // MARK: Offer and booking
 
     private func sentOffer(_ offer: ServiceOffer, title: String?, line: String?, showExpiry: Bool = true) -> some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-            if let title { Text(title).plugText(.title2) }
-            Text(money(offer.priceCents, offer.currency)).plugDisplay(PlugTokens.TypeSize.hero, weight: 500).monospacedDigit()
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
+            if let title { Text(title).plugText(.title3) }
+            // The price is the one thing only while the offer waits; elsewhere the title above it is.
+            Text(money(offer.priceCents, offer.currency)).plugText(title == nil ? .hero : .title).monospacedDigit()
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1).minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.35)
             VStack(spacing: 0) {
                 PlugDivider()
@@ -355,22 +367,24 @@ struct InboxItemView: View {
         .accessibilityIdentifier("inbox-offer-sent")
     }
 
-    private func booking(_ reservation: Reservation, offer: ServiceOffer?, confirmed: Bool, requestId: String? = nil) -> some View {
+    private func booking(_ reservation: Reservation, offer: ServiceOffer?, confirmed: Bool, notVerified: Bool = false, requestId: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
-            if confirmed {
+            if notVerified {
+                Text("Not verified").plugText(.hero).foregroundStyle(PlugTokens.Color.ink600)
+            } else if confirmed {
                 Label { Text("You confirmed") } icon: { DrawnCheck(size: 22, circled: true) }
                     .plugText(.title3).foregroundStyle(PlugTokens.Color.brandGreen)
-                Text("Booked").plugText(.display)
+                Text("Booked").plugText(.hero)
             } else {
                 Overline("They chose your offer")
-                Text("Can you make it?").plugText(.display)
+                Text("Can you make it?").plugText(.hero)
             }
             if let offer, !confirmed {
                 valueRow("Agreed price", money(offer.priceCents, offer.currency), last: true)
             }
             VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
                 Text("Booking reference").plugText(.label).foregroundStyle(PlugTokens.Color.ink600)
-                Text(reservation.bookingRef).plugDisplay(PlugTokens.TypeSize.hero, weight: 500).monospaced().kerning(4)
+                Text(reservation.bookingRef).plugDisplay(PlugTokens.TypeSize.title1, weight: 500).monospaced().kerning(4)
                     .accessibilityLabel(reservation.bookingRef.map(String.init).joined(separator: " "))
             }
             .accessibilityElement(children: .combine)
@@ -385,18 +399,18 @@ struct InboxItemView: View {
                     if let confirmedAt = reservation.confirmedAt {
                         valueRow("Confirmed at", fullMoment(confirmedAt))
                     }
-                    valueRow("Location", "Coordinate below", last: true)
+                    if !notVerified { valueRow("Location", "Coordinate below", last: true) }
                 }
                 if let live = model.service as? RequestService, let offer, let requestId {
-                    BookingOutcomeCard(requestId: requestId, service: live, availableAt: offer.availableAt)
+                    BookingOutcomeCard(requestId: requestId, service: live, availableAt: offer.availableAt) { model.note($0, for: requestId) }
                 }
                 caption("Both of you can quote this reference.")
             } else {
                 VStack(spacing: 0) {
                     PlugDivider()
-                    valueRow("Confirm by", fullMoment(reservation.confirmBy), last: true)
+                    valueRow("Confirm by", fullMoment(reservation.deadline(startsAt: offer?.availableAt)), last: true)
                 }
-                Countdown(until: reservation.confirmBy, verb: "confirm")
+                Countdown(until: reservation.deadline(startsAt: offer?.availableAt), verb: "confirm")
                 Text("Nothing is booked until you confirm.").plugText(.body).fontWeight(.medium)
             }
         }
@@ -404,15 +418,19 @@ struct InboxItemView: View {
     }
 
     private func selected(_ item: InboxItem) -> some View {
+        PlaceAnswerClock(deadline: item.reservation?.deadline(startsAt: item.offer?.availableAt)) { now in
+        let ranOut = item.reservation.map { $0.deadline(startsAt: item.offer?.availableAt) <= now } ?? false
+        // The server still takes a release after the start, until confirm_by.
+        let releaseClosed = item.reservation.map { $0.confirmBy <= now } ?? false
         VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
             if let reservation = item.reservation { booking(reservation, offer: item.offer, confirmed: false) }
             Button(model.isWorking ? "Confirming…" : "Confirm") { Task { await model.answer(item, .confirm) } }
                 .buttonStyle(PlugButtonStyle(kind: .primary))
-                .disabled(model.isWorking)
+                .disabled(model.isWorking || ranOut)
                 .accessibilityIdentifier("inbox-confirm")
             Button("Can’t make it") { releasing = true }
                 .buttonStyle(PlugButtonStyle(kind: .outline))
-                .disabled(model.isWorking)
+                .disabled(model.isWorking || releaseClosed)
                 .accessibilityIdentifier("inbox-release")
                 .confirmationDialog("Release this booking?", isPresented: $releasing, titleVisibility: .visible) {
                     Button("I can’t make it", role: .destructive) { Task { await model.answer(item, .release) } }
@@ -421,6 +439,7 @@ struct InboxItemView: View {
                     Text("They can choose another offer, if one is left.")
                 }
             if let offer = item.offer { sentOffer(offer, title: "Your offer", line: nil) }
+        }
         }
     }
 
@@ -448,7 +467,7 @@ private struct OfferNoteField: View {
             }
             TextField("", text: $note, axis: .vertical)
                 .plugText(.body).lineLimit(2...4)
-                .padding(PlugTokens.Space.s3)
+                .padding(PlugTokens.Space.s4)
                 .frame(minHeight: PlugTokens.minTouchTarget)
                 .background(PlugTokens.Color.card, in: RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous)

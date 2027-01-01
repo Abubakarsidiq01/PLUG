@@ -1,6 +1,6 @@
 # Support - private-test starter draft
 
-Prepared September 30, 2026; terms and privacy updated December 28, 2026. Not a public-launch agreement; the current app consent version is 2026-12-28.
+Prepared September 30, 2026; terms and privacy updated December 29, 2026. Not a public-launch agreement; the current app consent version is 2026-12-29.
 
 Generated from `web/src/content/legal-starter.json`; edit that shared source and regenerate this review copy.
 
@@ -14,7 +14,7 @@ Describe the issue, approximate time, app version, steps to reproduce and reques
 
 ## Privacy and account requests
 
-Explain whether you want access, correction, account closure or deletion. We will identify a proportionate verification route. Do not assume signing out or uninstalling deletes server data; the current internal account-deletion action is not full erasure.
+Explain whether you want access, correction, account closure or deletion. We will identify a proportionate verification route. Signing out or uninstalling does not delete your account. To delete it, open Profile, then Settings and help, then Delete account. Your history is then hidden and locked for 30 days before we erase it; the Privacy Policy lists what stays longer.
 
 ## Security reports
 

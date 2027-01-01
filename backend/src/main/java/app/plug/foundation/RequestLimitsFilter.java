@@ -12,6 +12,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -23,11 +24,20 @@ import org.springframework.web.util.UrlPathHelper;
 @Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public class RequestLimitsFilter extends OncePerRequestFilter {
     private static final int MAX_BODY = 16_384;
+    // Per network (a /24 or /48) and minute. An active app refreshes every 15 minutes, so 300 refreshes cover
+    // about 4,500 phones behind one shared address; the token cannot be guessed, so this only bounds load.
+    // Sign-ins are rare, and a bad one can make the server fetch a provider's keys, so they get far fewer.
+    private static final int REFRESHES = 300;
+    private static final int SIGN_INS = 30;
+    private static final Set<String> SIGN_IN_PATHS =
+            Set.of("/v1/auth/google", "/v1/auth/apple", "/v1/staff/invites/accept");
     // Shared with the identity module's one-time-code limits through FixedWindowLimiter,
     // so the bucket cap and sweep behaviour are defined in one place.
     private final FixedWindowLimiter limiter = new FixedWindowLimiter(4096);
     // Dedicated bucket for guest session minting so a guest flood cannot crowd out API callers.
     private final FixedWindowLimiter guestMintLimiter = new FixedWindowLimiter(4096);
+    // Its own buckets, so sign-in traffic and API reads cannot use up each other's budget.
+    private final FixedWindowLimiter authLimiter = new FixedWindowLimiter(4096);
     private final int limit;
     private final int guestMintLimit;
     private final RateWindow window;
@@ -56,16 +66,17 @@ public class RequestLimitsFilter extends OncePerRequestFilter {
         // Match the decoded application path, as the controller does. Comparing the
         // raw URI lets /v1/%72equests reach the same controller without these limits.
         String path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
-        if (path.equals("/v1/auth/guest") && request.getMethod().equals("POST")) {
-            String key = CallerAddress.prefixOf(request) + ":guest";
-            if (!guestMintLimiter.tryConsume(key, guestMintLimit, window.length())) {
-                int retryAfter = (int) guestMintLimiter.secondsUntilReset(key, window.length());
-                response.setHeader("Retry-After", String.valueOf(retryAfter));
-                HttpErrors.write(request, response, 429, "rate_limited", "Too many requests. Try again shortly.",
-                        List.of(), retryAfter);
-                return;
+        if (path.startsWith("/v1/auth/") || path.startsWith("/v1/staff/")) {
+            if (request.getMethod().equals("POST")) {
+                String network = CallerAddress.prefixOf(request);
+                if (path.equals("/v1/auth/guest")
+                        && refused(guestMintLimiter, network + ":guest", guestMintLimit, request, response)) return;
+                if (path.equals("/v1/auth/refresh")
+                        && refused(authLimiter, network + ":refresh", REFRESHES, request, response)) return;
+                if (SIGN_IN_PATHS.contains(path)
+                        && refused(authLimiter, network + ":sign-in", SIGN_INS, request, response)) return;
             }
-            chain.doFilter(request, response);
+            capBody(request, response, chain, MAX_BODY);
             return;
         }
         boolean v2Route = requestsV2 && (path.equals("/v1/reports") || path.equals("/v1/me/privacy")
@@ -84,18 +95,28 @@ public class RequestLimitsFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
             return;
         }
-        // Do not trust caller-supplied forwarded addresses. The ingress adds its own rate limit in staging.
+        // CallerAddress believes a forwarded address only from the host's own header or a listed proxy.
         // Both entry points share one creation budget, so switching endpoints cannot double it.
         boolean creation = (requestsV2 && (path.equals("/v1/requests") || path.equals("/v1/asks")) || optIn)
                 && request.getMethod().equals("POST");
-        String key = request.getRemoteAddr() + (creation ? ":create" : ":read");
-        if (!webhook && !limiter.tryConsume(key, creation ? 30 : limit, window.length())) {
-            int retryAfter = (int) limiter.secondsUntilReset(key, window.length());
-            response.setHeader("Retry-After", String.valueOf(retryAfter));
-            HttpErrors.write(request, response, 429, "rate_limited", "Too many requests. Try again shortly.",
-                    List.of(), retryAfter);
-            return;
-        }
+        String key = CallerAddress.of(request) + (creation ? ":create" : ":read");
+        if (!webhook && refused(limiter, key, creation ? 30 : limit, request, response)) return;
+        capBody(request, response, chain, requestsV2 && path.equals("/v1/providers/skills") ? 98_304 : MAX_BODY);
+    }
+
+    // Answers 429 and returns true when this key has used up its window.
+    private boolean refused(FixedWindowLimiter counter, String key, int maximum, HttpServletRequest request,
+            HttpServletResponse response) throws IOException {
+        if (counter.tryConsume(key, maximum, window.length())) return false;
+        int retryAfter = (int) counter.secondsUntilReset(key, window.length());
+        response.setHeader("Retry-After", String.valueOf(retryAfter));
+        HttpErrors.write(request, response, 429, "rate_limited", "Too many requests. Try again shortly.",
+                List.of(), retryAfter);
+        return true;
+    }
+
+    private static void capBody(HttpServletRequest request, HttpServletResponse response, FilterChain chain, int bodyLimit)
+            throws ServletException, IOException {
         if (!request.getMethod().equals("POST") && !request.getMethod().equals("PUT")) {
             chain.doFilter(request, response);
             return;
@@ -103,7 +124,6 @@ public class RequestLimitsFilter extends OncePerRequestFilter {
         // Read one extra byte to detect oversized chunked requests as well as declared lengths.
         // "payload_too_large" is not in the frozen error-code vocabulary (manual.docx §18.2), so this
         // maps to validation_failed with a details entry that names the actual problem.
-        int bodyLimit = requestsV2 && path.equals("/v1/providers/skills") ? 98_304 : MAX_BODY;
         if (request.getContentLengthLong() > bodyLimit) {
             tooLarge(request, response);
             return;

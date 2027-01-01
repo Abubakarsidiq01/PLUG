@@ -5,14 +5,16 @@ spring:
     oauth2:
       resourceserver:
         jwt:
-          issuer-uri: ${PLUG_JWT_ISSUER}
+          issuer-uri: ${PLUG_JWT_ISSUER:} # only the old POST /v1/requests reads these two
   flyway:
     url: ${PLUG_MIGRATION_DATABASE_URL}
     user: ${PLUG_MIGRATION_DATABASE_USER}
     password: ${PLUG_MIGRATION_DATABASE_PASSWORD}
 plug:
   environment: staging
-  jwt-audience: ${PLUG_JWT_AUDIENCE}
+  demo-suppliers:
+    enabled: ${PLUG_DEMO_SUPPLIERS_ENABLED:false}
+  jwt-audience: ${PLUG_JWT_AUDIENCE:}
   identity:
     enabled: true
     # Required, not defaulted. Staging talks to real Apple and holds real session material,

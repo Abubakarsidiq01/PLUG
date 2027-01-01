@@ -49,6 +49,7 @@ export default async function ReportsQueue({ searchParams }: PageProps<"/admin/r
           <section className="card queue-card" key={item.case_id + item.revision}>
             <h2 className="title2">{formatLabel(item.category)} · {formatLabel(item.subject)}</h2>
             <p className="queue-meta">Case {item.case_id} · <time dateTime={item.submitted_at}>{timeFormat.format(new Date(item.submitted_at))} UTC</time></p>
+            {item.reported_user_id && <p className="queue-meta">Reported account {item.reported_user_id}</p>}
             <p className="queue-body-text">{item.detail || "No details supplied."}</p>
             <ReviewDecision kind="report" caseId={item.case_id} revision={item.revision} />
           </section>

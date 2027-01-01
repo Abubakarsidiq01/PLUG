@@ -51,7 +51,7 @@ sentry:
   # Empty DSN: Sentry is disabled (local runs and tests).
   dsn: ${SENTRY_DSN:}
   send-default-pii: false
-  environment: ${PLUG_ENVIRONMENT:local}
+  environment: ${plug.environment}
 logging:
   level:
     root: INFO
@@ -75,10 +75,25 @@ plug:
     anthropic-api-key: ${ANTHROPIC_API_KEY:}
     anthropic-model: ${PLUG_ANTHROPIC_MODEL:claude-haiku-5-5}
     intent-timeout: ${PLUG_INTENT_TIMEOUT:3s}
+    # Most paid model calls the whole service, and one caller network (IPv4 /24, IPv6 /48), may make in
+    # a day. Over either, asks answer 429 and create nothing; skill proposals use the built-in rules.
+    intent-daily-limit: ${PLUG_INTENT_DAILY_LIMIT:2000}
+    intent-daily-limit-per-network: ${PLUG_INTENT_DAILY_LIMIT_PER_NETWORK:200}
+  # The made-up suppliers from V4, for local runs. The staging profile turns them off and refuses to start with them.
+  demo-suppliers:
+    enabled: ${PLUG_DEMO_SUPPLIERS_ENABLED:true}
   request-recovery:
     enabled: ${PLUG_REQUEST_RECOVERY_ENABLED:false}
   account-safety:
     enabled: ${PLUG_ACCOUNT_SAFETY_ENABLED:false}
+  account-erasure:
+    # Erases deleted accounts 30 days after deletion. On by default; false is the emergency stop.
+    enabled: ${PLUG_ACCOUNT_ERASURE_ENABLED:true}
+  # After a restore only: a file of accounts to delete again. The server closes them and exits.
+  # The count is the file's lines, holds the legal holds in the database. Either one wrong stops the run.
+  reapply-deletions: ${PLUG_REAPPLY_DELETIONS:}
+  reapply-deletions-count: ${PLUG_REAPPLY_DELETIONS_COUNT:-1}
+  reapply-deletions-holds: ${PLUG_REAPPLY_DELETIONS_HOLDS:-1}
   verified-outcomes:
     enabled: ${PLUG_VERIFIED_OUTCOMES_ENABLED:true}
   apns:
@@ -127,7 +142,7 @@ plug:
     enabled: false
     # The publication date of the Terms and Privacy Policy the app displays. A sign-in that
     # sends any other version is refused rather than recorded as agreement to unknown text.
-    consent-version: "2026-12-28"
+    consent-version: "2026-12-29"
     pepper: ${PLUG_IDENTITY_PEPPER:}
     # Decided here and written into the contract. Changing either after Phase 1 ripples
     # through every screen that can be open when a session ends (manual.docx 27.2).
@@ -147,6 +162,12 @@ plug:
     phone-daily-limit: ${PLUG_PHONE_DAILY_LIMIT:50}
     phone-monthly-limit: ${PLUG_PHONE_MONTHLY_LIMIT:500}
     google-client-id: ${PLUG_GOOGLE_SERVER_CLIENT_ID:}
+    # Optional. The app's iOS client ID; when set, a Google token must also name it in azp.
+    google-authorized-party: ${PLUG_GOOGLE_IOS_CLIENT_ID:}
     # Exact addresses allowed to pass on their caller's address in X-Forwarded-For, such as
     # the staff console's web server (ADR-013). Empty: every limit counts the connection.
     trusted-proxies: ${PLUG_TRUSTED_PROXIES:}
+    # The one header in which the host writes the caller's address, for example Fly-Client-IP.
+    # Empty: no such header is read. Set it only where the host overwrites the header on every
+    # request, or callers can forge their address and escape every limit.
+    client-address-header: ${PLUG_CLIENT_ADDRESS_HEADER:}

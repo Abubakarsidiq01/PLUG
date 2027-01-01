@@ -29,7 +29,7 @@ struct ProviderRatingsView: View {
                             Label("Verified provider", systemImage: "checkmark.seal.fill")
                                 .plugText(.title3).foregroundStyle(PlugTokens.Color.brandGreen)
                         }
-                        scoreRow("Overall", profile.overall)
+                        scoreRow("Overall", profile.overall, style: .hero)
                         ForEach(profile.skills.keys.sorted(), id: \.self) { key in
                             if let skill = profile.skills[key] {
                                 PlugDivider()
@@ -42,7 +42,7 @@ struct ProviderRatingsView: View {
                     }
                     .plugCard()
 
-                    VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+                    VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
                         Text("Reviews").plugText(.title2).accessibilityAddTraits(.isHeader)
                         PlugDivider()
                         if reviews.isEmpty {
@@ -77,7 +77,7 @@ struct ProviderRatingsView: View {
                                         .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
                                 }
                             }
-                            .padding(.vertical, PlugTokens.Space.s3)
+                            .padding(.vertical, PlugTokens.Space.s4)
                             PlugDivider()
                         }
                     }
@@ -113,11 +113,11 @@ struct ProviderRatingsView: View {
         }
     }
 
-    private func scoreRow(_ label: String, _ score: ReputationV2.Score) -> some View {
+    private func scoreRow(_ label: String, _ score: ReputationV2.Score, style: PlugTextStyle = .title2) -> some View {
         VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
             Text(label).plugText(.title3)
             Text(score.value.map { "\($0) / 100" } ?? (score.state == .new ? "New" : "Too new"))
-                .plugText(.title2).monospacedDigit()
+                .plugText(style).monospacedDigit()
             Text("\(score.completedJobs) completed \(score.completedJobs == 1 ? "job" : "jobs")")
                 .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
         }
@@ -182,7 +182,7 @@ private struct DisputeForm: View {
                         .plugText(.body)
                         .accessibilityIdentifier("dispute-reason")
                         .lineLimit(4...10)
-                        .padding(PlugTokens.Space.s3)
+                        .padding(PlugTokens.Space.s4)
                         .background(PlugTokens.Color.card, in: RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous)
                             .strokeBorder(PlugTokens.Color.ruleControl, lineWidth: PlugShape.rule))

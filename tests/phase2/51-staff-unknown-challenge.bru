@@ -1,5 +1,5 @@
 meta {
-  name: Unknown staff challenge is expired
+  name: Unknown staff challenge is refused
   type: http
   seq: 51
 }
@@ -20,7 +20,7 @@ body:json {
 
 assert {
   res.status: eq 400
-  res.body.error.details[0].code: eq expired
+  res.body.error.details[0].code: eq invalid
 }
 
 tests {

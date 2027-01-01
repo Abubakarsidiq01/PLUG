@@ -209,7 +209,7 @@ struct VisitWatch: View {
     @State private var matched: PlaceAnswer?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
             if topic.hasHistory {
                 PlugDivider()
                 Text(topic == .busy ? "Typical crowd by hour" : "Typical wait by hour")
@@ -228,14 +228,14 @@ struct VisitWatch: View {
                 }
             }
             if let goal, let deadline {
-                Label(goal.watchingTitle, systemImage: "bell.fill").font(.headline)
-                Text("Watching until \(deadline, style: .time) on this screen.").font(.subheadline)
+                Label(goal.watchingTitle, systemImage: "bell.fill").plugText(.title3)
+                Text("Watching until \(deadline, style: .time) on this screen.").plugText(.bodySmall)
                 Button("Stop watching") { stop() }.buttonStyle(PlugButtonStyle(kind: .outline))
             } else {
                 Button { choosing = true } label: {
                     Label("Set an alert", systemImage: "bell")
                 }
-                .buttonStyle(PlugButtonStyle(kind: .primary))
+                .buttonStyle(PlugButtonStyle(kind: .secondary))
                 .confirmationDialog("Notify me when…", isPresented: $choosing, titleVisibility: .visible) {
                     ForEach(WatchGoal.choices(for: topic)) { choice in
                         Button(choice.title) {

@@ -113,10 +113,12 @@ public class ProviderService {
         return transaction.execute(ignored -> {
             requests.lockAccount(caller);
             Timestamp now = Timestamp.from(clock.instant());
+            // Deleting a suspended account does not lift the suspension.
+            boolean suspended = !jdbc.queryForList("SELECT 1 FROM returned_suspended WHERE user_id=?", caller.userId()).isEmpty();
             jdbc.update("""
                     INSERT INTO provider_profiles(user_id,travel_radius_m,base_location,location_precision,time_zone,accepting,
-                                                  licence_ref,created_at,updated_at)
-                    VALUES (?,?,ST_SetSRID(ST_MakePoint(?,?),4326)::geography,?,?,?,?,?,?)
+                                                  licence_ref,created_at,updated_at,standing,standing_changed_at)
+                    VALUES (?,?,ST_SetSRID(ST_MakePoint(?,?),4326)::geography,?,?,?,?,?,?,?,?)
                     ON CONFLICT (user_id) DO UPDATE SET travel_radius_m=EXCLUDED.travel_radius_m,
                         base_location=EXCLUDED.base_location, location_precision=EXCLUDED.location_precision,
                         time_zone=EXCLUDED.time_zone, accepting=EXCLUDED.accepting,
@@ -127,8 +129,8 @@ public class ProviderService {
                         licence_ref=EXCLUDED.licence_ref,
                         updated_at=EXCLUDED.updated_at
                     """, caller.userId(), setup.travelRadiusM(), location.longitude(), location.latitude(),
-                    location.precision(), setup.timeZone(), setup.accepting() == null || setup.accepting(),
-                    setup.licenceRef(), now, now);
+                    location.precision(), setup.timeZone(), !suspended && (setup.accepting() == null || setup.accepting()),
+                    setup.licenceRef(), now, now, suspended ? "suspended" : "active", suspended ? now : null);
             if (business != null) jdbc.update("UPDATE provider_profiles SET business=?::jsonb WHERE user_id=?",
                     BusinessProfiles.json(business), caller.userId());
             if (custom != null) customSkills.replace(caller.userId(), custom);
@@ -235,6 +237,13 @@ public class ProviderService {
                     String.class, userId);
             if (prior.isEmpty()) throw ApiException.notFound("That provider was not found.");
             if (standing.equals("suspended")) requests.suspend(userId);
+            else for (String earlier : jdbc.queryForList("SELECT DISTINCT earlier FROM returned_suspended WHERE user_id=? ORDER BY 1",
+                    String.class, userId)) {
+                // The deleted account too, or the hourly eraser would keep its sign-in as suspended again.
+                jdbc.update("UPDATE provider_profiles SET standing='active',standing_changed_at=? WHERE user_id=?",
+                        Timestamp.from(clock.instant()), earlier);
+                jdbc.update("DELETE FROM retained_sign_ins WHERE user_id=?", earlier);
+            }
             // Suspending also stops accepting (fixture admin.providers.standing/suspended.json); reinstating
             // leaves it off, so the provider turns it back on themselves through POST /v1/providers/skills.
             if (jdbc.update("UPDATE provider_profiles SET standing=?,standing_changed_at=?,"

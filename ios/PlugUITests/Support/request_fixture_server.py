@@ -205,13 +205,45 @@ class Handler(BaseHTTPRequestHandler):
         return {"ask_id": ask_id, "ask_type": "place_question", "request": None, "place_question": place,
                 "clarification": None, "created_at": place["created_at"]}
 
+    def ask_list(self, query):
+        """Contract 0.16.0: the caller's asks that are not bookings, newest first."""
+        scope = query.get("scope", ["active"])[0]
+        cursor = query.get("cursor", [None])[0]
+        limit = int(query.get("limit", ["20"])[0])
+        items = []
+        with Handler.lock:
+            for ask_id, record in reversed(list(Handler.asks.items())):
+                if record["owner"] != self.caller():
+                    continue
+                result = record["result"]
+                if result.get("place_question"):
+                    # Every synthetic question window is still open.
+                    state, bucket = result["place_question"]["status"], "active"
+                elif result.get("request"):
+                    request = Handler.requests[result["request"]["request_id"]]["request"]
+                    if request.get("reservation"):
+                        continue
+                    state = request["status"]
+                    bucket = {"completed": "past", "expired": "past", "canceled": "canceled"}.get(state, "active")
+                else:
+                    state, bucket = "draft", "active"
+                if bucket == scope:
+                    items.append({"ask_id": ask_id, "ask_type": result["ask_type"], "text": record["text"],
+                                  "state": state, "created_at": result["created_at"]})
+        if cursor:
+            items = items[next(i for i, item in enumerate(items) if item["ask_id"] == cursor) + 1:]
+        body = {"items": items[:limit]}
+        if len(items) > limit:
+            body["next_cursor"] = items[limit - 1]["ask_id"]
+        return body
+
     def live_check(self, status="asking", code=200):
         return self.respond({"check_id": "chk_fixture", "place_id": "plc_demo", "topic": "busy",
             "status": status, "progress": {"notified": 2, "opened": 1, "answered": 0},
             "expires_at": stamp(datetime.now(timezone.utc) + timedelta(minutes=5)), "result": None}, code)
 
-    def consent(self, accepted="2026-12-28"):
-        return {"current_version": "2026-12-28", "accepted_version": accepted,
+    def consent(self, accepted="2026-12-29"):
+        return {"current_version": "2026-12-29", "accepted_version": accepted,
                 "accepted_at": stamp(datetime.now(timezone.utc))}
 
     def fixture_account(self):
@@ -422,7 +454,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_DELETE(self):
-        path = urlparse(self.path).path
+        path = urlparse(self.path).path.removeprefix("/scout-fixture")
         if path == "/v1/me":
             self.send_response(204)
             self.send_header("Cache-Control", "no-store")
@@ -492,7 +524,7 @@ class Handler(BaseHTTPRequestHandler):
                 "account": self.fixture_account(),
                 "consent": self.consent("2026-09-01") if self.path.startswith("/old-consent-fixture/") else self.consent()}, 201)
         if path == "/v1/me/consent":
-            if body != {"version": "2026-12-28"}:
+            if body != {"version": "2026-12-29"}:
                 return self.respond({}, 400)
             return self.respond(self.consent())
         if path == "/v1/asks":
@@ -505,9 +537,10 @@ class Handler(BaseHTTPRequestHandler):
             ask_id = f"ask_ui-{Handler.next_id()}"
             if "clarify" in mode:
                 result = fixture("asks.create", "clarification")
+                result["created_at"] = stamp(datetime.now(timezone.utc))
                 result["ask_id"] = ask_id
                 with Handler.lock:
-                    Handler.asks[ask_id] = {"text": text, "result": copy.deepcopy(result), "polls": 0}
+                    Handler.asks[ask_id] = {"text": text, "result": copy.deepcopy(result), "polls": 0, "owner": self.caller()}
                 return self.respond(result, 201)
             if mode == "is parking easy at market square right now?":
                 result = self.place_ask(ask_id, text, "unknown")
@@ -517,7 +550,7 @@ class Handler(BaseHTTPRequestHandler):
                         {"place_id": "plc_north", "name": "Market Square · North"},
                         {"place_id": "plc_south", "name": "Market Square · South"}]})
                 with Handler.lock:
-                    Handler.asks[ask_id] = {"text": text, "result": copy.deepcopy(result), "polls": 0}
+                    Handler.asks[ask_id] = {"text": text, "result": copy.deepcopy(result), "polls": 0, "owner": self.caller()}
                 return self.respond(result, 201)
             short_answer = mode == "how long is the line at walmart on ben white?"
             if "answered place" in mode or short_answer or mode == "how long is the line at market square?":
@@ -534,16 +567,16 @@ class Handler(BaseHTTPRequestHandler):
                 for index, source in enumerate(place["answer"]["sources"]):
                     source["answered_at"] = stamp(now - timedelta(minutes=index + 1))
                 with Handler.lock:
-                    Handler.asks[ask_id] = {"text": text, "result": copy.deepcopy(result), "polls": 0}
+                    Handler.asks[ask_id] = {"text": text, "result": copy.deepcopy(result), "polls": 0, "owner": self.caller()}
                 return self.respond(result, 201)
             if "line" in mode or "busy" in mode:
                 result = self.place_ask(ask_id, text, "asking")
                 with Handler.lock:
-                    Handler.asks[ask_id] = {"text": text, "result": copy.deepcopy(result), "polls": 0}
+                    Handler.asks[ask_id] = {"text": text, "result": copy.deepcopy(result), "polls": 0, "owner": self.caller()}
                 return self.respond(result, 201)
             result = self.service_ask(ask_id, self.new_request(text, "submitted"))
             with Handler.lock:
-                Handler.asks[ask_id] = {"text": text, "result": copy.deepcopy(result), "polls": 0}
+                Handler.asks[ask_id] = {"text": text, "result": copy.deepcopy(result), "polls": 0, "owner": self.caller()}
             return self.respond(result, 201)
         if path.startswith("/v1/asks/") and path.endswith("/clarifications"):
             parts = path.split("/")
@@ -802,6 +835,8 @@ class Handler(BaseHTTPRequestHandler):
                     "source_name": "Synthetic market guide", "retrieved_at": stamp(now - timedelta(minutes=4)),
                     "truth_label": "not_verified", "verified": False}}})
             return self.live_check()
+        if path == "/v1/asks":
+            return self.respond(self.ask_list(parse_qs(urlparse(self.path).query)))
         if path == "/v1/bookings":
             query = parse_qs(urlparse(self.path).query)
             scope = query.get("scope", ["active"])[0]

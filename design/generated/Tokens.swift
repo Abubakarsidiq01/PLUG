@@ -3,16 +3,16 @@ import SwiftUI
 
 enum PlugTokens {
     enum Color {
-        static let paper = SwiftUI.Color(hex: "FFF4EC", dark: "131715")
-        static let card = SwiftUI.Color(hex: "FFFAF4", dark: "1E2420")
-        static let sunk = SwiftUI.Color(hex: "F1E6D8", dark: "272F2A")
+        static let paper = SwiftUI.Color(hex: "F8E9D9", dark: "17110C")
+        static let card = SwiftUI.Color(hex: "FFF4EC", dark: "251C15")
+        static let sunk = SwiftUI.Color(hex: "EFDDC8", dark: "31261D")
         static let ink400 = SwiftUI.Color(hex: "8A7563", dark: "AC9F90")
         static let ink600 = SwiftUI.Color(hex: "6A5646", dark: "D0C5B8")
         static let ink900 = SwiftUI.Color(hex: "2B1D14", dark: "FAF1E6")
         static let ink950 = SwiftUI.Color(hex: "1E140D", dark: "FFFAF4")
-        static let rule200 = SwiftUI.Color(hex: "E8DCCD", dark: "343E38")
-        static let rule300 = SwiftUI.Color(hex: "D9C8B5", dark: "48544C")
-        static let ruleControl = SwiftUI.Color(hex: "A08A76", dark: "938D80")
+        static let rule200 = SwiftUI.Color(hex: "E4D0B9", dark: "3E3127")
+        static let rule300 = SwiftUI.Color(hex: "D6BEA3", dark: "564639")
+        static let ruleControl = SwiftUI.Color(hex: "8F7761", dark: "9A8B7A")
         static let brandGreen = SwiftUI.Color(hex: "1F4D3A", dark: "91DEAD")
         static let brandGreenPressed = SwiftUI.Color(hex: "163A2B", dark: "70C693")
         static let brandBrass = SwiftUI.Color(hex: "A9793A", dark: "E7B770")
@@ -59,12 +59,58 @@ enum PlugTokens {
     enum Radius {
         static let badge: CGFloat = 4
         static let control: CGFloat = 8
-        static let card: CGFloat = 4
-        static let sheet: CGFloat = 16
+        static let card: CGFloat = 16
+        static let sheet: CGFloat = 24
         static let sm: CGFloat = badge
         static let md: CGFloat = control
         static let lg: CGFloat = card
         static let xl: CGFloat = sheet
+    }
+    enum Glass {
+        static let tintLight: Double = 0.34
+        static let tintDark: Double = 0.45
+        static let barLight: Double = 0.72
+        static let barDark: Double = 0.66
+        static let mapSaturationLight: Double = 0.75
+        static let mapSaturationDark: Double = 0.5
+        static let edgeLitLight: Double = 0.95
+        static let edgeDimLight: Double = 0.45
+        static let edgeLitDark: Double = 0.42
+        static let edgeDimDark: Double = 0.1
+        static let tint = SwiftUI.Color(hex: "FFF4EC", dark: "1E1712")
+        static let map = SwiftUI.Color(hex: "FBF0E0", dark: "E0C8A8")
+    }
+    enum Light {
+        static let lightOpacity: Double = 0.18
+        static let darkOpacity: Double = 0.14
+    }
+    enum Scene {
+        static let skyMorning = SwiftUI.Color(hex: "F7E7D4", dark: "2A1D16")
+        static let skyDay = SwiftUI.Color(hex: "F1D9B8", dark: "2A1D16")
+        static let skyEvening = SwiftUI.Color(hex: "EBCBAA", dark: "2A1D16")
+        static let far = SwiftUI.Color(hex: "D5B696", dark: "3E2D23")
+        static let brick = SwiftUI.Color(hex: "A8573D", dark: "5A3229")
+        static let brickShade = SwiftUI.Color(hex: "86432F", dark: "412219")
+        static let clapboard = SwiftUI.Color(hex: "E6CFAE", dark: "5E5444")
+        static let clapboardShade = SwiftUI.Color(hex: "C3A785", dark: "453D31")
+        static let shop = SwiftUI.Color(hex: "3F6B55", dark: "2E5443")
+        static let shopShade = SwiftUI.Color(hex: "2C4F3F", dark: "1F3B2F")
+        static let trim = SwiftUI.Color(hex: "4A3326", dark: "A58E73")
+        static let roof = SwiftUI.Color(hex: "5C4033", dark: "2A1F1A")
+        static let roofLit = SwiftUI.Color(hex: "7A5A48", dark: "3E2F27")
+        static let glass = SwiftUI.Color(hex: "6F7F84", dark: "33291F")
+        static let windowLit = SwiftUI.Color(hex: "F4C66D", dark: "FFCE73")
+        static let door = SwiftUI.Color(hex: "2B1D14", dark: "17100B")
+        static let porch = SwiftUI.Color(hex: "B99C7B", dark: "3B3227")
+        static let awning = SwiftUI.Color(hex: "B9863F", dark: "8C6530")
+        static let awningStripe = SwiftUI.Color(hex: "F3E3C6", dark: "B9A07A")
+        static let pavement = SwiftUI.Color(hex: "CDB89C", dark: "3A352F")
+        static let kerb = SwiftUI.Color(hex: "8C745F", dark: "57504A")
+        static let road = SwiftUI.Color(hex: "6E5E52", dark: "1B1410")
+        static let leaf = SwiftUI.Color(hex: "4E6B45", dark: "243B28")
+        static let leafLit = SwiftUI.Color(hex: "6E8A55", dark: "35533A")
+        static let trunk = SwiftUI.Color(hex: "54392A", dark: "2E2018")
+        static let post = SwiftUI.Color(hex: "2B1D14", dark: "0B0D0C")
     }
     enum Layout {
         static let page: CGFloat = 1200
@@ -94,15 +140,15 @@ enum PlugTokens {
         static let display = "Newsreader"
     }
     enum TypeSize {
-        static let hero: CGFloat = 42
-        static let display: CGFloat = 32
+        static let hero: CGFloat = 40
+        static let display: CGFloat = 40
         static let title1: CGFloat = 24
-        static let title2: CGFloat = 20
+        static let title2: CGFloat = 24
         static let title3: CGFloat = 17
         static let bodyLg: CGFloat = 17
         static let body: CGFloat = 15
-        static let label: CGFloat = 13
-        static let caption: CGFloat = 12
+        static let label: CGFloat = 15
+        static let caption: CGFloat = 15
     }
     enum Motion {
         static let fast: Double = 150 / 1000

@@ -128,6 +128,15 @@ struct APIClient {
             }
         }
 
+        /// Never followed: a 307 or 308 would send the body, tokens included, to another address.
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                        completionHandler: @escaping (URLRequest?) -> Void) {
+            reject(.badServerResponse)
+            completionHandler(nil)
+            task.cancel()
+        }
+
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
                         didReceive response: URLResponse,
                         completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {

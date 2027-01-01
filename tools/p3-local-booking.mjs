@@ -47,7 +47,7 @@ if (iosProvider) {
 }
 try {
   for (const role of roles) {
-    const session = await call(role, '/auth/guest', { consent_version: '2026-12-28' }, 201);
+    const session = await call(role, '/auth/guest', { consent_version: '2026-12-29' }, 201);
     assert(session.access_token);
     sessions.set(role, session.access_token);
   }

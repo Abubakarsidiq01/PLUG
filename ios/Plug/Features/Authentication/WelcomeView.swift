@@ -8,8 +8,9 @@ struct WelcomeView: View {
     @ObservedObject var model: AuthenticationModel
     let environment: AppEnvironment
 
-    private enum Page: Hashable { case welcome, email, phone, recovery, phoneRecovery, googleRecovery, appleRecovery }
+    private enum Page: Hashable { case welcome, phone, recovery, phoneRecovery, googleRecovery, appleRecovery }
     @State private var page: Page = .welcome
+    private static let deletedText = "Your account is deleted. Your history is locked for 30 days, then erased. A few records stay longer, as the Privacy Policy explains."
     @AppStorage("lastAuthMethod") private var lastMethod = ""
     // A guest may explicitly choose an existing account after a link conflict.
     @State private var existingOnly = false
@@ -19,13 +20,19 @@ struct WelcomeView: View {
         if case .consentRequired = model.state { return false }
         return page == .welcome
     }
-    private var accountIntent: Bool? { existingOnly ? false : nil }
-    @State private var email = ""
-    private var emailHint: String { email.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var validEmail: Bool {
-        emailHint.wholeMatch(of: #/[^@\s]+@[^@\s]+\.[^@\s]+/#) != nil
+    /// The drawn street and its glass panel; large text gets plain paper instead.
+    private var showsStreet: Bool { showsWelcomeHeader && !typeSize.isAccessibilitySize }
+    /// Waiting, error and account messages use quieter inks, so the panel is solid under them.
+    private var solidPanel: Bool {
+        if case .signedOut = model.state { return existingOnly || model.accountDeleted }
+        return true
     }
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var headlineBottom: CGFloat = 0
+    @State private var scrolled = false
+    private var accountIntent: Bool? { existingOnly ? false : nil }
     @State private var googlePending = false
+    @State private var hasGuestSession = false
     @State private var nonce = SignInNonce()
     @State private var phoneNumber = ""
     @ScaledMetric(relativeTo: .title3) private var methodIconSize: CGFloat = 22
@@ -36,35 +43,50 @@ struct WelcomeView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if showsWelcomeHeader {
                         header
-                        Spacer(minLength: PlugTokens.Space.s4 + PlugTokens.Space.s1)
                         Text("Ask for a service or ask about a place nearby.")
-                            .plugText(.display)
-                            .multilineTextAlignment(.center)
+                            .plugText(.hero)
                             .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: 390)
                             .padding(.horizontal, PlugTokens.Space.s6)
-                            .frame(maxWidth: .infinity)
+                            .padding(.top, PlugTokens.Space.s8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityAddTraits(.isHeader)
-                        Spacer(minLength: PlugTokens.Space.s6)
+                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("welcome")).maxY } action: { headlineBottom = $0 }
+                        Spacer(minLength: showsStreet ? PlugTokens.Space.s16 : PlugTokens.Space.s6)
                     } else if page != .welcome {
                         navigation
                     }
-                    VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
+                    VStack(alignment: .leading, spacing: showsStreet ? 0 : PlugTokens.Space.s6) {
                         VStack(alignment: .leading, spacing: PlugTokens.Space.s6) { content }
                             .disabled(googlePending)
                             .frame(maxWidth: page == .welcome ? PlugTokens.Layout.authColumn + PlugTokens.Space.s12 : .infinity,
                                    alignment: .leading)
                             .frame(maxWidth: .infinity, alignment: .center)
                         if page != .welcome { Spacer(minLength: PlugTokens.Space.s4) }
-                        ConsentNotice(environment: environment)
+                        ConsentNotice(environment: environment, onGlass: showsStreet && !solidPanel)
+                            .padding(.top, showsStreet && onlyGuest ? PlugTokens.Space.s4 : 0)
                     }
-                    .padding(.horizontal, PlugTokens.Space.s6)
-                    .padding(.top, showsWelcomeHeader ? 0 : PlugTokens.Space.s8)
+                    .padding(.horizontal, showsStreet ? PlugTokens.Space.s4 : PlugTokens.Space.s6)
+                    .padding(.top, showsStreet ? PlugTokens.Space.s2 : showsWelcomeHeader ? 0 : PlugTokens.Space.s8)
                     .padding(.bottom, PlugTokens.Space.s2)
+                    .background {
+                        if showsStreet { Color.clear.plugGlass(radius: PlugTokens.Radius.sheet, solid: solidPanel) }
+                    }
+                    .padding(.horizontal, showsStreet ? PlugTokens.Space.s2 : 0)
                     .frame(maxWidth: AuthLayout.contentWidth)
                     .frame(maxWidth: .infinity)
                 }
                 .frame(minHeight: viewport.size.height, alignment: .top)
+                .coordinateSpace(name: "welcome")
+                .background {
+                    if showsStreet {
+                        // Past both screen edges, so a pull on the page shows more sky or road.
+                        let overrun = PlugTokens.Space.s16 * 2
+                        PlugStreetScene(skyline: overrun + headlineBottom + PlugTokens.Space.s4)
+                            .padding(.vertical, -overrun)
+                            .ignoresSafeArea(edges: .horizontal)
+                    }
+                }
+                .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY < -PlugTokens.Space.s2 } action: { scrolled = $0 }
             }
             .scrollDismissesKeyboard(.interactively)
             .id(page)
@@ -72,16 +94,7 @@ struct WelcomeView: View {
                                                               removal: .opacity))
         }
         .background(PlugTokens.Color.paper.ignoresSafeArea())
-        .overlay(alignment: .top) {
-            if showsWelcomeHeader {
-                GeometryReader { proxy in
-                    PlugTokens.Color.sunk
-                        .frame(height: proxy.safeAreaInsets.top)
-                        .offset(y: -proxy.safeAreaInsets.top)
-                }
-                .allowsHitTesting(false)
-            }
-        }
+        .plugStatusStrip(hero: showsStreet, scrolled: scrolled)
         .foregroundStyle(PlugTokens.Color.ink900)
         .buttonStyle(AuthActionStyle())
         .animation(.plugSheet(reduceMotion: reduceMotion), value: page)
@@ -119,6 +132,21 @@ struct WelcomeView: View {
         return (Bundle.main.object(forInfoDictionaryKey: "PlugAppleSignInEnabled") as? String) == "YES"
     }
 
+    /// The two client IDs, or nil unless they and the URL scheme that returns from Google are set.
+    private static let googleIDs: (String, String)? = {
+        guard let clientID = Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String,
+              let serverID = Bundle.main.object(forInfoDictionaryKey: "GIDServerClientID") as? String,
+              clientID.hasSuffix(".apps.googleusercontent.com"),
+              serverID.hasSuffix(".apps.googleusercontent.com") else { return nil }
+        let reversedID = clientID.split(separator: ".").reversed().joined(separator: ".")
+        let urlTypes = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] ?? []
+        return urlTypes.contains { ($0["CFBundleURLSchemes"] as? [String])?.contains(reversedID) == true }
+            ? (clientID, serverID) : nil
+    }()
+    private var googleEnabled: Bool { Self.googleIDs != nil }
+    /// No other way in is set up; there is nothing to recover either.
+    private var onlyGuest: Bool { !googleEnabled && !appleEnabled && !phoneEnabled }
+
     private var phoneEnabled: Bool {
         #if DEBUG
         if CommandLine.arguments.contains("-plug-ui-test-reset") {
@@ -129,12 +157,28 @@ struct WelcomeView: View {
     }
 
     private var header: some View {
-        VStack(spacing: PlugTokens.Space.s3) {
-            PlugLogotype(size: 54).padding(.vertical, PlugTokens.Space.s8)
+        HStack(spacing: PlugTokens.Space.s2) {
+            // A guest who came from Profile still holds a session and can go back to it.
+            if hasGuestSession {
+                Button { Task { await model.restore() } } label: {
+                    Image(systemName: "chevron.left").font(.body.weight(.medium))
+                        .frame(width: PlugTokens.Space.s12, height: PlugTokens.Space.s12)
+                        .background { if showsStreet { Color.clear.plugGlass() } }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(googlePending || model.isWorking)
+                .accessibilityLabel("Back")
+                .accessibilityIdentifier("welcome-back")
+            }
+            PlugLogotype(size: 32)
+                .padding(.horizontal, PlugTokens.Space.s4)
+                .frame(minHeight: PlugTokens.Space.s12)
+                .background { if showsStreet { Color.clear.plugGlass() } }
         }
-        .padding(.top, PlugTokens.Space.s4 + PlugTokens.Space.s1)
-        .frame(maxWidth: .infinity)
-        .background(PlugTokens.Color.sunk)
+        .task { hasGuestSession = await model.sessions.current()?.account.isGuest == true }
+            .padding(.horizontal, PlugTokens.Space.s2)
+            .padding(.top, PlugTokens.Space.s2)
     }
 
     @ViewBuilder
@@ -210,7 +254,22 @@ struct WelcomeView: View {
     private var selectedPage: some View {
         switch page {
         case .welcome:
-            VStack(spacing: PlugTokens.Space.s3) {
+            VStack(spacing: PlugTokens.Space.s2) {
+                if model.accountDeleted {
+                    Text(Self.deletedText)
+                        .plugText(.bodySmall)
+                        .foregroundStyle(PlugTokens.Color.ink900)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("account-deleted")
+                        .task {
+                            // VoiceOver drops an announcement made while the Settings sheet is still closing.
+                            try? await Task.sleep(for: .seconds(1))
+                            guard !Task.isCancelled else { return }
+                            AccessibilityNotification.Announcement(Self.deletedText).post()
+                        }
+                        .onDisappear { model.dismissAccountDeleted() }
+                }
                 if existingOnly {
                     VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
                         Text("Choose the method linked to your existing account.")
@@ -222,40 +281,24 @@ struct WelcomeView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                AdultConfirmation(isOn: $adultConfirmed)
+                AdultConfirmation(isOn: $adultConfirmed, onGlass: showsStreet && !solidPanel)
                 providerChoices.disabled(!adultConfirmed)
-                secondaryActions
-                .buttonStyle(.plain)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(PlugTokens.Color.brandGreen)
+                if !onlyGuest {
+                    secondaryActions
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .buttonStyle(.plain)
+                        .plugText(.label)
+                        .foregroundStyle(showsStreet && !solidPanel ? PlugTokens.Color.ink900 : PlugTokens.Color.brandGreen)
+                }
             }
-        case .email:
-            Text("Continue with email").plugText(.title)
-            Text("This signs you in with a Google account. Enter the email linked to it, and Google will verify it before you continue.")
-                .plugText(.body)
-                .foregroundStyle(PlugTokens.Color.ink600)
-                .fixedSize(horizontal: false, vertical: true)
-            PlugTextField(title: "Email address", text: $email)
-                .keyboardType(.emailAddress).textContentType(.emailAddress)
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("Verify with Google") { Task { await handleGoogle() } }
-                .buttonStyle(AuthActionStyle(primary: true))
-                .disabled(!validEmail)
-            backToMethods
         case .phone:
-            if phoneEnabled {
-                phoneEntry
-            } else {
-                StateMessage(title: "Phone sign-in isn’t available yet",
-                             detail: "Text-message verification is being set up. You can use Google now, or continue as a guest from the welcome screen.",
-                             systemImage: "message")
-            }
+            phoneEntry
             backToMethods
         case .recovery:
             Text("How did you sign in?").plugText(.title)
             if phoneEnabled { Button("Phone number") { page = .phoneRecovery } }
-            Button("Google") { page = .googleRecovery }
-            Button("Apple") { page = .appleRecovery }
+            if googleEnabled { Button("Google") { page = .googleRecovery } }
+            if appleEnabled { Button("Apple") { page = .appleRecovery } }
             backToMethods
         case .phoneRecovery:
             Text("Get a new sign-in code").plugText(.title)
@@ -300,7 +343,7 @@ struct WelcomeView: View {
 
     @ViewBuilder private var secondaryActions: some View {
         Button { page = .recovery } label: {
-            Text("Trouble signing in?")
+            Text("Trouble signing in?").underline(showsStreet)
                 .frame(minHeight: PlugTokens.minTouchTarget)
                 .contentShape(Rectangle())
         }
@@ -325,45 +368,52 @@ struct WelcomeView: View {
     }
 
     private var providerChoices: some View {
-        VStack(spacing: PlugTokens.Space.s3) {
+        VStack(spacing: PlugTokens.Space.s2) {
             if appleEnabled {
                 SignInWithAppleButton(.continue) { request in
                     request.requestedScopes = [.fullName]
-                    request.nonce = nonce.hashedForApple
+                    request.nonce = nonce.hashed
                 } onCompletion: { result in handleApple(result) }
                 .signInWithAppleButtonStyle(.black)
-                .frame(maxWidth: .infinity).frame(height: PlugTokens.Space.s12)
+                .frame(maxWidth: .infinity).frame(height: PlugShape.buttonHeight)
                 .clipShape(RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous))
                 // Apple's button does not follow PlugButtonStyle, so it is dimmed here while disabled.
                 .opacity(adultConfirmed ? 1 : 0.4)
                 .lastUsed(lastMethod == "apple")
             }
-            Button { Task { await handleGoogle() } } label: {
-                methodLabel("Continue with Google") {
-                    if googlePending {
-                        ProgressView().controlSize(.small)
-                    } else if let icon = Self.googleIcon {
-                        Image(uiImage: icon).resizable().scaledToFit().frame(width: PlugTokens.Layout.icon, height: PlugTokens.Layout.icon)
+            if googleEnabled {
+                Button { Task { await handleGoogle() } } label: {
+                    methodLabel("Continue with Google") {
+                        if googlePending {
+                            ProgressView().controlSize(.small)
+                        } else if let icon = Self.googleIcon {
+                            Image(uiImage: icon).resizable().scaledToFit().frame(width: PlugTokens.Layout.icon, height: PlugTokens.Layout.icon)
+                        }
                     }
                 }
+                .accessibilityIdentifier("googleAuthButton")
+                .solidFill()
+                // "email" was the same Google sign-in under an earlier name.
+                .lastUsed(lastMethod == "google" || lastMethod == "email")
             }
-            .accessibilityIdentifier("googleAuthButton")
-            .lastUsed(lastMethod == "google")
-            Button { page = .email } label: {
-                methodLabel("Continue with email") { Image(systemName: "envelope") }
-            }
-            .lastUsed(lastMethod == "email")
             if phoneEnabled {
                 Button { page = .phone } label: {
                     methodLabel("Continue with phone") { Image(systemName: "phone") }
                 }
+                .solidFill()
                 .lastUsed(lastMethod == "phone")
             }
             Button { Task { await model.continueAsGuest() } } label: {
                 methodLabel("Continue as guest") { Image(systemName: "person") }
             }
-            .buttonStyle(PlugButtonStyle(kind: .secondary))
-            .lastUsed(lastMethod == "guest")
+            .buttonStyle(PlugButtonStyle(kind: onlyGuest ? .primary : .secondary))
+            .solidFill()
+            .lastUsed(lastMethod == "guest" && !onlyGuest)
+            if onlyGuest {
+                Text("Guests can’t offer services.").plugText(.bodySmall)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 
@@ -377,16 +427,7 @@ struct WelcomeView: View {
     @MainActor
     private func handleGoogle() async {
         guard !googlePending else { return }
-        guard let clientID = Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String,
-              let serverID = Bundle.main.object(forInfoDictionaryKey: "GIDServerClientID") as? String,
-              clientID.hasSuffix(".apps.googleusercontent.com"),
-              serverID.hasSuffix(".apps.googleusercontent.com") else {
-            model.providerFailed("Google sign-in is not available yet. Please choose another sign-in method.")
-            return
-        }
-        let reversedID = clientID.split(separator: ".").reversed().joined(separator: ".")
-        let urlTypes = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] ?? []
-        guard urlTypes.contains(where: { ($0["CFBundleURLSchemes"] as? [String])?.contains(reversedID) == true }) else {
+        guard let (clientID, serverID) = Self.googleIDs else {
             model.providerFailed("Google sign-in is not available yet. Please choose another sign-in method.")
             return
         }
@@ -394,24 +435,15 @@ struct WelcomeView: View {
               let root = scene.windows.first(where: \.isKeyWindow)?.rootViewController else { return }
         var presenter = root
         while let presented = presenter.presentedViewController { presenter = presented }
-        googlePending = true
-        defer { googlePending = false }
-        let attempt = SignInNonce()
         GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID, serverClientID: serverID)
-        do {
-            let result = try await GIDSignIn.sharedInstance.signIn(
-                withPresenting: presenter, hint: page == .email ? emailHint : nil, additionalScopes: nil, nonce: attempt.raw)
-            guard let token = result.user.idToken?.tokenString else {
-                model.providerFailed("Google did not complete sign-in. Please try again.")
-                return
-            }
-            await model.signInWithGoogle(identityToken: token, nonce: attempt.raw, viaEmail: page == .email, creatingAccount: accountIntent)
-            GIDSignIn.sharedInstance.signOut()
-        } catch {
-            if (error as NSError).code != GIDSignInError.canceled.rawValue {
-                model.providerFailed("Google sign-in could not finish. Please try again.")
-            }
-        }
+        await model.continueWithGoogle(creatingAccount: accountIntent, identityToken: { nonce in
+            // Only while Google's sheet is up; after that the model's state covers the wait.
+            googlePending = true
+            defer { googlePending = false }
+            return try await GIDSignIn.sharedInstance.signIn(
+                withPresenting: presenter, hint: nil, additionalScopes: nil, nonce: nonce)
+                .user.idToken?.tokenString
+        }, forgetGoogle: { GIDSignIn.sharedInstance.signOut() })
     }
 
     private var phoneEntry: some View {
@@ -456,9 +488,9 @@ struct WelcomeView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Button("Sign out") {
                 Task {
-                    await model.signOut()
                     adultConfirmed = false
                     page = .welcome
+                    await model.signOut()
                 }
             }
             .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
@@ -517,9 +549,11 @@ struct WelcomeView: View {
 /// The 18+ confirmation, used before sign-in and when an account accepts new terms.
 private struct AdultConfirmation: View {
     @Binding var isOn: Bool
+    /// Words on glass are ink.900 only.
+    var onGlass = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
+        VStack(alignment: .leading, spacing: 0) {
             // The switch keeps its own touches; the label lets them through to the row behind it,
             // so a tap anywhere toggles exactly once.
             Toggle(isOn: $isOn) { Text("I’m 18 or older").allowsHitTesting(false) }
@@ -533,7 +567,7 @@ private struct AdultConfirmation: View {
                 .accessibilityIdentifier("adult-confirmation")
             if !isOn {
                 Text("Confirm your age to continue.")
-                    .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
+                    .plugText(.bodySmall).foregroundStyle(onGlass ? PlugTokens.Color.ink900 : PlugTokens.Color.ink600)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -572,18 +606,23 @@ struct StateMessage: View {
 }
 
 private extension View {
+    /// Outline buttons have no fill of their own; on glass they need one.
+    func solidFill() -> some View {
+        background(PlugTokens.Color.card, in: RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous))
+    }
+
     var lastBadge: some View {
         let shape = RoundedRectangle(cornerRadius: PlugTokens.Radius.badge, style: .continuous)
         return Text("Last used").plugText(.caption).fontWeight(.medium)
             .foregroundStyle(PlugTokens.Color.ink600)
-            .padding(.horizontal, PlugTokens.Space.s2).padding(.vertical, 2)
+            .padding(.horizontal, PlugTokens.Space.s2)
             .background(PlugTokens.Color.card, in: shape)
             .overlay(shape.strokeBorder(PlugTokens.Color.rule200, lineWidth: PlugShape.rule))
     }
 
     func lastUsed(_ active: Bool) -> some View {
-        overlay(alignment: .topTrailing) {
-            if active { lastBadge.padding(.trailing, PlugTokens.Space.s3).offset(y: -PlugTokens.Space.s2).allowsHitTesting(false) }
+        overlay(alignment: .trailing) {
+            if active { lastBadge.padding(.trailing, PlugTokens.Space.s4).allowsHitTesting(false) }
         }
     }
 }

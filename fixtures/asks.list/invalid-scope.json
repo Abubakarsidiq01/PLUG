@@ -1,0 +1,14 @@
+{
+  "error": {
+    "code": "validation_failed",
+    "message": "Use active, past or canceled.",
+    "request_id": "req_01H8XK4Q7N",
+    "details": [
+      {
+        "field": "scope",
+        "code": "invalid",
+        "message": "Use active, past or canceled."
+      }
+    ]
+  }
+}

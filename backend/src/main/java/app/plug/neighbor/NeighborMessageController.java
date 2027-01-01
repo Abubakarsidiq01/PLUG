@@ -51,7 +51,7 @@ public class NeighborMessageController {
             SELECT n.id, CASE WHEN a.asker_id=? THEN 'asker' ELSE 'helper' END AS role,
                    (n.closed_at IS NOT NULL OR n.accepted_at<=?
                     OR NOT EXISTS (SELECT 1 FROM neighbor_preferences p WHERE p.user_id=a.helper_id AND p.adult_confirmed_at IS NOT NULL)
-                    OR EXISTS (SELECT 1 FROM provider_profiles pp WHERE pp.user_id IN (a.asker_id, a.helper_id) AND pp.standing='suspended')
+                    OR EXISTS (SELECT 1 FROM suspended_people s WHERE s.user_id IN (a.asker_id, a.helper_id))
                    ) AS closed
             FROM neighbor_replies n JOIN neighbor_asks a ON a.id=n.ask_id
             WHERE ? ~ '^nrp_[A-Za-z0-9-]{1,60}$' AND n.id=? AND (a.asker_id=? OR a.helper_id=?)

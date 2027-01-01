@@ -1,0 +1,23 @@
+meta {
+  name: Phase 1 - use-rotated
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/v1/me
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{p1RotatedAccess}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Until the new session is used, repeating the old token counts as a lost reply (contract 0.17.0).
+}

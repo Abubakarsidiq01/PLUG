@@ -110,7 +110,7 @@ class SmsInboundOfferTest extends TwilioWebhookBase {
     JsonNode asker() throws Exception {
         JsonNode session = mapper.readTree(mvc.perform(MockMvcRequestBuilders.post("/v1/auth/guest")
                 .with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
-                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-28\"}"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-29\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         users.add(session.at("/account/user_id").asText());
         jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", session.at("/account/user_id").asText());
@@ -205,6 +205,8 @@ class SmsInboundOfferTest extends TwilioWebhookBase {
         emptyTwiml(inbound(s.phone(), "YES"));
         assertThat(parseCount(s, "incomplete")).isEqualTo(1);
         assertThat(outbox(s, "offer_incomplete", "queued")).isEqualTo(1);
+        emptyTwiml(inbound(s.phone(), "YES 30 NOW")); // starts within 10 minutes, so nobody could choose it
+        assertThat(parseCount(s, "outside_window")).isEqualTo(1);
         emptyTwiml(inbound(s.phone(), "maybe later?")); // second failure -> silent (1 hint per context)
         assertThat(parseCount(s, "unparseable")).isEqualTo(1);
         assertThat(outboxAll(s)).isEqualTo(1);
@@ -348,6 +350,28 @@ class SmsInboundOfferTest extends TwilioWebhookBase {
         assertThat(jdbc.queryForObject("SELECT status FROM request_reservations WHERE request_id=?", String.class, req3))
                 .isEqualTo("pending");
         assertThat(outbox(s2, "booked", "queued")).isZero();
+    }
+
+    @Test void smsOffersSaveAndCheckTheDefaultLengthOfTheSkill() throws Exception {
+        Sup s = verifiedSupplier();
+        JsonNode a = asker();
+        String later = DateTimeFormatter.ofPattern("h:mma", Locale.US)
+                .format(slotInstant.atZone(CHICAGO).plusMinutes(90)).toLowerCase(Locale.US);
+        String haircut = createRequestWithSmsMatch(a, s, 4500, neededBy);
+        emptyTwiml(inbound(s.phone(), "YES 30 " + later));
+        String haircutOffer = listOffers(a, haircut).at("/offers/0/offer_id").asText();
+        emptyTwiml(inbound(s.phone(), "CONFIRM " + selectOffer(a, haircut, haircutOffer).at("/reservation/booking_ref").asText()));
+        assertThat(jdbc.queryForObject("SELECT status FROM requests WHERE id=?", String.class, haircut)).isEqualTo("confirmed");
+
+        // A handyman job defaults to two hours, so one starting 90 minutes earlier runs into the haircut.
+        String handyman = createRequestWithSmsMatch(a, s, 4500, neededBy);
+        jdbc.update("UPDATE request_constraints SET skill_tags=ARRAY['handyman'] WHERE request_id=?", handyman);
+        emptyTwiml(inbound(s.phone(), "YES 30 " + slotInput));
+        assertThat(jdbc.queryForObject("SELECT estimated_duration_m FROM request_offers WHERE request_id=?", Integer.class, handyman))
+                .isEqualTo(120);
+        String handymanOffer = listOffers(a, handyman).at("/offers/0/offer_id").asText();
+        emptyTwiml(inbound(s.phone(), "CONFIRM " + selectOffer(a, handyman, handymanOffer).at("/reservation/booking_ref").asText()));
+        assertThat(jdbc.queryForObject("SELECT status FROM requests WHERE id=?", String.class, handyman)).isEqualTo("user_selected");
     }
 
     @Test void stopClosesOpenContextAndLateReplyQueuesRequestClosedOnceWithoutPiiInLogs(CapturedOutput output) throws Exception {

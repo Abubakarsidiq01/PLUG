@@ -1,7 +1,7 @@
 {
   "error": {
     "code": "validation_failed",
-    "message": "That code is not correct.",
+    "message": "That code is not correct or has expired.",
     "request_id": "req_01H8XK4Q7N",
     "details": [
       {

@@ -91,7 +91,7 @@ public class NeighborAskController {
     private static final String OPTED_IN = """
              AND EXISTS (SELECT 1 FROM neighbor_preferences p JOIN users hu ON hu.id=p.user_id
                          WHERE p.user_id=a.helper_id AND p.adult_confirmed_at IS NOT NULL AND hu.status='active')
-             AND NOT EXISTS (SELECT 1 FROM provider_profiles pp WHERE pp.user_id=a.helper_id AND pp.standing='suspended')
+             AND NOT EXISTS (SELECT 1 FROM suspended_people s WHERE s.user_id=a.helper_id)
             """;
 
     private ObjectNode reply(ResultSet rs, boolean initials) throws SQLException {
@@ -246,9 +246,14 @@ public class NeighborAskController {
         return ok.body(out);
     }
 
-    /// Neighbor rows are kept 30 days; replies (and their notes) go with their ask.
+    /// Neighbor rows are kept 30 days; replies (and their notes) go with their ask. A held account's rows
+    /// stay, and a deleted account's rows wait for its own erasure.
     @Scheduled(fixedDelay = 3_600_000)
     public void purgeOld() {
-        db.update("DELETE FROM neighbor_asks WHERE created_at<?", Timestamp.from(clock.instant().minus(KEEP)));
+        db.update("""
+                DELETE FROM neighbor_asks a WHERE a.created_at<? AND NOT EXISTS (SELECT 1 FROM users u
+                    WHERE u.id IN (a.asker_id,a.helper_id) AND (u.id IN (SELECT user_id FROM held_accounts)
+                        OR (u.status='deleted' AND u.erased_at IS NULL)))
+                """, Timestamp.from(clock.instant().minus(KEEP)));
     }
 }

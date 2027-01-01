@@ -30,12 +30,14 @@ struct RequestService: RequestServing {
     let userId: String
 
     private func token() async throws -> String {
-        let token = try await sessions.validAccessToken()
+        let token: String
+        do { token = try await sessions.validAccessToken() } catch { AuthenticationModel.report(error); throw error }
         guard await sessions.current()?.account.userId == userId else { throw APIError.signedOut() }
         return token
     }
     private func owned<Response: Decodable>(_ endpoint: Endpoint, as: Response.Type) async throws -> Response {
-        let result = try await client.send(endpoint, as: Response.self)
+        let result: Response
+        do { result = try await client.send(endpoint, as: Response.self) } catch { AuthenticationModel.report(error); throw error }
         try Task.checkCancellation()
         guard await sessions.current()?.account.userId == userId else { throw APIError.signedOut() }
         return result
@@ -108,6 +110,14 @@ struct RequestService: RequestServing {
         let result = try await owned(Endpoint.get(try askPath(id), accessToken: await token()), as: AskResult.self).validated()
         guard result.askId == id else { throw APIError.contractViolation(requestID: nil) }
         return result
+    }
+    func asks(scope: BookingScope, after cursor: String? = nil) async throws -> AskList {
+        var endpoint = Endpoint.get("v1/asks", accessToken: try await token())
+        // Twenty asks of 500 four-byte characters exceed the default bound.
+        endpoint.maximumResponseBytes = 65_536
+        endpoint.queryItems = [URLQueryItem(name: "scope", value: scope.rawValue)]
+        if let cursor { endpoint.queryItems.append(URLQueryItem(name: "cursor", value: cursor)) }
+        return try await owned(endpoint, as: AskList.self).validated(scope: scope, after: cursor)
     }
     func answerAsk(_ id: String, clarificationId: String, value: String, key: String) async throws -> AskResult {
         struct Answer: Encodable { let clarificationId: String; let value: String }
@@ -509,10 +519,16 @@ struct SafetyReceipt: Decodable {
 extension RequestService {
     static var safetyEnabled: Bool {
         #if DEBUG
-        return ProcessInfo.processInfo.environment["PLUG_ACCOUNT_SAFETY_ENABLED"] == "YES"
+        return ProcessInfo.processInfo.environment["PLUG_ACCOUNT_SAFETY_ENABLED"] != "NO"
         #else
-        return false
+        return true
         #endif
+    }
+
+    /// False only when the server answers 404: safety is off there, or nobody can be reported here.
+    func offersSafety(_ reference: String) async -> Bool {
+        do { _ = try await block(reference) } catch let error as APIError where error.code == "not_found" { return false } catch {}
+        return true
     }
 
     private func setting<T: Codable>(_ resource: String, change: T?, key: String?) async throws -> T {
@@ -560,7 +576,8 @@ extension RequestService {
 
     func bookingMessages(_ id: String) async throws -> [BookingMessage] {
         var endpoint = Endpoint.get(try path(id) + "/messages", accessToken: try await token())
-        endpoint.maximumResponseBytes = 65_536
+        // 100 messages of 500 four-byte characters, with their JSON.
+        endpoint.maximumResponseBytes = 262_144
         return try await owned(endpoint, as: BookingMessageList.self).messages
     }
 

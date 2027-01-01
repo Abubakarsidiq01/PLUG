@@ -68,7 +68,7 @@ createServer(async (request, response) => {
   if (request.method === 'GET' && url.pathname === '/v1/me') {
     if (!signedIn) return send(401, error('unauthenticated', 'Sign in again.'));
     return send(200, { account: session(owner ? people['staff@example.com'] : people['reader@example.com']).account,
-      consent: { current_version: '2026-12-28', accepted_version: null } });
+      consent: { current_version: '2026-12-29', accepted_version: null } });
   }
   if (request.method === 'GET' && url.pathname === '/v1/admin/providers') {
     if (!signedIn || !owner) return send(403, fixture('admin.providers.list', 'forbidden'));
@@ -148,7 +148,7 @@ createServer(async (request, response) => {
     }
     case '/v1/staff/login/verify': {
       const email = challenges.get(data.challenge_id);
-      if (!email) return send(400, error('validation_failed', 'Start again.', { details: [{ field: 'challenge_id', code: 'expired' }] }));
+      if (!email) return send(400, error('validation_failed', 'Wrong code.', { details: [{ field: 'code', code: 'invalid' }] }));
       if (data.code !== '123456') return send(400, error('validation_failed', 'Wrong code.', { details: [{ field: 'code', code: 'invalid' }] }));
       challenges.delete(data.challenge_id);
       revoked.delete(people[email].token);

@@ -145,4 +145,10 @@ public final class RequestPayloads {
             PlaceQuestion placeQuestion, Clarification clarification, Instant createdAt) {
         @Override public String toString() { return "AskResult[redacted]"; }
     }
+    /// Contract 0.16.0 AskSummary: enough to show a row and reopen it through GET /v1/asks/{id}.
+    public record AskSummary(String askId, @JsonInclude(JsonInclude.Include.ALWAYS) String askType, String text,
+            String state, Instant createdAt) {
+        @Override public String toString() { return "AskSummary[redacted]"; }
+    }
+    public record AskList(List<AskSummary> items, @JsonInclude(JsonInclude.Include.NON_NULL) String nextCursor) {}
 }

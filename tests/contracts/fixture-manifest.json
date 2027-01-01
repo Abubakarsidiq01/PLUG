@@ -1,8 +1,28 @@
 {
-  "contract_version": "0.15.0",
+  "contract_version": "0.18.0",
   "status": "proposed",
   "clock": "2026-10-01T20:00:10Z",
   "responses": [
+    {
+      "file": "fixtures/me.delete/auth-error.json",
+      "method": "delete",
+      "path": "/v1/me",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/me.delete/recent-sign-in-required.json",
+      "method": "delete",
+      "path": "/v1/me",
+      "status": 403,
+      "error_code": "forbidden",
+      "details": [
+        {
+          "field": "session",
+          "code": "recent_sign_in_required"
+        }
+      ]
+    },
     {
       "file": "fixtures/requests.create/auth-error.json",
       "method": "post",
@@ -103,6 +123,13 @@
       "path": "/v1/requests/{request_id}/clarifications",
       "status": 403,
       "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/requests.clarify/restricted-intent.json",
+      "method": "post",
+      "path": "/v1/requests/{request_id}/clarifications",
+      "status": 422,
+      "error_code": "restricted_intent"
     },
     {
       "file": "fixtures/requests.clarify/rate-limited.json",
@@ -757,6 +784,13 @@
       "error_code": "conflict"
     },
     {
+      "file": "fixtures/asks.clarify/restricted-intent.json",
+      "method": "post",
+      "path": "/v1/asks/{ask_id}/clarifications",
+      "status": 422,
+      "error_code": "restricted_intent"
+    },
+    {
       "file": "fixtures/asks.clarify/ownership-denied.json",
       "method": "post",
       "path": "/v1/asks/{ask_id}/clarifications",
@@ -1296,6 +1330,13 @@
       "error_code": "internal_error"
     },
     {
+      "file": "fixtures/staff.login/payload-too-large.json",
+      "method": "post",
+      "path": "/v1/staff/login",
+      "status": 413,
+      "error_code": "validation_failed"
+    },
+    {
       "file": "fixtures/staff.verify/success.json",
       "method": "post",
       "path": "/v1/staff/login/verify",
@@ -1315,19 +1356,6 @@
       ]
     },
     {
-      "file": "fixtures/staff.verify/code-expired.json",
-      "method": "post",
-      "path": "/v1/staff/login/verify",
-      "status": 400,
-      "error_code": "validation_failed",
-      "details": [
-        {
-          "field": "code",
-          "code": "expired"
-        }
-      ]
-    },
-    {
       "file": "fixtures/staff.verify/rate-limited.json",
       "method": "post",
       "path": "/v1/staff/login/verify",
@@ -1340,6 +1368,13 @@
       "path": "/v1/staff/login/verify",
       "status": 500,
       "error_code": "internal_error"
+    },
+    {
+      "file": "fixtures/staff.verify/payload-too-large.json",
+      "method": "post",
+      "path": "/v1/staff/login/verify",
+      "status": 413,
+      "error_code": "validation_failed"
     },
     {
       "file": "fixtures/staff.accept/invite-expired.json",
@@ -1373,6 +1408,20 @@
       "path": "/v1/staff/invites/accept",
       "status": 500,
       "error_code": "internal_error"
+    },
+    {
+      "file": "fixtures/staff.accept/payload-too-large.json",
+      "method": "post",
+      "path": "/v1/staff/invites/accept",
+      "status": 413,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/staff.accept/rate-limited.json",
+      "method": "post",
+      "path": "/v1/staff/invites/accept",
+      "status": 429,
+      "error_code": "rate_limited"
     },
     {
       "file": "fixtures/requests.select/success.json",
@@ -3155,6 +3204,79 @@
       "file": "fixtures/admin.recoverRequest/transient-error.json",
       "method": "post",
       "path": "/v1/admin/requests/{request_id}/recovery",
+      "status": 500,
+      "error_code": "internal_error"
+    },
+    {
+      "file": "fixtures/asks.list/success.json",
+      "method": "get",
+      "path": "/v1/asks",
+      "status": 200
+    },
+    {
+      "file": "fixtures/asks.list/past.json",
+      "method": "get",
+      "path": "/v1/asks",
+      "status": 200
+    },
+    {
+      "file": "fixtures/asks.list/canceled.json",
+      "method": "get",
+      "path": "/v1/asks",
+      "status": 200
+    },
+    {
+      "file": "fixtures/asks.list/empty.json",
+      "method": "get",
+      "path": "/v1/asks",
+      "status": 200
+    },
+    {
+      "file": "fixtures/asks.list/invalid-scope.json",
+      "method": "get",
+      "path": "/v1/asks",
+      "status": 400,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/asks.list/invalid-limit.json",
+      "method": "get",
+      "path": "/v1/asks",
+      "status": 400,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/asks.list/invalid-cursor.json",
+      "method": "get",
+      "path": "/v1/asks",
+      "status": 400,
+      "error_code": "validation_failed"
+    },
+    {
+      "file": "fixtures/asks.list/auth-error.json",
+      "method": "get",
+      "path": "/v1/asks",
+      "status": 401,
+      "error_code": "unauthenticated"
+    },
+    {
+      "file": "fixtures/asks.list/forbidden.json",
+      "method": "get",
+      "path": "/v1/asks",
+      "status": 403,
+      "error_code": "forbidden"
+    },
+    {
+      "file": "fixtures/asks.list/rate-limited.json",
+      "method": "get",
+      "path": "/v1/asks",
+      "status": 429,
+      "error_code": "rate_limited"
+    },
+    {
+      "file": "fixtures/asks.list/transient-error.json",
+      "method": "get",
+      "path": "/v1/asks",
       "status": 500,
       "error_code": "internal_error"
     },

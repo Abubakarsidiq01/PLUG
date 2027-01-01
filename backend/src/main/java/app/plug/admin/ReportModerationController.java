@@ -24,7 +24,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@ConditionalOnProperty(name = {"plug.requests-v2.enabled", "plug.account-safety.enabled"}, havingValue = "true")
+// Not behind plug.account-safety: booking outcomes file reports too, and an undecided report keeps both accounts forever.
+@ConditionalOnProperty(name = "plug.requests-v2.enabled", havingValue = "true")
 @Transactional
 public class ReportModerationController {
     private final RequestService requests;
@@ -39,7 +40,7 @@ public class ReportModerationController {
         this.time = time;
     }
 
-    record Report(String caseId, String subject, String category, String detail, Instant submittedAt,
+    record Report(String caseId, String subject, String reportedUserId, String category, String detail, Instant submittedAt,
                   int revision, String status) {}
     record Decision(String outcome, String reason, int revision) {}
     record Action(String caseId, Decision decision) {
@@ -56,9 +57,10 @@ public class ReportModerationController {
         approval.owner(owner);
         audit(owner, "report.queue_read", "queue");
         return db.query("""
-                SELECT id,subject,category,detail,submitted_at,revision,status FROM safety_reports
+                SELECT id,subject,subject_user,category,detail,submitted_at,revision,status FROM safety_reports
                 WHERE status IN ('received','reviewing') ORDER BY submitted_at,id LIMIT 50
-                """, (rs, n) -> new Report(rs.getString("id"), rs.getString("subject"), rs.getString("category"),
+                """, (rs, n) -> new Report(rs.getString("id"), rs.getString("subject"), rs.getString("subject_user"),
+                rs.getString("category"),
                 rs.getString("detail"), rs.getTimestamp("submitted_at").toInstant(), rs.getInt("revision"),
                 rs.getString("status")));
     }

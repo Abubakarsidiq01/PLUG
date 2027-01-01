@@ -69,7 +69,7 @@ struct JobRatingForm: View {
                 TextField("Write a review (optional)", text: $review, axis: .vertical)
                     .plugText(.body)
                     .lineLimit(2...5)
-                    .padding(PlugTokens.Space.s3)
+                    .padding(PlugTokens.Space.s4)
                     .background(PlugTokens.Color.card, in: RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous)
                         .strokeBorder(PlugTokens.Color.ruleControl, lineWidth: PlugShape.rule))

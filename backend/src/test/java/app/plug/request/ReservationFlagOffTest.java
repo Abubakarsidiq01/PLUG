@@ -54,7 +54,7 @@ class ReservationFlagOffTest {
 
     @Test void selectIsNotFoundForASignedInCallerWhenTheProviderInboxFlagIsOff() throws Exception {
         JsonNode session = mapper.readTree(mvc.perform(post("/v1/auth/guest").with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
-                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-28\"}"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-29\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         user = session.at("/account/user_id").asText();
         jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", user);
@@ -74,7 +74,7 @@ class ReservationFlagOffTest {
 
     @Test void answerReservationIsNotFoundForASignedInCallerWhenTheProviderInboxFlagIsOff() throws Exception {
         JsonNode session = mapper.readTree(mvc.perform(post("/v1/auth/guest").with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
-                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-28\"}"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-29\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         user = session.at("/account/user_id").asText();
         jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", user);
@@ -91,7 +91,7 @@ class ReservationFlagOffTest {
     /// P3.S10: the inbox and device registration are provider_inbox routes too (CHANGELOG 0.7.0 rollback).
     @Test void inboxAndDeviceRegistrationAreNotFoundWhenTheProviderInboxFlagIsOff() throws Exception {
         JsonNode session = mapper.readTree(mvc.perform(post("/v1/auth/guest").with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
-                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-28\"}"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-29\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         user = session.at("/account/user_id").asText();
         jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", user);
@@ -110,7 +110,7 @@ class ReservationFlagOffTest {
     /// POST must still be 404, not 405 or 500.
     @Test void sendProviderOfferIsNotFoundWhenTheProviderInboxFlagIsOff() throws Exception {
         JsonNode session = mapper.readTree(mvc.perform(post("/v1/auth/guest").with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
-                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-28\"}"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-29\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         user = session.at("/account/user_id").asText();
         jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", user);
@@ -127,7 +127,7 @@ class ReservationFlagOffTest {
     /// P3.S12: declineMatch is a provider_inbox route too.
     @Test void declineIsNotFoundWhenTheProviderInboxFlagIsOff() throws Exception {
         JsonNode session = mapper.readTree(mvc.perform(post("/v1/auth/guest").with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
-                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-28\"}"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-29\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         user = session.at("/account/user_id").asText();
         jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", user);

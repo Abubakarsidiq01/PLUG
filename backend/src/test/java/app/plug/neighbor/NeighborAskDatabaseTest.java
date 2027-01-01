@@ -75,7 +75,7 @@ class NeighborAskDatabaseTest {
     record Reply(JsonNode body, MvcResult raw) {}
 
     Who account(String type) throws Exception {
-        var session = send(post("/v1/auth/guest").content("{\"consent_version\":\"2026-12-28\"}"), null, 201).body();
+        var session = send(post("/v1/auth/guest").content("{\"consent_version\":\"2026-12-29\"}"), null, 201).body();
         String id = session.at("/account/user_id").asText();
         if (!type.equals("guest")) db.update("UPDATE users SET account_type=? WHERE id=?", type, id);
         return new Who(session.get("access_token").asText(), id);
@@ -267,6 +267,15 @@ class NeighborAskDatabaseTest {
         // The same helper and profile, active again: only the standing kept the ask away.
         db.update("UPDATE provider_profiles SET standing='active' WHERE user_id=?", near.userId());
         assertThat(reached(seeded(account("phone")))).as("active control").containsExactly(near.userId());
+        // The helper's earlier account was suspended and deleted. They came back without a provider profile.
+        db.update("DELETE FROM provider_profiles WHERE user_id=?", near.userId());
+        var earlier = account("phone");
+        suspend(earlier);
+        db.update("INSERT INTO retained_sign_ins(provider,subject_hash,user_id,expires_at)"
+                + " SELECT provider,subject_hash,?,now()+interval '1 day' FROM identities WHERE user_id=?", earlier.userId(), near.userId());
+        assertThat(reached(seeded(account("phone")))).as("returned suspended helper").isEmpty();
+        send(put("/v1/neighbors/me/preferences").header("Idempotency-Key", "pref-" + UUID.randomUUID()).content(
+                "{\"help_requests\":true,\"adult_confirmed\":true,\"latitude\":" + LAT + ",\"longitude\":" + LON + "}"), near.token(), 403);
     }
 
     @Test
@@ -592,14 +601,14 @@ class NeighborAskDatabaseTest {
     }
 
     @Test
-    void deletingTheAccountDeletesTheAreaAndNeighborRows() throws Exception {
+    void deletingTheAccountDeletesTheAreaAndHidesTheReply() throws Exception {
         var helper = helper(0);
         String id = seeded(account("phone"));
         answered(helper, askId(helper, id), "{\"price_cents\":null,\"note\":\"" + NOTE + "\"}");
         send(delete("/v1/me"), helper.token(), 204);
         assertThat(db.queryForObject("SELECT count(*) FROM neighbor_preferences WHERE user_id=?", Integer.class, helper.userId())).isZero();
-        assertThat(db.queryForObject("SELECT count(*) FROM neighbor_asks WHERE helper_id=?", Integer.class, helper.userId())).isZero();
-        assertThat(db.queryForObject("SELECT count(*) FROM neighbor_replies WHERE request_id=?", Integer.class, id)).isZero();
+        assertThat(db.queryForObject("SELECT count(*) FROM neighbor_replies WHERE request_id=? AND note IS NULL AND closed_at IS NOT NULL",
+                Integer.class, id)).isEqualTo(1);
     }
 
     @Test

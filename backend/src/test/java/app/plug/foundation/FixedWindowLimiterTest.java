@@ -53,6 +53,25 @@ class FixedWindowLimiterTest {
     }
 
     @Test
+    void aSlowDatabaseCallDoesNotHoldUpAnotherCaller() throws Exception {
+        var bothInside = new java.util.concurrent.CyclicBarrier(2);
+        var database = org.mockito.Mockito.mock(javax.sql.DataSource.class);
+        org.mockito.Mockito.when(database.getConnection()).thenAnswer(call -> {
+            bothInside.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            throw new java.sql.SQLException("down");
+        });
+        var limiter = new FixedWindowLimiter(database);
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            for (var call : pool.invokeAll(java.util.List.<java.util.concurrent.Callable<Object>>of(
+                    () -> limiter.tryConsume("a", 1, Duration.ofMinutes(1)),
+                    () -> limiter.secondsUntilReset("b", Duration.ofMinutes(1))))) {
+                org.junit.jupiter.api.Assertions.assertThrows(java.util.concurrent.ExecutionException.class, call::get);
+            }
+        }
+        assertFalse(bothInside.isBroken());
+    }
+
+    @Test
     void retryAfterIsTheTimeLeftOnTheKeysBucketOrTheWholeWindowWithoutOne() {
         var limiter = new FixedWindowLimiter(16);
         var window = Duration.ofSeconds(60);

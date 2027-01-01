@@ -9,6 +9,7 @@ Split out of this package into siblings (they call each other, so shared members
 - `admin`: `Admin*` controllers and services, `*ModerationController`.
 
 - Entry controllers: `AskController` (`/v1/asks`), `RequestV2Controller` (`/v1/requests`, `/v1/bookings`), `ReservationController`, `ProviderController`.
+- `GET /v1/asks` leaves out exactly what `GET /v1/bookings` lists: both use `RequestService.LISTED_BOOKING`.
 - Rules: `RequestService`, `AskService`, `MatchService`, `ReservationService`, `ProviderService`, `RequestStateMachine`.
 - Model output: `IntentAdapter`, `ClaudeIntentProvider`, `RestrictedIntentPolicy`, `SkillVocabulary`.
 - Background: `RequestWorker` (scheduled).

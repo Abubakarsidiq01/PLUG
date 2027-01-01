@@ -9,7 +9,7 @@ import XCTest
 /// there rather than being deleted, so they still run wherever signing is on, and the
 /// relaunch behaviour on a real device is recorded as gate evidence under evidence/P1/ios.
 final class KeychainStoreTests: XCTestCase {
-    private let store = KeychainStore()
+    private let store = KeychainStore(service: "app.plug.tests")
     private let account = "keychain-store-tests"
 
     override func setUpWithError() throws {
@@ -43,6 +43,15 @@ final class KeychainStoreTests: XCTestCase {
         try store.delete(account: account)
         XCTAssertNil(try store.read(account: account))
         XCTAssertNoThrow(try store.delete(account: account))
+    }
+
+    func testDeletingAllRemovesEveryPlugItem() throws {
+        try store.save(Data("first".utf8), account: account)
+        try store.save(Data("second".utf8), account: account + "-2")
+        try store.deleteAll()
+        XCTAssertNil(try store.read(account: account))
+        XCTAssertNil(try store.read(account: account + "-2"))
+        XCTAssertNoThrow(try store.deleteAll())
     }
 
     func testReadingAnUnknownAccountIsNotAnError() throws {

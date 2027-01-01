@@ -2,9 +2,11 @@ package app.plug.identity;
 
 import app.plug.foundation.ApiException;
 import app.plug.identity.IdentityRecords.SessionRow;
+import app.plug.identity.IdentityRecords.UserRow;
 import app.plug.security.PlugPrincipal;
 import app.plug.security.SessionAuthenticator;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -22,6 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class SessionService implements SessionAuthenticator {
     private static final Logger log = LoggerFactory.getLogger(SessionService.class);
     private static final int SESSION_LIST_LIMIT = 50;
+    // How long a client that never received a refresh reply may send the same token again.
+    private static final Duration LOST_REPLY = Duration.ofSeconds(60);
 
     private final SessionRepository sessions;
     private final IdentityRepository identities;
@@ -50,17 +54,18 @@ public class SessionService implements SessionAuthenticator {
 
     @Transactional
     IssuedSession issue(String userId, AccountType type, boolean multiFactorVerified) {
-        return issue(userId, type, Secrets.identifier("chn_"), multiFactorVerified);
+        return issue(userId, Secrets.identifier("chn_"), multiFactorVerified,
+                clock.instant().plus(settings.refreshTtlFor(type)), null);
     }
 
-    private IssuedSession issue(String userId, AccountType type, String chainId, boolean multiFactorVerified) {
-        Instant now = clock.instant();
-        Instant accessExpiresAt = now.plus(settings.accessTokenTtl());
-        Instant refreshExpiresAt = now.plus(settings.refreshTtlFor(type));
+    private IssuedSession issue(String userId, String chainId, boolean multiFactorVerified,
+            Instant refreshExpiresAt, Instant createdAt) {
+        Instant accessExpiresAt = clock.instant().plus(settings.accessTokenTtl());
+        if (accessExpiresAt.isAfter(refreshExpiresAt)) accessExpiresAt = refreshExpiresAt;
         String accessToken = Secrets.token("pat_");
         String refreshToken = Secrets.token("prt_");
         String sessionId = sessions.insert(userId, chainId, Secrets.hashToken(accessToken),
-                Secrets.hashToken(refreshToken), accessExpiresAt, refreshExpiresAt, multiFactorVerified);
+                Secrets.hashToken(refreshToken), accessExpiresAt, refreshExpiresAt, multiFactorVerified, createdAt);
         return new IssuedSession(sessionId, userId, accessToken, accessExpiresAt, refreshToken, refreshExpiresAt);
     }
 
@@ -82,17 +87,24 @@ public class SessionService implements SessionAuthenticator {
     // Rotation, and the replay check that gives rotation its point. A refresh token is
     // spent the moment it is used; seeing a spent one again means the material is in two
     // places, so the whole chain goes rather than just the token that was presented.
-    @Transactional
+    //
+    // The one exception is a reply that never arrived: see lostReply. A refusal commits, because
+    // the revocation and its audit row must outlive the 401 that reports them.
+    @Transactional(noRollbackFor = ApiException.class)
     IssuedSession rotate(String refreshToken) {
         if (!refreshToken.startsWith("prt_")) {
             throw signInAgain();
         }
-        SessionRow current = sessions.findByRefreshTokenHash(Secrets.hashToken(refreshToken))
-                .orElseThrow(this::signInAgain);
-        if (current.revokedAt() != null) {
+        String hash = Secrets.hashToken(refreshToken);
+        String userId = sessions.findByRefreshTokenHash(hash).orElseThrow(this::signInAgain).userId();
+        identities.lockUser(userId).filter(UserRow::isActive).orElseThrow(this::signInAgain);
+        // Read again under the lock: a logout or another refresh may have finished while this one waited.
+        SessionRow current = sessions.findByRefreshTokenHash(hash).orElseThrow(this::signInAgain);
+        boolean lostReply = lostReply(current);
+        if (current.revokedAt() != null && !lostReply) {
             if ("rotated".equals(current.revokedReason())) {
                 int revoked = sessions.revokeChain(current.chainId(), "replay_detected");
-                audit.record(current.userId(), current.accountType().storage(), "session.replay_detected",
+                audit.recordChange(current.userId(), current.accountType().storage(), "session.replay_detected",
                         "session", current.id(), "revoked_sessions=" + revoked);
                 log.warn("refresh_replay_detected user={} revoked_sessions={}",
                         PlugPrincipal.hashForLogging(current.userId()), revoked);
@@ -102,34 +114,43 @@ public class SessionService implements SessionAuthenticator {
         if (!current.refreshExpiresAt().isAfter(clock.instant())) {
             throw signInAgain();
         }
-        // Losing this race means another caller spent the same token first. Two holders of
-        // one refresh token is the definition of a leak, so it is treated as one.
-        if (!sessions.revoke(current.id(), "rotated")) {
-            sessions.revokeChain(current.chainId(), "replay_detected");
-            audit.record(current.userId(), current.accountType().storage(), "session.replay_detected",
-                    "session", current.id(), "concurrent_rotation");
-            throw signInAgain();
-        }
-        IssuedSession rotated = issue(current.userId(), current.accountType(), current.chainId(),
-                current.multiFactorVerified());
-        audit.record(current.userId(), current.accountType().storage(), "session.rotated",
-                "session", rotated.sessionId(), null);
+        if (!lostReply) sessions.spend(current.id());
+        // A staff session carries the second factor, so refreshing must not move its end.
+        Instant refreshExpiresAt = current.accountType() == AccountType.STAFF ? current.refreshExpiresAt()
+                : clock.instant().plus(settings.refreshTtlFor(current.accountType()));
+        // A replacement keeps the first refresh's time, so a second lost reply is still covered and the
+        // sixty seconds never start again.
+        IssuedSession rotated = issue(current.userId(), current.chainId(), current.multiFactorVerified(),
+                refreshExpiresAt, lostReply ? current.revokedAt() : null);
+        audit.recordChange(current.userId(), current.accountType().storage(), "session.rotated",
+                "session", rotated.sessionId(), lostReply ? "lost_reply" : null);
         return rotated;
+    }
+
+    // True when the client most likely never received the answer to its last refresh: the token was spent
+    // less than a minute ago and nobody has used the session it bought. That session is taken back here.
+    // Without this a guest on a bad connection loses the account for good. A thief gains nothing new: a
+    // token stolen before the refresh could simply have been used first, and the owner's next refresh
+    // still revokes the chain. Staff are left out because they can sign in again.
+    private boolean lostReply(SessionRow spent) {
+        return "rotated".equals(spent.revokedReason()) && spent.accountType() != AccountType.STAFF
+                && spent.refreshExpiresAt().isAfter(clock.instant())
+                && spent.revokedAt().isAfter(clock.instant().minus(LOST_REPLY))
+                && sessions.takeBackUnused(spent.chainId(), spent.revokedAt());
     }
 
     @Transactional
     void revokeCurrent(PlugPrincipal principal, String reason) {
         // A repeated logout is still a success. A client retrying after a dropped
         // connection must not be told that finishing the job it already finished failed.
-        sessions.revoke(principal.sessionId(), reason);
-        audit.record(principal.userId(), accountRole(principal), "session.revoked",
-                "session", principal.sessionId(), reason);
+        endChain(principal, principal.sessionId(), reason);
     }
 
     // Used on an account-security change, such as a guest upgrading to a real identity, and
     // on account deletion. Everything that could still be open somewhere else stops working.
     @Transactional
     void revokeAllForUser(String userId, AccountType type, String reason) {
+        identities.lockUser(userId);
         int revoked = sessions.revokeAllForUser(userId, reason);
         audit.recordChange(userId, type.storage(), "session.revoked_all", "user", userId,
                 reason + " revoked_sessions=" + revoked);
@@ -137,10 +158,17 @@ public class SessionService implements SessionAuthenticator {
 
     @Transactional
     void revokeOwned(PlugPrincipal principal, String sessionId) {
-        sessions.findOwned(sessionId, principal.userId()).orElseThrow(SessionService::noSuchSession);
-        sessions.revoke(sessionId, "revoked_by_user");
-        audit.record(principal.userId(), accountRole(principal), "session.revoked", "session", sessionId,
-                "revoked_by_user");
+        if (endChain(principal, sessionId, "revoked_by_user") == 0) throw noSuchSession();
+    }
+
+    // The whole chain, not one row: a refresh may have replaced the named session a moment ago.
+    private int endChain(PlugPrincipal principal, String sessionId, String reason) {
+        String role = identities.lockUser(principal.userId())
+                .map(user -> user.type().storage()).orElse(AuditLog.ACTOR_ANONYMOUS);
+        int revoked = sessions.findOpenChain(sessionId, principal.userId())
+                .map(chain -> sessions.revokeChain(chain, reason)).orElse(0);
+        audit.recordChange(principal.userId(), role, "session.revoked", "session", sessionId, reason);
+        return revoked;
     }
 
     @Transactional(readOnly = true)
@@ -151,11 +179,6 @@ public class SessionService implements SessionAuthenticator {
     @Transactional(readOnly = true)
     List<SessionRow> listOwned(PlugPrincipal principal) {
         return sessions.findLiveForUser(principal.userId(), SESSION_LIST_LIMIT);
-    }
-
-    private String accountRole(PlugPrincipal principal) {
-        return identities.findUser(principal.userId())
-                .map(user -> user.type().storage()).orElse(AuditLog.ACTOR_ANONYMOUS);
     }
 
     // Unknown, expired, revoked and replayed all produce the same response. Telling them

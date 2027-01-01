@@ -175,7 +175,7 @@ class AskProviderTest {
 
     JsonNode guest() throws Exception {
         JsonNode session = body(mvc.perform(post("/v1/auth/guest").with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
-                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-28\"}"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-29\"}"))
                 .andExpect(status().isCreated()), "Session");
         users.add(session.at("/account/user_id").asText());
         jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", session.at("/account/user_id").asText());

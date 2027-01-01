@@ -48,7 +48,8 @@ trailing punctuation removed, so `No, busy today` starts with `NO`.
   time means its next occurrence not before the reply, compared at the minute, so it is
   always within 24 hours; `2:15` without AM or PM is whichever of 2:15 AM and 2:15 PM comes
   first. `NOW` is the reply time rounded up to the next minute. A bare hour without AM or PM
-  (`YES 30 2`) is `unparseable`. A time after the request's `needed_by`: `outside_window`.
+  (`YES 30 2`) is `unparseable`. A time after the request's `needed_by`: `outside_window`. From 0.17.0 the server also
+  answers a time within the next 10 minutes, `NOW` included, as `outside_window`.
   A reply that names a time already gone today therefore lands tomorrow, and the
   `offer_received` text shows the day so the supplier can see it.
 

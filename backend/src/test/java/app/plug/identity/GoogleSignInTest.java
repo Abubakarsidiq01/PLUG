@@ -10,11 +10,14 @@ import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.MessageDigest;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
 import java.util.Date;
+import java.util.HexFormat;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -41,7 +44,7 @@ class GoogleSignInTest extends IdentityTestSupport {
         @Primary
         GoogleIdentityVerifier testGoogleIdentityVerifier(IdentitySettings settings, JdbcTemplate jdbc) {
             var decoder = NimbusJwtDecoder.withPublicKey((RSAPublicKey) GOOGLE_KEY.getPublic()).build();
-            return new GoogleIdentityVerifier(AUDIENCE, jdbc, decoder);
+            return new GoogleIdentityVerifier(AUDIENCE, "", jdbc, decoder);
         }
     }
 
@@ -112,6 +115,20 @@ class GoogleSignInTest extends IdentityTestSupport {
         post("/v1/auth/google", signInBody(
                 token("google-subject-5", nonce, ISSUER, AUDIENCE, SOMEBODY_ELSE, Instant.now().plusSeconds(300)),
                 nonce)).andExpect(status().isUnauthorized());
+    }
+
+    // Everything else about these two is genuine, so only the algorithm can refuse them.
+    @Test
+    void anUnsignedTokenAndOneSignedWithThePublicKeyAsASecretAreRefused() throws Exception {
+        String nonce = "device-nonce-algorithm-1";
+        var claims = SignedJWT.parse(token("google-algorithm", nonce, ISSUER, AUDIENCE, GOOGLE_KEY,
+                Instant.now().plusSeconds(300))).getJWTClaimsSet();
+        var hmac = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), claims);
+        hmac.sign(new com.nimbusds.jose.crypto.MACSigner(GOOGLE_KEY.getPublic().getEncoded()));
+        for (String forged : new String[] {new com.nimbusds.jwt.PlainJWT(claims).serialize(), hmac.serialize()}) {
+            post("/v1/auth/google", signInBody(forged, nonce)).andExpect(status().isUnauthorized());
+        }
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM users", Integer.class));
     }
 
     @Test
@@ -204,14 +221,15 @@ class GoogleSignInTest extends IdentityTestSupport {
                 .formatted(identityToken, nonce, CONSENT);
     }
 
-    // Google echoes the SDK nonce in the signed token.
+    // Google receives the SHA-256 of the nonce, as Apple does, and echoes that value back in the token.
     private static String token(String subject, String rawNonce, String issuer, String audience,
             KeyPair key, Instant expiry) {
         try {
             var claims = new JWTClaimsSet.Builder().issuer(issuer).subject(subject).audience(audience)
                     .issueTime(Date.from(Instant.now().minusSeconds(30)))
                     .expirationTime(Date.from(expiry))
-                    .claim("nonce", rawNonce)
+                    .claim("nonce", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                            .digest(rawNonce.getBytes(StandardCharsets.UTF_8))))
                     .claim("name", "Example Person")
                     .claim("email", "person@example.invalid")
                     .claim("picture", "https://example.invalid/avatar/" + "a".repeat(360))
@@ -232,5 +250,40 @@ class GoogleSignInTest extends IdentityTestSupport {
         } catch (Exception exception) {
             throw new IllegalStateException(exception);
         }
+    }
+
+    // The last base64url character of an RSA-2048 signature carries four unused bits, and the parser
+    // trims whitespace: both respell one token without breaking its signature.
+    @Test
+    void aRespelledTokenIsStillTheSameToken() throws Exception {
+        String nonce = "device-nonce-respelled-1";
+        String original = token("google-respelled", nonce, ISSUER, AUDIENCE, GOOGLE_KEY, Instant.now().plusSeconds(300));
+        post("/v1/auth/google", signInBody(original, nonce)).andExpect(status().isCreated());
+        String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        int last = alphabet.indexOf(original.charAt(original.length() - 1));
+        String altered = original.substring(0, original.length() - 1) + alphabet.charAt(last ^ 1);
+        for (String respelled : new String[] {altered, " " + original, original + " ", original + "=="}) {
+            post("/v1/auth/google", signInBody(respelled, nonce)).andExpect(status().isUnauthorized());
+        }
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM sessions", Integer.class));
+    }
+
+    // The app answers a 409 by opening the provider sheet again, so a new token must work and the old one must not.
+    @Test
+    void aRefusedSignInStillSpendsItsToken() throws Exception {
+        String subject = "google-conflict";
+        String first = "device-nonce-conflict-001";
+        post("/v1/auth/google", signInBody(token(subject, first, ISSUER, AUDIENCE, GOOGLE_KEY,
+                Instant.now().plusSeconds(300)), first)).andExpect(status().isCreated());
+        var guest = signInAsGuest();
+        String second = "device-nonce-conflict-002";
+        String refused = signInBody(token(subject, second, ISSUER, AUDIENCE, GOOGLE_KEY, Instant.now().plusSeconds(300)), second);
+        post("/v1/auth/google", refused, accessTokenOf(guest)).andExpect(status().isConflict());
+        post("/v1/auth/google", refused).andExpect(status().isUnauthorized());
+        String third = "device-nonce-conflict-003";
+        String retry = signInBody(token(subject, third, ISSUER, AUDIENCE, GOOGLE_KEY, Instant.now().plusSeconds(300)), third);
+        post("/v1/auth/google", retry.substring(0, retry.length() - 1) + ",\"intent\":\"sign_in\"}")
+                .andExpect(status().isCreated());
+        get("/v1/me", accessTokenOf(guest)).andExpect(status().isOk());
     }
 }

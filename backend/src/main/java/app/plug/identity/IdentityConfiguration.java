@@ -21,6 +21,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @Configuration
 @ConditionalOnProperty(prefix = "plug.identity", name = "enabled", havingValue = "true")
 @EnableConfigurationProperties(IdentitySettings.class)
+@org.springframework.scheduling.annotation.EnableScheduling
 public class IdentityConfiguration {
     @Bean
     Clock identityClock() {
@@ -67,15 +68,19 @@ public class IdentityConfiguration {
 
     @Bean
     GoogleIdentityVerifier googleIdentityVerifier(Environment environment, JdbcTemplate jdbc) {
-        return new GoogleIdentityVerifier(environment.getProperty("plug.identity.google-client-id", ""), jdbc);
+        return new GoogleIdentityVerifier(environment.getProperty("plug.identity.google-client-id", ""),
+                environment.getProperty("plug.identity.google-authorized-party", ""), jdbc,
+                GoogleIdentityVerifier.decoder(GoogleIdentityVerifier.KEYS));
     }
 
-    // Listed proxies may pass on their caller's address (CallerAddress). Exact addresses only.
+    // Listed proxies may pass on their caller's address (CallerAddress). Exact addresses only, spelled as
+    // the server prints them: IPv6 in full, without "::".
     @Bean
     Object trustedProxies(Environment environment) {
         var proxies = java.util.Arrays.stream(environment.getProperty("plug.identity.trusted-proxies", "").split(","))
                 .map(String::strip).filter(value -> !value.isEmpty()).toList();
         CallerAddress.trust(proxies);
+        CallerAddress.readFrom(environment.getProperty("plug.identity.client-address-header", ""));
         return proxies;
     }
 
@@ -127,9 +132,10 @@ public class IdentityConfiguration {
 
     @Bean
     StaffAccounts staffAccounts(JdbcTemplate jdbc, IdentityRepository identities, SessionService sessions, AuditLog audit,
-            Secrets secrets, StaffMailer mailer, IdentitySettings settings, Clock clock, Environment environment) {
+            Secrets secrets, StaffMailer mailer, IdentitySettings settings, Clock clock, Environment environment,
+            org.springframework.transaction.PlatformTransactionManager transactionManager) {
         return new StaffAccounts(jdbc, identities, sessions, audit, secrets, mailer, settings, clock,
-                environment.getProperty("plug.staff.console-url", "http://localhost:5173"));
+                environment.getProperty("plug.staff.console-url", "http://localhost:5173"), transactionManager);
     }
 
     // The first owner is invited once, from configuration, while no staff account exists.
@@ -150,10 +156,29 @@ public class IdentityConfiguration {
     }
 
     @Bean
+    AccountEraser accountEraser(JdbcTemplate jdbc, org.springframework.transaction.PlatformTransactionManager transactions,
+            SessionService sessions, IdentityRepository identities, AuditLog audit,
+            org.springframework.beans.factory.ObjectProvider<LiveWork> liveWork,
+            @org.springframework.beans.factory.annotation.Value("${plug.account-erasure.enabled:true}") boolean enabled) {
+        return new AccountEraser(jdbc, transactions, sessions, identities, audit, liveWork, enabled);
+    }
+
+    @Bean
+    ReappliedDeletions reappliedDeletions(AccountEraser eraser, JdbcTemplate jdbc,
+            org.springframework.beans.factory.ObjectProvider<LiveWork> liveWork, org.springframework.context.ApplicationContext context,
+            @org.springframework.beans.factory.annotation.Value("${plug.reapply-deletions:}") String file,
+            @org.springframework.beans.factory.annotation.Value("${plug.reapply-deletions-count:-1}") int count,
+            @org.springframework.beans.factory.annotation.Value("${plug.reapply-deletions-holds:-1}") int holds) {
+        return new ReappliedDeletions(eraser, jdbc, liveWork, context, file, count, holds);
+    }
+
+    @Bean
     AccountService accountService(IdentityRepository identities, SessionService sessions,
             AppleIdentityVerifier apple, GoogleIdentityVerifier google, PhoneVerificationService phones, AuditLog audit,
             Secrets secrets, IdentitySettings settings,
-            org.springframework.transaction.PlatformTransactionManager transactionManager) {
-        return new AccountService(identities, sessions, apple, google, phones, audit, secrets, settings, transactionManager);
+            org.springframework.transaction.PlatformTransactionManager transactionManager,
+            AccountEraser eraser) {
+        return new AccountService(identities, sessions, apple, google, phones, audit, secrets, settings, transactionManager,
+                eraser);
     }
 }

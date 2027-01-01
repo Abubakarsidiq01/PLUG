@@ -134,7 +134,7 @@ Steps, in order:
 2. **Security groups** in the default VPC — one for the EC2 instance (443 from anywhere, 22 from your IP only), one for the database (5432 from the EC2 security group only, nothing else).
 3. **The database** — `infra/terraform/database.tf`, pointed at two of the default VPC's existing subnets (RDS requires two availability zones even for a single instance) and the new security group.
 4. **The EC2 instance** — Amazon Linux 2023, `t3.micro`, an IAM instance role scoped to read its Parameter Store values, user-data that installs Docker + Caddy and pulls the backend image on boot.
-5. **SSM parameters** — `PLUG_DATABASE_URL`, `PLUG_DATABASE_USER`, migration credentials, `PLUG_JWT_ISSUER`/`AUDIENCE` once Phase 1 needs them.
+5. **SSM parameters** — `PLUG_DATABASE_URL`, `PLUG_DATABASE_USER`, migration credentials.
 6. **Verify**: `curl https://<the-ec2-public-dns>/health` and `/health/ready` from your own machine (i.e., from outside AWS), confirm the database has *no* public route, then update `PROJECT_STATE.json.environments.staging` and `contracts/openapi.yaml`'s `servers:` entry to the real hostname.
 
 Once you're ready and I (or you) have credentials: `cd infra/terraform && terraform init && terraform plan -out=phase0-staging.tfplan`. **Nothing gets applied without you seeing that plan first** — it lists every resource it would create. Review it, then `terraform apply phase0-staging.tfplan`.

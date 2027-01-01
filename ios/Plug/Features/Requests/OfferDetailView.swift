@@ -4,10 +4,32 @@ import Speech
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Report and Block. Hidden only when the server says it has neither for this interaction.
+struct SafetyControl: View {
+    let service: RequestService
+    let reference: String
+    var subtle = false
+    @State private var missing = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if RequestService.safetyEnabled, !missing {
+                SafetyLink(service: service, reference: reference, subtle: subtle)
+            }
+        }
+        .task(id: reference) {
+            guard RequestService.safetyEnabled else { return }
+            let offered = await service.offersSafety(reference)
+            if !Task.isCancelled { missing = !offered }
+        }
+    }
+}
+
 /// The offer in full, as a sheet over the results. Choosing asks the provider to confirm; it
 /// never books by itself.
 struct OfferDetailView: View {
-    enum Choice { case none, available, unavailable }
+    enum Choice { case none, collecting, signIn, available, unavailable }
+    static let collectingLine = "You can choose once PLUG finishes collecting replies."
     let offer: ServiceOffer
     let budgetCents: Int?
     let cached: Bool
@@ -20,6 +42,7 @@ struct OfferDetailView: View {
     var onChoose: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @State private var expiredNow = false
+    @State private var switchingAccount = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -28,8 +51,9 @@ struct OfferDetailView: View {
                 PlaceAnswerClock(deadline: offer.expiresAt) { now in
                     let expired = offer.expiresAt <= now
                     VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
+                        headline
                         VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
-                            Text(offer.businessName).plugText(.display)
+                            Text(offer.businessName).plugText(.title)
                                 .fixedSize(horizontal: false, vertical: true)
                             Text(offer.serviceName).plugText(.body).foregroundStyle(PlugTokens.Color.ink600)
                             if offer.source == .seed { caption("Example offer for preview. Nothing is booked.") }
@@ -41,17 +65,6 @@ struct OfferDetailView: View {
                             PlugNotice(message: "This offer expired. Go back to check current offers.")
                         } else if cached {
                             PlugNotice(message: "This saved offer needs a fresh check. Go back and refresh.")
-                        }
-                        ViewThatFits(in: .horizontal) {
-                            HStack(alignment: .bottom, spacing: PlugTokens.Space.s3) {
-                                priceText.fixedSize()
-                                Spacer(minLength: 0)
-                                TruthBadge(label: offer.truthLabel, large: true, isOffer: true).padding(.bottom, PlugTokens.Space.s3)
-                            }
-                            VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-                                priceText
-                                TruthBadge(label: offer.truthLabel, large: true, isOffer: true)
-                            }
                         }
                         if let budgetCents, offer.priceCents > budgetCents {
                             Text("This offer is \(money(offer.priceCents - budgetCents, offer.currency)) above your \(money(budgetCents, offer.currency)) budget.")
@@ -69,7 +82,7 @@ struct OfferDetailView: View {
                             .accessibilityIdentifier("offer-note")
                         }
                         if let about = offer.business?.about {
-                            VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+                            VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
                                 BusinessIdentity(name: offer.businessName, business: offer.business, score: offer.providerScore)
                                 Text(about).plugText(.body).foregroundStyle(PlugTokens.Color.ink900)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -85,8 +98,8 @@ struct OfferDetailView: View {
                         HStack(alignment: .center, spacing: PlugTokens.Space.s4) {
                             DetailsButton(title: "How choosing works") { OfferDetails(offer: offer) }
                             Spacer()
-                            if RequestService.safetyEnabled, let service, offer.source == .portal {
-                                SafetyLink(service: service, reference: offer.offerId, subtle: true)
+                            if let service, offer.source == .portal {
+                                SafetyControl(service: service, reference: offer.offerId, subtle: true)
                             }
                         }
                     }
@@ -100,10 +113,7 @@ struct OfferDetailView: View {
             // The request button stays in view while the details scroll.
             .safeAreaInset(edge: .bottom) {
                 chooseSection(live: !cached && !expiredNow && offer.expiresAt > Date())
-                    .padding(.horizontal, PlugTokens.Space.s6)
-                    .padding(.vertical, PlugTokens.Space.s3)
-                    .frame(maxWidth: .infinity)
-                    .background(PlugTokens.Color.paper)
+                    .background(PlugTokens.Color.card.ignoresSafeArea(edges: .bottom))
             }
             .task(id: offer.expiresAt) {
                 expiredNow = false
@@ -120,9 +130,27 @@ struct OfferDetailView: View {
     }
 
     @ViewBuilder private func chooseSection(live: Bool) -> some View {
-        switch choice {
-        case .available where live:
-            VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+        if choice == .collecting {
+            bar { caption(Self.collectingLine).accessibilityIdentifier("offer-collecting") }
+        } else if choice == .signIn, live {
+            bar {
+                caption("Guest sessions can browse offers, but booking requires a verified account.")
+                Button("Create account or sign in") { switchingAccount = true }
+                .buttonStyle(PlugButtonStyle(kind: .primary))
+                .accessibilityIdentifier("offer-sign-in")
+                // Profile's own question: this guest's request is still running.
+                .alert("Switch accounts?", isPresented: $switchingAccount) {
+                    Button("Continue") {
+                        dismiss()
+                        NotificationCenter.default.post(name: AuthenticationModel.signInWanted, object: nil)
+                    }
+                    Button("Stay in guest account", role: .cancel) {}
+                } message: {
+                    Text("Signing into an existing account switches identities without merging your guest request or booking history.")
+                }
+            }
+        } else if choice == .available, live {
+            bar {
                 caption("Nothing is booked until they confirm.")
                 Button { onChoose() } label: {
                     ZStack {
@@ -148,11 +176,36 @@ struct OfferDetailView: View {
                     PlugNotice(message: error, tone: .alert)
                 }
             }
-        case .unavailable:
-            caption("Booking isn’t available yet. Nothing was booked.")
-                .accessibilityIdentifier("offer-booking-unavailable")
-        default:
-            EmptyView()
+        } else if choice == .unavailable {
+            bar {
+                caption("Booking isn’t available yet. Nothing was booked.")
+                    .accessibilityIdentifier("offer-booking-unavailable")
+            }
+        }
+    }
+
+    /// Solid: a price and a commitment never sit on glass.
+    private func bar<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(spacing: 0) {
+            PlugDivider()
+            VStack(alignment: .leading, spacing: PlugTokens.Space.s2, content: content)
+                .padding(.horizontal, PlugTokens.Space.s6).padding(.vertical, PlugTokens.Space.s4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// The price first and largest, with how sure it is beside it.
+    private var headline: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: PlugTokens.Space.s4) {
+                priceText.fixedSize()
+                Spacer(minLength: 0)
+                TruthBadge(label: offer.truthLabel, large: true, isOffer: true)
+            }
+            VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
+                priceText
+                TruthBadge(label: offer.truthLabel, large: true, isOffer: true)
+            }
         }
     }
 
@@ -181,7 +234,7 @@ struct OfferDetailView: View {
         let label = offer.truthLabel
         let shape = RoundedRectangle(cornerRadius: PlugShape.tile, style: .continuous)
         let dashed = ![ServiceOffer.TruthLabel.confirmed, .recent].contains(label)
-        return HStack(alignment: .top, spacing: PlugTokens.Space.s3) {
+        return HStack(alignment: .top, spacing: PlugTokens.Space.s2) {
             TruthGlyph(label: label, size: 18).foregroundStyle(label.foreground)
             Text(label.offerExplanation).plugText(.body).foregroundStyle(PlugTokens.Color.ink900)
                 .fixedSize(horizontal: false, vertical: true)

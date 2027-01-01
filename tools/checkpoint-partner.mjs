@@ -44,7 +44,7 @@ async function call(name, method, path, { body, token, expected }) {
 
 console.log(`Checking ${api} from ${hostname()}`);
 await call('health', 'GET', '/health', { expected: 200 });
-const session = await call('guest session', 'POST', '/v1/auth/guest', { body: { consent_version: '2026-12-28' }, expected: 201 });
+const session = await call('guest session', 'POST', '/v1/auth/guest', { body: { consent_version: '2026-12-29' }, expected: 201 });
 const token = session?.access_token;
 const ask = text => ({ text, location: here, time_zone: 'America/Chicago' });
 await call('service ask (seeded barber)', 'POST', '/v1/asks', { body: ask('Barber under $35 in 30 minutes'), token, expected: 201 });

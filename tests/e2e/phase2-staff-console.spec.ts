@@ -87,7 +87,9 @@ test("a wrong password and a wrong code never open the console", async ({ page }
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Enter your code");
   await page.getByLabel("Six-digit code").fill("123456");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.locator(".form-error")).toContainText("That sign-in ran out.");
+  // The same refusal as a wrong code after the right password.
+  await expect(page.locator(".form-error")).toContainText("That code is not right.");
+  await page.getByRole("link", { name: "Start again" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Staff sign in");
 
   await page.getByLabel("Email").fill("staff@example.com");

@@ -63,13 +63,16 @@ compare the error fixtures with live backend responses. Tokens are placeholders.
 
 | Folder | Files |
 |---|---|
-| `auth.apple/`, `auth.google/` | `success` (201), `invalid-token` (401), `unsupported-consent` (400), `link-conflict`, `account-exists`, `account-not-found` (409), `rate-limited` (429) |
+| `auth.apple/`, `auth.google/` | `success` (201), `invalid-token` (401), `unsupported-consent` (400), `link-conflict`, `account-exists`, `account-not-found` (409), `payload-too-large` (413), `rate-limited` (429) |
 | `auth.google/` | `unavailable` (503 — no Google client configured) |
-| `auth.phone.start/` | `success` (202), `validation-error` (400), `rate-limited` (429), `unavailable` (503 — no SMS channel; offer another method or guest) |
-| `auth.phone.verify/` | `success` (201), `invalid-code`, `code-expired`, `unsupported-consent` (400), `link-conflict`, `account-exists`, `account-not-found` (409), `rate-limited` (429 — also when attempts run out) |
-| `auth.guest/` | `success` (201), `unsupported-consent` (400), `rate-limited` (429) |
-| `auth.refresh/` | `success` (200), `session-ended` (401 — expired, revoked or replayed), `rate-limited` (429) |
-| `auth.logout/` | `session-ended` (401); success is 204 with no body |
+| `auth.phone.start/` | `success` (202), `validation-error` (400), `payload-too-large` (413), `rate-limited` (429), `unavailable` (503 — no SMS channel; offer another method or guest) |
+| `auth.phone.verify/` | `success` (201), `invalid-code`, `code-expired`, `unsupported-consent` (400), `link-conflict`, `account-exists`, `account-not-found` (409), `payload-too-large` (413), `rate-limited` (429 — also when attempts run out) |
+| `auth.guest/` | `success` (201), `unsupported-consent` (400), `payload-too-large` (413), `rate-limited` (429) |
+| `auth.refresh/` | `success` (200), `session-ended` (401 — expired, revoked or replayed), `payload-too-large` (413), `rate-limited` (429) |
+| `auth.logout/` | `session-ended` (401), `payload-too-large` (413); success is 204 with no body |
+| `staff.login/` | `success` (202), `validation-error` (400), `payload-too-large` (413), `rate-limited` (429), `transient-error` (500), `unavailable` (503 — staff email is not configured or the send queue is full) |
+| `staff.verify/` | `success` (201), `invalid-code` (400 — every refused code: wrong, used, expired or unknown challenge), `payload-too-large` (413), `rate-limited` (429 — the sixth try), `transient-error` (500) |
+| `staff.accept/` | `invite-expired`, `password-too-weak` (400), `payload-too-large` (413), `rate-limited` (429), `transient-error` (500); success is 204 with no body |
 | `me.get/`, `me.consent/`, `me.sessions/` | `success`, plus `unauthenticated`, `unsupported-version`, `guest-forbidden` (403) and `not-found` (404) |
 
 Auth routes take no `Idempotency-Key`: a retried sign-in creates a new session, and the

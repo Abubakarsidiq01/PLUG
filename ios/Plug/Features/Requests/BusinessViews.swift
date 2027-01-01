@@ -52,7 +52,7 @@ struct BusinessIdentity: View {
     var prominent = false
     @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: PlugTokens.Space.s3))
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: PlugTokens.Space.s2))
             : AnyLayout(HStackLayout(alignment: .center, spacing: PlugTokens.Space.s4))
         layout {
             BusinessPortrait(name: name, photo: business?.photoBase64,
@@ -75,7 +75,7 @@ struct BusinessLinks: View {
         ForEach(Array(links.enumerated()), id: \.offset) { _, link in
             if let url = link.destination {
                 Link(destination: url) {
-                    HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
+                    HStack(alignment: .center, spacing: PlugTokens.Space.s2) {
                         Image(systemName: link.label.lowercased().contains("instagram") ? "camera.fill" : "globe")
                             .font(.system(size: min(glyph, PlugTokens.Layout.iconMax), weight: .regular))
                             .frame(width: PlugTokens.minTouchTarget, height: PlugTokens.minTouchTarget)
@@ -112,11 +112,11 @@ struct FlowMetrics: View {
     var body: some View {
         // One row when every label fits whole; otherwise a column, so "Answered" never breaks.
         if typeSize.isAccessibilitySize {
-            cells(AnyLayout(VStackLayout(alignment: .leading, spacing: PlugTokens.Space.s3)), whole: false)
+            cells(AnyLayout(VStackLayout(alignment: .leading, spacing: PlugTokens.Space.s2)), whole: false)
         } else {
             ViewThatFits(in: .horizontal) {
-                cells(AnyLayout(HStackLayout(alignment: .top, spacing: PlugTokens.Space.s3)), whole: true)
-                cells(AnyLayout(VStackLayout(alignment: .leading, spacing: PlugTokens.Space.s3)), whole: false)
+                cells(AnyLayout(HStackLayout(alignment: .top, spacing: PlugTokens.Space.s2)), whole: true)
+                cells(AnyLayout(VStackLayout(alignment: .leading, spacing: PlugTokens.Space.s2)), whole: false)
             }
         }
     }

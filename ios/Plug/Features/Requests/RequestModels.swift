@@ -195,6 +195,11 @@ struct Reservation: Decodable, Equatable {
     var endedAt: Date? = nil
     let createdAt: Date
 
+    static let endedLine = "This booking is no longer active. Don't travel until you've checked."
+
+    /// The provider cannot confirm after the start, so whichever comes first is the deadline.
+    func deadline(startsAt: Date?) -> Date { startsAt.map { min(confirmBy, $0) } ?? confirmBy }
+
     var isValid: Bool {
         reservationId.range(of: "\\Arsv_[A-Za-z0-9-]{1,60}\\z", options: .regularExpression) != nil
             && offerId.range(of: "\\Aoff_[A-Za-z0-9-]{1,60}\\z", options: .regularExpression) != nil
@@ -210,15 +215,19 @@ struct CustomerBooking: Decodable, Identifiable, Equatable {
     let request: ServiceRequest
     let offer: ServiceOffer
     var id: String { request.requestId }
+    /// Contract 0.18.0: a confirmed booking the server lists in Past closed without being verified.
+    func isNotVerified(in scope: BookingScope) -> Bool { scope == .past && request.status == .confirmed }
 }
 
 enum BookingScope: String, CaseIterable {
     case active, past, canceled
 
-    fileprivate func includes(_ status: ServiceRequest.Status) -> Bool {
+    fileprivate func includes(_ request: ServiceRequest) -> Bool {
+        let status = request.status
         switch self {
         case .active: return status == .userSelected || status == .confirmed
         case .past: return status == .completed || status == .expired
+            || (status == .confirmed && request.reservation?.status == .confirmed)
         case .canceled: return status == .canceled
         }
     }
@@ -240,13 +249,20 @@ struct CustomerBookingList: Decodable {
         }
         for item in items {
             let request = try item.request.validated()
-            guard scope.includes(request.status),
+            guard scope.includes(request),
                   request.reservation?.offerId == item.offer.offerId,
                   item.offer.isValid, item.offer.source != .seed else {
                 throw APIError.contractViolation(requestID: nil)
             }
         }
         return items
+    }
+}
+
+extension ServiceOffer {
+    /// Contract 0.18.0: answers about a job are due 48 hours after its start plus estimated length.
+    func answersClosed(at now: Date = Date()) -> Bool {
+        estimatedDurationM.map { now >= availableAt.addingTimeInterval(TimeInterval($0 * 60 + 48 * 3600)) } ?? false
     }
 }
 
@@ -369,6 +385,71 @@ struct AskResult: Decodable, Equatable {
     }
 }
 
+/// Contract 0.16.0: one of the caller's own asks, enough for a row in Activity and to reopen it.
+struct AskSummary: Decodable, Equatable, Identifiable {
+    /// Set by the server: a request status, or a place question's status.
+    enum State: String, Decodable {
+        case draft, submitted, routed, awaitingResponses = "awaiting_responses", ranked
+        case userSelected = "user_selected", confirmed, completed, expired, canceled, blocked
+        case asking, answered, unknown
+
+        /// The same words as the current ask's card (RequestModel.statusTitle).
+        var title: String {
+            switch self {
+            case .draft: return "Needs your answer"
+            case .submitted, .routed, .awaitingResponses: return "Waiting for offers"
+            case .ranked: return "Review offers"
+            case .userSelected: return "Waiting for confirmation"
+            case .confirmed: return "Booking confirmed"
+            case .completed: return "Completed"
+            case .expired: return "Expired"
+            case .canceled: return "Ask stopped"
+            case .blocked: return "Unavailable"
+            case .asking: return "Waiting for local replies"
+            case .answered: return "Replies received"
+            case .unknown: return "No verified answer"
+            }
+        }
+        var isPlaceState: Bool { [.asking, .answered, .unknown].contains(self) }
+    }
+    let askId: String
+    let askType: AskResult.AskType?
+    let text: String
+    let state: State
+    let createdAt: Date
+    var id: String { askId }
+
+    fileprivate func belongs(to scope: BookingScope) -> Bool {
+        guard askId.range(of: "\\Aask_[A-Za-z0-9-]{1,60}\\z", options: .regularExpression) != nil,
+              text.unicodeScalars.count <= 500 else { return false }
+        switch askType {
+        // Unanswered for 30 minutes, it is expired.
+        case nil: return (state == .draft && scope == .active) || (state == .expired && scope == .past)
+        // Open or closed depends on the question's window, which only the server knows.
+        case .placeQuestion: return state.isPlaceState && scope != .canceled
+        case .serviceRequest:
+            switch state {
+            case .completed, .expired: return scope == .past
+            case .canceled: return scope == .canceled
+            default: return !state.isPlaceState && scope == .active
+            }
+        }
+    }
+}
+
+struct AskList: Decodable {
+    let items: [AskSummary]
+    var nextCursor: String? = nil
+
+    func validated(scope: BookingScope, after cursor: String? = nil) throws -> Self {
+        guard items.count <= 20, Set(items.map(\.id)).count == items.count,
+              nextCursor == nil || nextCursor == items.last?.askId,
+              cursor == nil || !items.contains(where: { $0.askId == cursor }),
+              items.allSatisfy({ $0.belongs(to: scope) }) else { throw APIError.contractViolation(requestID: nil) }
+        return self
+    }
+}
+
 struct PlaceQuestion: Decodable, Equatable {
     enum Status: String, Decodable { case asking, answered, unknown }
     struct Progress: Decodable, Equatable { let notified: Int; let opened: Int; let answered: Int }
@@ -386,6 +467,8 @@ struct PlaceQuestion: Decodable, Equatable {
     func currentAnswer(at now: Date) -> PlaceAnswer? {
         status == .answered ? answer?.current(at: now) : nil
     }
+    /// An unanswered question that reached no one, which is not the same as no one replying.
+    var nobodyAsked: Bool { status == .unknown && progress.notified == 0 }
 
     var isValid: Bool {
         guard progress.notified >= 0, progress.opened >= 0, progress.answered >= 0,
@@ -651,6 +734,9 @@ struct OfferDraft: Equatable {
         let value = note.trimmingCharacters(in: .whitespacesAndNewlines)
         return value.isEmpty ? nil : value
     }
+    static let windowError = "Choose a time at least 10 minutes from now, before they need it, and within 7 days."
+    /// The server refuses a start within 10 minutes; two more leave time to write and send.
+    static func earliestStart(now: Date) -> Date { now.addingTimeInterval(12 * 60) }
     /// The latest start the server accepts: the asker's needed-by time, and never more than 7 days out.
     static func latestStart(neededBy: Date?, now: Date) -> Date {
         min(neededBy ?? .distantFuture, now.addingTimeInterval(7 * 24 * 3600))
@@ -662,7 +748,8 @@ struct OfferDraft: Equatable {
             errors[.price] = "Enter a positive price in dollars and cents."
         }
         let latest = Self.latestStart(neededBy: item.neededBy, now: now)
-        if start < now.addingTimeInterval(-60) { errors[.start] = "Choose a start time that is not in the past." }
+        // Half a minute over the server's limit, so a slow send still arrives in time.
+        if start < now.addingTimeInterval(10 * 60 + 30) { errors[.start] = Self.windowError }
         else if start > latest {
             let beforeNeeded = item.neededBy.map { $0 < now.addingTimeInterval(7 * 24 * 3600) } ?? false
             errors[.start] = beforeNeeded ? "Choose a time before they need it." : "Choose a time in the next 7 days."

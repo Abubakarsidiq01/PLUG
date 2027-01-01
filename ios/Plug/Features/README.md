@@ -26,7 +26,7 @@ those screens live in the files below, not in their folder.
 | Provider ratings, dispute | `Features/Requests/ProviderRatingsView.swift` (`ProviderRatingsView`, `DisputeForm`) |
 | Provider setup (business, skills) | `Features/Requests/ProviderView.swift` (`ProviderOnboardingView`) |
 | New-match alerts (local notifications) | `Features/Requests/LocalMatchAlerts.swift` |
-| Activity tab | `Features/Activity/ActivityView.swift` |
+| Activity tab (bookings, recent asks) | `Features/Activity/ActivityView.swift` (`RecentAsks`, `ActivityView`) |
 | Profile tab | `Features/Profile/ProfileView.swift` (`ProfileView`) |
 | Account settings, active sessions | `Features/Profile/ProfileView.swift` (`AccountSettings`, `ActiveSessionsView`) |
 | Privacy and safety controls, blocks | `Features/Profile/AccountControls.swift` |

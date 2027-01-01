@@ -5,7 +5,9 @@ import UserNotifications
 /// offered the upgrade, because a limit nobody can see is a limit that feels like a bug.
 struct ProfileView: View {
     @State private var showingSettings = false
+    @State private var scrolled = false
     @State private var confirmingGuestSwitch = false
+    @State private var confirmingGuestSignOut = false
     @ObservedObject var model: AuthenticationModel
     let session: Session
     let environment: AppEnvironment
@@ -19,16 +21,6 @@ struct ProfileView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
                     PageTitle(title: "Profile")
-                    AppearanceControl()
-                    if environment.requestsEnabled {
-                        OfferServiceCard(
-                            service: RequestService(client: client, sessions: model.sessions, userId: session.account.userId),
-                            provider: provider,
-                            isGuest: session.account.isGuest,
-                            actionIdentifier: "profile-provider-action",
-                            onProviderChange: onProviderChange
-                        )
-                    }
                     if session.account.isGuest {
                         VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
                             Text("Make yourself at home")
@@ -57,10 +49,20 @@ struct ProfileView: View {
                         .foregroundStyle(PlugTokens.Color.ink900)
                         .plugCard(PlugTokens.Color.sunk)
                     }
+                    if environment.requestsEnabled {
+                        OfferServiceCard(
+                            service: RequestService(client: client, sessions: model.sessions, userId: session.account.userId),
+                            provider: provider,
+                            isGuest: session.account.isGuest,
+                            actionIdentifier: "profile-provider-action",
+                            onProviderChange: onProviderChange
+                        )
+                    }
+                    AppearanceControl()
                     VStack(spacing: 0) {
                         PlugDivider()
                         Button { showingSettings = true } label: {
-                            HStack(spacing: PlugTokens.Space.s3) {
+                            HStack(spacing: PlugTokens.Space.s4) {
                                 Image(systemName: "gearshape")
                                     .foregroundStyle(PlugTokens.Color.ink600)
                                     .frame(width: PlugTokens.Layout.icon)
@@ -74,7 +76,7 @@ struct ProfileView: View {
                                     .foregroundStyle(PlugTokens.Color.ink600)
                                     .accessibilityHidden(true)
                             }
-                            .padding(.vertical, PlugTokens.Space.s3)
+                            .padding(.vertical, PlugTokens.Space.s4)
                             .frame(minHeight: PlugTokens.minTouchTarget)
                             .contentShape(Rectangle())
                             .overlay(alignment: .bottom) { PlugDivider() }
@@ -82,6 +84,8 @@ struct ProfileView: View {
                         .buttonStyle(PlugPressStyle())
                         .sheet(isPresented: $showingSettings) {
                             AccountSettings(userId: session.account.userId, matches: environment.requestsEnabled,
+                                            // The same switch mutes neighbor asks, which need no provider profile.
+                                            alerts: provider != nil || (environment.neighborsEnabled && !session.account.isGuest),
                                             member: !session.account.isGuest,
                                             service: RequestService(client: client, sessions: model.sessions,
                                                                     userId: session.account.userId),
@@ -89,8 +93,9 @@ struct ProfileView: View {
                                 .id(session.account.userId)
                         }
                         #if DEBUG
+                        if ProcessInfo.processInfo.environment["PLUG_DEVELOPER_TOOLS"] == "YES" {
                         NavigationLink { HealthView(client: client) } label: {
-                            HStack(spacing: PlugTokens.Space.s3) {
+                            HStack(spacing: PlugTokens.Space.s4) {
                                 Image(systemName: "wrench.and.screwdriver.fill")
                                     .foregroundStyle(PlugTokens.Color.ink600)
                                     .frame(width: PlugTokens.Layout.icon)
@@ -104,32 +109,36 @@ struct ProfileView: View {
                                     .foregroundStyle(PlugTokens.Color.ink600)
                                     .accessibilityHidden(true)
                             }
-                            .padding(.vertical, PlugTokens.Space.s3)
+                            .padding(.vertical, PlugTokens.Space.s4)
                             .frame(minHeight: PlugTokens.minTouchTarget)
                             .contentShape(Rectangle())
                             .overlay(alignment: .bottom) { PlugDivider() }
                         }
                         .buttonStyle(PlugPressStyle())
+                        }
                         #endif
                     }
-                    Button("Sign out", role: .destructive) { Task { await model.signOut() } }
+                    Button("Sign out", role: .destructive) {
+                        if session.account.isGuest { confirmingGuestSignOut = true }
+                        else { Task { await model.signOut() } }
+                    }
                         .buttonStyle(FlowActionStyle(destructive: true))
+                        .alert("Sign out this session?", isPresented: $confirmingGuestSignOut) {
+                            Button("Sign out", role: .destructive) { Task { await model.signOut() } }
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            Text("What you ask as a guest is saved on our servers. We erase it within 40 days after you sign out or stop using PLUG. If you still have an open request or upcoming booking, the 40 days start when it ends. We keep it longer only if a safety report or legal request needs it.")
+                        }
                         .padding(.top, PlugTokens.Space.s4)
-                        .accessibilityHint("Ends this session on PLUG’s servers as well as on this device")
+                        .accessibilityHint("Signs you out on this phone right away. If you’re offline, PLUG’s servers end the session the next time you open the app with a connection.")
                 }
                 .foregroundStyle(PlugTokens.Color.ink900)
                 .frame(maxWidth: PlugTokens.Layout.measure, alignment: .leading).frame(maxWidth: .infinity)
                 .padding(.horizontal, PlugTokens.Space.s6).padding(.vertical, PlugTokens.Space.s4)
+                .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY < -PlugTokens.Space.s2 } action: { scrolled = $0 }
             }
-            .background(PlugTokens.Color.paper)
-            .overlay(alignment: .top) {
-                GeometryReader { proxy in
-                    PlugTokens.Color.paper
-                        .frame(height: proxy.safeAreaInsets.top)
-                        .offset(y: -proxy.safeAreaInsets.top)
-                }
-                .allowsHitTesting(false)
-            }
+            .background { PlugAmbient() }
+            .plugStatusStrip(hero: true, scrolled: scrolled)
             .toolbar(.hidden, for: .navigationBar)
         }
     }
@@ -146,25 +155,28 @@ private struct AccountSettings: View {
     @State private var confirmingDelete = false
     @State private var deleting = false
     @State private var deleteError: String?
+    @State private var needsRecentSignIn = false
     let matches: Bool
+    let alerts: Bool
 
     let member: Bool
     let service: RequestService
     let authModel: AuthenticationModel
 
-    init(userId: String, matches: Bool, member: Bool, service: RequestService, authModel: AuthenticationModel) {
+    init(userId: String, matches: Bool, alerts: Bool, member: Bool, service: RequestService, authModel: AuthenticationModel) {
         self.member = member
         self.service = service
         self.authModel = authModel
         _muted = AppStorage(wrappedValue: false, LocalMatchAlertCoordinator.muteKey(for: userId))
         self.matches = matches
+        self.alerts = alerts
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    if matches {
+                    if matches && alerts {
                         Toggle("Mute nearby request alerts", isOn: $muted)
                             .accessibilityIdentifier("mute-matches")
                     }
@@ -176,7 +188,7 @@ private struct AccountSettings: View {
                 } header: {
                     Text("Notifications")
                 } footer: {
-                    if matches {
+                    if matches && alerts {
                         Text("Muting turns off local match alerts for this account on this iPhone. You can still check Inbox anytime.")
                             .foregroundStyle(PlugTokens.Color.ink600)
                     }
@@ -207,7 +219,7 @@ private struct AccountSettings: View {
                 .listRowSeparatorTint(PlugTokens.Color.rule200)
                 Section("Account and data removal") {
                     if member {
-                        Text("Permanently deletes your PLUG account and personal records from our servers. This can’t be undone.")
+                        Text("Deletes your account and signs you out now. Your history is hidden and locked for 30 days, in case of a safety report or a valid legal request. Then we erase it. A few records stay longer, as the Privacy Policy explains.")
                             .plugText(.bodySmall)
                             .foregroundStyle(PlugTokens.Color.ink600)
                             .fixedSize(horizontal: false, vertical: true)
@@ -216,6 +228,16 @@ private struct AccountSettings: View {
                                 .plugText(.bodySmall)
                                 .foregroundStyle(PlugTokens.Color.alert600)
                                 .fixedSize(horizontal: false, vertical: true)
+                            if needsRecentSignIn {
+                                Button("Sign in again") {
+                                    Task {
+                                        await authModel.signOut()
+                                        dismiss()
+                                    }
+                                }
+                                .disabled(deleting)
+                                .accessibilityIdentifier("delete-sign-in-again")
+                            }
                         }
                         Button(deleting ? "Deleting account…" : "Delete account", role: .destructive) {
                             confirmingDelete = true
@@ -223,7 +245,7 @@ private struct AccountSettings: View {
                         .disabled(deleting)
                         .accessibilityIdentifier("delete-account")
                     } else {
-                        Text("Guest sessions stay only on this device. Signing out removes it from this iPhone.")
+                        Text("What you ask as a guest is saved on our servers. We erase it within 40 days after you sign out or stop using PLUG. If you still have an open request or upcoming booking, the 40 days start when it ends. We keep it longer only if a safety report or legal request needs it.")
                             .plugText(.bodySmall)
                             .foregroundStyle(PlugTokens.Color.ink600)
                             .fixedSize(horizontal: false, vertical: true)
@@ -238,26 +260,32 @@ private struct AccountSettings: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(PlugTokens.Color.paper, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(deleting) } }
+            .modifier(FlatToolbarButton(label: "Done", showsTitle: true, placement: .confirmationAction, disabled: deleting) { dismiss() })
             .interactiveDismissDisabled(deleting)
             .sheet(item: $document) { LegalDocumentView(document: $0) }
-            .alert("Delete account permanently?", isPresented: $confirmingDelete) {
+            .alert("Delete your account?", isPresented: $confirmingDelete) {
                 Button("Delete account", role: .destructive) {
                     Task {
                         deleting = true
                         deleteError = nil
+                        needsRecentSignIn = false
                         do {
                             try await authModel.deleteAccount()
                             dismiss()
                         } catch {
                             deleting = false
-                            deleteError = (error as? APIError)?.message ?? "Couldn’t delete your account. Please try again."
+                            needsRecentSignIn = (error as? APIError)?.fieldCode == "recent_sign_in_required"
+                            let text = (error as? APIError)?.message ?? "Couldn’t delete your account. Please try again."
+                            deleteError = text
+                            // After VoiceOver has read the page behind the closed alert.
+                            try? await Task.sleep(for: .seconds(1))
+                            AccessibilityNotification.Announcement(text).post()
                         }
                     }
                 }
-                Button("Cancel", role: .cancel) {}
+                Button("Keep account", role: .cancel) {}
             } message: {
-                Text("Your account, profile, and personal history will be permanently deleted and you’ll be signed out.")
+                Text("Open requests and bookings will be canceled, and the other person will see that. We lock your history for 30 days, then erase it. A few records stay longer. You can’t get your account back.")
             }
             .task(id: phase) {
                 guard phase == .active else { return }
@@ -363,6 +391,9 @@ private struct ActiveSessionsView: View {
                 rows = fresh
             }
         }
-        catch { failure = "Couldn’t load sessions. Check your connection or sign in again." }
+        catch {
+            AuthenticationModel.report(error)
+            failure = "Couldn’t load sessions. Check your connection or sign in again."
+        }
     }
 }

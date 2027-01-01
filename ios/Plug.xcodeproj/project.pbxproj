@@ -40,6 +40,7 @@
 		B10000000000000000000003 /* GoogleSignInSwift in Frameworks */ = {isa = PBXBuildFile; productRef = B10000000000000000000004 /* GoogleSignInSwift */; };
 		C10000000000000000000001 /* Resources/Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000002 /* Resources/Assets.xcassets */; };
 		C10000000000000000000004 /* Resources/provider_match.caf in Resources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000003 /* Resources/provider_match.caf */; };
+		C10000000000000000000005 /* Resources/PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000006 /* Resources/PrivacyInfo.xcprivacy */; };
 		D20000000000000000001001 /* Features/Requests/RequestModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000001 /* Features/Requests/RequestModels.swift */; };
 		D20000000000000000001002 /* Features/Requests/RequestService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000002 /* Features/Requests/RequestService.swift */; };
 		D50000000000000000991002 /* Features/Profile/AccountControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50000000000000000990002 /* Features/Profile/AccountControls.swift */; };
@@ -67,6 +68,8 @@
 		D40000000000000000001099 /* Features/Requests/LiveChecksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000099 /* Features/Requests/LiveChecksView.swift */; };
 		D50000000000000000001099 /* Features/Now/PlaceDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50000000000000000000099 /* Features/Now/PlaceDiscovery.swift */; };
 		D60000000000000000001099 /* Core/DesignSystem/Appearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60000000000000000000099 /* Core/DesignSystem/Appearance.swift */; };
+		D70000000000000000001017 /* Core/DesignSystem/PlugStreetScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70000000000000000000017 /* Core/DesignSystem/PlugStreetScene.swift */; };
+		D70000000000000000001016 /* Core/DesignSystem/PlugGlass.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70000000000000000000016 /* Core/DesignSystem/PlugGlass.swift */; };
 		D20000000000000000001006 /* Features/Requests/ProviderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000006 /* Features/Requests/ProviderView.swift */; };
 		D20000000000000000001007 /* Features/Requests/InboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000007 /* Features/Requests/InboxView.swift */; };
 		D20000000000000000001008 /* Features/Requests/LocalMatchAlerts.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000008 /* Features/Requests/LocalMatchAlerts.swift */; };
@@ -80,6 +83,7 @@
 		D30000000000000000001006 /* ../../fixtures/requests.offers in Resources */ = {isa = PBXBuildFile; fileRef = D30000000000000000000006 /* ../../fixtures/requests.offers */; };
 		D30000000000000000001007 /* ../../fixtures/asks.create in Resources */ = {isa = PBXBuildFile; fileRef = D30000000000000000000007 /* ../../fixtures/asks.create */; };
 		D30000000000000000001008 /* ../../fixtures/asks.get in Resources */ = {isa = PBXBuildFile; fileRef = D30000000000000000000008 /* ../../fixtures/asks.get */; };
+		D30000000000000000001019 /* ../../fixtures/asks.list in Resources */ = {isa = PBXBuildFile; fileRef = D30000000000000000000019 /* ../../fixtures/asks.list */; };
 		D30000000000000000001009 /* ../../fixtures/asks.clarify in Resources */ = {isa = PBXBuildFile; fileRef = D30000000000000000000009 /* ../../fixtures/asks.clarify */; };
 		D30000000000000000001010 /* ../../fixtures/providers.propose in Resources */ = {isa = PBXBuildFile; fileRef = D30000000000000000000010 /* ../../fixtures/providers.propose */; };
 		D30000000000000000001011 /* ../../fixtures/providers.skills in Resources */ = {isa = PBXBuildFile; fileRef = D30000000000000000000011 /* ../../fixtures/providers.skills */; };
@@ -90,6 +94,7 @@
 		D30000000000000000001014 /* ../../fixtures/providers.decline in Resources */ = {isa = PBXBuildFile; fileRef = D30000000000000000000014 /* ../../fixtures/providers.decline */; };
 		D30000000000000000001013 /* ../../fixtures/providers.inbox in Resources */ = {isa = PBXBuildFile; fileRef = D30000000000000000000013 /* ../../fixtures/providers.inbox */; };
 		D40000000000000000000101 /* RequestScreenshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000001 /* RequestScreenshotTests.swift */; };
+		C71C00000000000000000101 /* ClickThroughTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C71C00000000000000000001 /* ClickThroughTests.swift */; };
 		E12CEBECEADA3ECFCA6E1DD9 /* Tokens.swift (generated) in Sources */ = {isa = PBXBuildFile; fileRef = 7BD30A4E31CEEF24554C5319 /* Tokens.swift (generated) */; };
 		F0A1B2C3D4E5F60718293A4C /* Newsreader[opsz,wght].ttf in Resources */ = {isa = PBXBuildFile; fileRef = F0A1B2C3D4E5F60718293A4B /* Newsreader[opsz,wght].ttf */; };
 /* End PBXBuildFile section */
@@ -150,6 +155,7 @@
 		B10000000000000000000006 /* Plug/Resources/Authentication.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Plug/Resources/Authentication.xcconfig; sourceTree = SOURCE_ROOT; };
 		C10000000000000000000002 /* Resources/Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Resources/Assets.xcassets; sourceTree = "<group>"; };
 		C10000000000000000000003 /* Resources/provider_match.caf */ = {isa = PBXFileReference; lastKnownFileType = audio.caf; path = Resources/provider_match.caf; sourceTree = "<group>"; };
+		C10000000000000000000006 /* Resources/PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = Resources/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		D20000000000000000000001 /* Features/Requests/RequestModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/RequestModels.swift; sourceTree = "<group>"; };
 		D20000000000000000000002 /* Features/Requests/RequestService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/RequestService.swift; sourceTree = "<group>"; };
 		D50000000000000000990002 /* Features/Profile/AccountControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Profile/AccountControls.swift; sourceTree = "<group>"; };
@@ -177,6 +183,8 @@
 		D40000000000000000000099 /* Features/Requests/LiveChecksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/LiveChecksView.swift; sourceTree = "<group>"; };
 		D50000000000000000000099 /* Features/Now/PlaceDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Now/PlaceDiscovery.swift; sourceTree = "<group>"; };
 		D60000000000000000000099 /* Core/DesignSystem/Appearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core/DesignSystem/Appearance.swift; sourceTree = "<group>"; };
+		D70000000000000000000017 /* Core/DesignSystem/PlugStreetScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core/DesignSystem/PlugStreetScene.swift; sourceTree = "<group>"; };
+		D70000000000000000000016 /* Core/DesignSystem/PlugGlass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core/DesignSystem/PlugGlass.swift; sourceTree = "<group>"; };
 		D20000000000000000000006 /* Features/Requests/ProviderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/ProviderView.swift; sourceTree = "<group>"; };
 		D20000000000000000000007 /* Features/Requests/InboxView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/InboxView.swift; sourceTree = "<group>"; };
 		D20000000000000000000008 /* Features/Requests/LocalMatchAlerts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Requests/LocalMatchAlerts.swift; sourceTree = "<group>"; };
@@ -190,6 +198,7 @@
 		D30000000000000000000006 /* ../../fixtures/requests.offers */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ../../fixtures/requests.offers; sourceTree = "<group>"; };
 		D30000000000000000000007 /* ../../fixtures/asks.create */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ../../fixtures/asks.create; sourceTree = "<group>"; };
 		D30000000000000000000008 /* ../../fixtures/asks.get */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ../../fixtures/asks.get; sourceTree = "<group>"; };
+		D30000000000000000000019 /* ../../fixtures/asks.list */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ../../fixtures/asks.list; sourceTree = "<group>"; };
 		D30000000000000000000009 /* ../../fixtures/asks.clarify */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ../../fixtures/asks.clarify; sourceTree = "<group>"; };
 		D30000000000000000000010 /* ../../fixtures/providers.propose */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ../../fixtures/providers.propose; sourceTree = "<group>"; };
 		D30000000000000000000011 /* ../../fixtures/providers.skills */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ../../fixtures/providers.skills; sourceTree = "<group>"; };
@@ -200,6 +209,7 @@
 		D30000000000000000000014 /* ../../fixtures/providers.decline */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ../../fixtures/providers.decline; sourceTree = "<group>"; };
 		D30000000000000000000013 /* ../../fixtures/providers.inbox */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ../../fixtures/providers.inbox; sourceTree = "<group>"; };
 		D40000000000000000000001 /* RequestScreenshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestScreenshotTests.swift; sourceTree = "<group>"; };
+		C71C00000000000000000001 /* ClickThroughTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClickThroughTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -267,6 +277,8 @@
 				D40000000000000000000099 /* Features/Requests/LiveChecksView.swift */,
 				D50000000000000000000099 /* Features/Now/PlaceDiscovery.swift */,
 				D60000000000000000000099 /* Core/DesignSystem/Appearance.swift */,
+				D70000000000000000000017 /* Core/DesignSystem/PlugStreetScene.swift */,
+				D70000000000000000000016 /* Core/DesignSystem/PlugGlass.swift */,
 				D20000000000000000000006 /* Features/Requests/ProviderView.swift */,
 				D20000000000000000000007 /* Features/Requests/InboxView.swift */,
 				D20000000000000000000008 /* Features/Requests/LocalMatchAlerts.swift */,
@@ -282,6 +294,7 @@
 				00000000000000000004200A /* Core/DesignSystem/PlugTokens.swift */,
 				C10000000000000000000002 /* Resources/Assets.xcassets */,
 				C10000000000000000000003 /* Resources/provider_match.caf */,
+				C10000000000000000000006 /* Resources/PrivacyInfo.xcprivacy */,
 				A10000000000000000000001 /* Core/Networking/Endpoint.swift */,
 				A10000000000000000000002 /* Core/Networking/APIError.swift */,
 				A10000000000000000000003 /* Core/Storage/KeychainStore.swift */,
@@ -308,6 +321,7 @@
 				D30000000000000000000006 /* ../../fixtures/requests.offers */,
 				D30000000000000000000007 /* ../../fixtures/asks.create */,
 				D30000000000000000000008 /* ../../fixtures/asks.get */,
+				D30000000000000000000019 /* ../../fixtures/asks.list */,
 				D30000000000000000000009 /* ../../fixtures/asks.clarify */,
 				D30000000000000000000010 /* ../../fixtures/providers.propose */,
 				D30000000000000000000011 /* ../../fixtures/providers.skills */,
@@ -391,6 +405,7 @@
 			isa = PBXGroup;
 			children = (
 				D40000000000000000000001 /* RequestScreenshotTests.swift */,
+				C71C00000000000000000001 /* ClickThroughTests.swift */,
 				A1000000000000000000F7 /* SignInScreenshotTests.swift */,
 			);
 			path = PlugUITests;
@@ -403,6 +418,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 00000000000000000004C002 /* Build configuration list for PBXNativeTarget "Plug" */;
 			buildPhases = (
+				C20000000000000000000009 /* Check Release settings */,
 				000000000000000000053001 /* Sources */,
 				000000000000000000046001 /* Frameworks */,
 				000000000000000000052001 /* Resources */,
@@ -509,6 +525,7 @@
 			files = (
 				C10000000000000000000001 /* Resources/Assets.xcassets in Resources */,
 				C10000000000000000000004 /* Resources/provider_match.caf in Resources */,
+				C10000000000000000000005 /* Resources/PrivacyInfo.xcprivacy in Resources */,
 				F0A1B2C3D4E5F60718293A4C /* Newsreader[opsz,wght].ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -520,6 +537,7 @@
 				D30000000000000000001006 /* ../../fixtures/requests.offers in Resources */,
 				D30000000000000000001007 /* ../../fixtures/asks.create in Resources */,
 				D30000000000000000001008 /* ../../fixtures/asks.get in Resources */,
+				D30000000000000000001019 /* ../../fixtures/asks.list in Resources */,
 				D30000000000000000001009 /* ../../fixtures/asks.clarify in Resources */,
 				D30000000000000000001010 /* ../../fixtures/providers.propose in Resources */,
 				D30000000000000000001011 /* ../../fixtures/providers.skills in Resources */,
@@ -545,6 +563,25 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		C20000000000000000000009 /* Check Release settings */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Check Release settings";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "[ \"$CONFIGURATION\" = Release ] || exit 0\nstatus=0\nfail() { echo \"error: $1 Set it in ios/Plug/Resources/Local.xcconfig or on the xcodebuild command line.\"; status=1; }\ncase \"$PLUG_RELEASE_API_URL\" in\n  https://?*) ;;\n  *) fail \"PLUG_RELEASE_API_URL must be the https address of the PLUG server.\" ;;\nesac\nfor name in PLUG_GOOGLE_IOS_CLIENT_ID PLUG_GOOGLE_SERVER_CLIENT_ID; do\n  eval \"value=\\${$name}\"\n  case \"$value\" in\n    ?*.apps.googleusercontent.com) ;;\n    *) fail \"$name must be a Google client id.\" ;;\n  esac\ndone\n[ \"$PLUG_GOOGLE_REVERSED_CLIENT_ID\" = \"com.googleusercontent.apps.${PLUG_GOOGLE_IOS_CLIENT_ID%.apps.googleusercontent.com}\" ] || fail \"PLUG_GOOGLE_REVERSED_CLIENT_ID must be the iOS client id reversed.\"\nexit $status\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		000000000000000000053001 /* Sources */ = {
@@ -573,6 +610,8 @@
 				D40000000000000000001099 /* Features/Requests/LiveChecksView.swift in Sources */,
 				D50000000000000000001099 /* Features/Now/PlaceDiscovery.swift in Sources */,
 				D60000000000000000001099 /* Core/DesignSystem/Appearance.swift in Sources */,
+				D70000000000000000001017 /* Core/DesignSystem/PlugStreetScene.swift in Sources */,
+				D70000000000000000001016 /* Core/DesignSystem/PlugGlass.swift in Sources */,
 				D20000000000000000001006 /* Features/Requests/ProviderView.swift in Sources */,
 				D20000000000000000001007 /* Features/Requests/InboxView.swift in Sources */,
 				D20000000000000000001008 /* Features/Requests/LocalMatchAlerts.swift in Sources */,
@@ -626,6 +665,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				D40000000000000000000101 /* RequestScreenshotTests.swift in Sources */,
+				C71C00000000000000000101 /* ClickThroughTests.swift in Sources */,
 				A1000000000000000000F8 /* SignInScreenshotTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

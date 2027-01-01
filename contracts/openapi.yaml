@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PLUG API
-  version: 0.15.0
+  version: 0.18.0
   description: >
     Phase 0 to Phase 5 contract shared by the PLUG iOS app and the modular-monolith backend.
     Source of truth for method, route, auth, request, response, enums and errors
@@ -46,9 +46,10 @@ paths:
         Returns up to `limit` (default 20, range 1–20) most recent non-seed bookings owned
         by the caller, ordered by reservation `created_at` descending then reservation id
         descending. `scope` selects `active` (default: `user_selected` before `confirm_by`
-        and `confirmed` where `outcome_required` is true or `offer.available_at + 3 hours` is still in the future),
-        `past` (`completed` with `confirmed` reservation, or `expired` with
-        `released`/`timed_out`), `canceled` (`canceled` with `canceled`/`released`/`timed_out`),
+        and `confirmed` where `outcome_required` is true or `offer.available_at + 3 hours` is still in the future, and not closed as not verified),
+        `past` (`completed` with `confirmed` reservation, `expired` with
+        `released`/`timed_out`, or, from 0.18.0, `confirmed` with `confirmed` reservation: a booking
+        closed as not verified, see `POST /v1/requests/{request_id}/outcome`), `canceled` (`canceled` with `canceled`/`released`/`timed_out`),
         or `all` (union of all three). Only the latest reservation per request is included. Each item pairs the canonical `RequestResource` with
         the offer snapshot pinned at selection, even after the offer leaves the open-offers
         list. Example (`seed`) offers and orphaned reservations (`offer_id IS NULL`) are
@@ -218,6 +219,10 @@ paths:
         409 conflict with `details[0]` = { field: clarification_id, code:
         not_awaiting_clarification }. A value outside the options is 400 with code
         not_an_option. Someone else's request is 404.
+
+
+        From 0.17.0, the answer gets the same restricted-intent check as POST /v1/asks: a refused
+        answer is 422 restricted_intent with an audit event, and the request stays `draft`.
       security:
         - plugSession: []
       parameters:
@@ -242,6 +247,7 @@ paths:
         '409': { $ref: '#/components/responses/RequestStateConflict' }
         '413': { $ref: '#/components/responses/ValidationFailed' }
         '415': { $ref: '#/components/responses/ValidationFailed' }
+        '422': { $ref: '#/components/responses/RestrictedIntent' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
   /v1/requests/{request_id}/offers:
@@ -254,7 +260,9 @@ paths:
       description: >
         Only structured, validated offers are returned. Price, availability and the truth
         label are set by the server; the client renders them and never computes, re-labels
-        or re-sorts them. An offer whose expires_at has passed is not returned.
+        or re-sorts them. An offer whose expires_at has passed is not returned. From 0.17.0, an
+        in-app or sms offer that starts within 10 minutes is not returned, counted in
+        progress.offers_ready or selectable, so its provider always has 10 minutes to confirm.
 
 
         A request that has no offers yet — including one still in `draft` or
@@ -289,8 +297,8 @@ paths:
 
 
         The budget is a target. Providers may quote above it. The customer chooses the actual offer price.
-        Validation (400, details[0].code): `outside_window` when available_at is in the past, more than 7 days
-        ahead, or after the request's needed_by; `contact_in_note` when the note carries a
+        Validation (400, details[0].code): `outside_window` when available_at is in the past, within the
+        next 10 minutes by the server clock (0.17.0, sms offers too), more than 7 days ahead, or after the request's needed_by; `contact_in_note` when the note carries a
         phone number, email address or link. Conflicts (409): `already_offered` (a second,
         different offer; the same Idempotency-Key and body replay the first), `request_closed`
         (the request was selected, canceled or expired, or the match was declined). A request
@@ -331,7 +339,9 @@ paths:
       summary: Read booking coordination messages while a booking is confirmed
       description: >
         Available only to the customer or confirmed in-app provider of a confirmed booking.
-        Returns coordination messages in chronological order (Cache-Control no-store).
+        Returns coordination messages in chronological order (Cache-Control no-store). From
+        0.18.0, a longer thread returns its newest 100 messages, still oldest first.
+        From 0.17.0, 404 for both people while either has blocked the other.
       security:
         - plugSession: []
       responses:
@@ -356,7 +366,9 @@ paths:
       description: >
         Unlocked only while the request is `confirmed` (never before confirmation, preserving
         pre-booking anti-circumvention). Participants may send plain text, arrival status chips,
-        or an explicit meeting/service address. Requires Idempotency-Key.
+        or an explicit meeting/service address. Requires Idempotency-Key. From 0.17.0, a block
+        either way is 409 messages_closed for both. From 0.18.0, so is a message to a person
+        whose account was deleted, or on a booking closed as not verified.
       security:
         - plugSession: []
       parameters:
@@ -417,7 +429,15 @@ paths:
         Portal bookings require both participants to report `completed` before the job
         transitions to `completed` and updates reputation. SMS bookings require the customer.
         Reporting `no_show` or `problem` moves the state to `disputed` without penalizing
-        reputation automatically.
+        reputation automatically. From 0.18.0, answers are due 48 hours after the booking's start
+        plus estimated duration. If by then the provider reported `completed` and the customer
+        reported nothing, the job completes. Any other booking that is not completed, and is not
+        waiting for the provider after the customer reported `completed`, closes as not verified:
+        it keeps status `confirmed`, moves to the `past` scope of `GET /v1/bookings`, and changes
+        no score. A participant who has not given a final answer may still give one after either
+        close; a `no_show` or `problem` then files the same safety report and changes neither the
+        booking's status nor a score. A provider's `completed` after the deadline completes
+        nothing unless the customer also reports it.
       security:
         - plugSession: []
       requestBody:
@@ -461,6 +481,8 @@ paths:
         retry after a dropped connection is safe without an Idempotency-Key. Cancelling one
         that is `expired`, `completed` or `blocked` is 409 conflict with `details[0]` =
         { field: request_id, code: not_cancelable }. Someone else's request is 404.
+        From 0.17.0, so is a `confirmed` booking once its start plus estimated duration has
+        passed; reporting a no-show or a problem stays available after the start.
 
 
         If `If-Booking-State` is provided, the server validates it after checking ownership
@@ -545,6 +567,84 @@ paths:
         '422': { $ref: '#/components/responses/RestrictedIntent' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
+    get:
+      operationId: listAsks
+      summary: The caller's own asks, so a past search can be found and reopened
+      description: >
+        0.16.0. Up to `limit` asks (default 20, range 1-20) created by the caller through
+        POST /v1/asks, ordered by `created_at` descending then ask id descending. Guests and
+        members are treated the same, and a guest who creates a new account keeps the same
+        list. Reopen an item with GET /v1/asks/{ask_id}. No location or account identifier is
+        returned.
+
+
+        Bookings are not repeated. An ask that GET /v1/bookings lists for the caller under any
+        scope is left out here, whatever scope is asked for. Every other ask is in exactly one
+        scope. This includes an ask whose provider released it while other offers remain
+        (`ranked`), an ask with only an example (`seed`) offer selected, and a booking whose
+        `confirm_by` or completion time has passed and is not settled yet.
+
+
+        `active` (default) is a service request that is still open (`draft`, `submitted`,
+        `routed`, `awaiting_responses`, `ranked`, `user_selected`, `confirmed`), an ask still
+        awaiting its ask-type clarification (`ask_type` null, state `draft`) for the first 30
+        minutes after `created_at`, and a place question before its `expires_at`. `past` is a
+        service request that is `completed` or `expired`, an ask whose ask-type clarification
+        was still unanswered 30 minutes after `created_at` (`ask_type` null, state `expired`),
+        and a place question from its `expires_at` on.
+        `canceled` is a service request the caller canceled. Deadlines are applied when the
+        list is read, so an elapsed request is `expired` even before the server's worker
+        records it.
+
+
+        Gated by the `requests_v2` flag. Caller must hold the `guest` or `member` scope.
+        Rate limit: 60 reads per minute per account. Responses are never cached
+        (`Cache-Control: no-store`).
+      security:
+        - plugSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - name: scope
+          in: query
+          required: false
+          description: Filter asks by lifecycle bucket (defaults to `active`). Any other value is 400 invalid.
+          schema:
+            type: string
+            enum: [active, past, canceled]
+            default: active
+        - name: cursor
+          in: query
+          required: false
+          description: >
+            Continue after the previous page's next_cursor using the same scope. The server
+            resolves the ask's timestamp for this caller, even if its state has changed.
+            Missing, foreign or malformed ask IDs return 400 invalid. Omit to restart.
+          schema: { type: string, pattern: '^ask_[A-Za-z0-9-]{1,60}$' }
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of asks to return (1-20, defaults to 20).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 20
+      responses:
+        '200':
+          description: Asks in the requested scope, newest first. Never cached (Cache-Control no-store).
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestIdResponseHeader' }
+            Cache-Control:
+              description: Always `no-store`.
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AskList' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /v1/asks/{ask_id}:
     parameters:
       - $ref: '#/components/parameters/RequestIdHeader'
@@ -577,6 +677,12 @@ paths:
       description: >
         value is a skill tag (creating the service request with that skill) or
         place_question. Same idempotency and conflict rules as request clarifications.
+        From 0.16.0, an ask still unanswered 30 minutes after its `created_at` has expired: the
+        answer is refused with 409 `conflict` / `not_awaiting_clarification` and nothing is
+        created. A retry of an answer that succeeded earlier still replays. GET
+        /v1/asks/{ask_id} keeps returning the clarification of an expired ask.
+        From 0.17.0, the answer gets the same restricted-intent check as POST /v1/asks: a refused
+        answer is 422 restricted_intent with an audit event, and the ask is left unanswered.
       security:
         - plugSession: []
       parameters:
@@ -599,6 +705,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/RequestStateConflict' }
+        '422': { $ref: '#/components/responses/RestrictedIntent' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
   /v1/providers/skills/propose:
@@ -695,6 +802,8 @@ paths:
         The server verifies the signature against Apple's published keys and checks the
         issuer, audience, expiry and nonce before it trusts anything in the token. A token
         that has already been exchanged is refused, so a captured token cannot be replayed.
+        0.17.0: a verified token is spent even when the answer is 409, so the client gets a
+        new token with a new nonce before it tries again.
 
         Sending a guest access token in the Authorization header upgrades that guest
         account in place: the user_id does not change, so a request the guest started
@@ -720,6 +829,7 @@ paths:
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/ValidationFailed' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
   /v1/auth/google:
@@ -731,6 +841,8 @@ paths:
         The server verifies the signature against Google's published keys and checks the
         issuer, audience, expiry and nonce before it trusts anything in the token. A token
         that has already been exchanged is refused, so a captured token cannot be replayed.
+        0.17.0: a verified token is spent even when the answer is 409, so the client gets a
+        new token with a new nonce before it tries again.
 
         Sending a guest access token in the Authorization header upgrades that guest
         account in place: the user_id does not change, so a request the guest started
@@ -756,6 +868,7 @@ paths:
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/ValidationFailed' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/DependencyUnavailable' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -790,6 +903,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PhoneChallenge' }
         '400': { $ref: '#/components/responses/ValidationFailed' }
+        '413': { $ref: '#/components/responses/ValidationFailed' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/DependencyUnavailable' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -825,6 +939,7 @@ paths:
               schema: { $ref: '#/components/schemas/Session' }
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/ValidationFailed' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
   /v1/auth/guest:
@@ -851,6 +966,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Session' }
         '400': { $ref: '#/components/responses/ValidationFailed' }
+        '413': { $ref: '#/components/responses/ValidationFailed' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
   /v1/auth/refresh:
@@ -861,6 +977,11 @@ paths:
         Every refresh rotates: the token sent here is spent and a new one comes back.
         Presenting a token that was already rotated means the material leaked, so the
         whole chain is revoked and the caller must sign in again.
+
+        0.17.0: one exception covers a reply that never arrived. A guest or member may send
+        the same token again within 60 seconds of its first use, as long as nothing has used
+        the session that refresh issued. That session is revoked and a new one comes back.
+        Refreshing a staff session never extends it: refresh_token_expires_at stays the same.
       parameters:
         - $ref: '#/components/parameters/RequestIdHeader'
       requestBody:
@@ -878,6 +999,7 @@ paths:
               schema: { $ref: '#/components/schemas/Session' }
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '413': { $ref: '#/components/responses/ValidationFailed' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
   /v1/auth/logout:
@@ -899,6 +1021,7 @@ paths:
           headers:
             X-Request-Id: { $ref: '#/components/headers/RequestIdResponseHeader' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '413': { $ref: '#/components/responses/ValidationFailed' }
         '500': { $ref: '#/components/responses/InternalError' }
   /v1/me:
     get:
@@ -920,7 +1043,13 @@ paths:
         '500': { $ref: '#/components/responses/InternalError' }
     delete:
       operationId: deleteMe
-      summary: Permanently delete the calling member account and revoke all sessions
+      summary: Delete the calling member account and end all its sessions
+      description: >
+        0.18.0. Open requests and bookings of the account end in the same transaction and the other
+        person sees them canceled. The sign-in must be at most 10 minutes old, counted from the
+        first session of the caller's chain (a refresh does not renew it); otherwise 403 forbidden
+        with `details[0]` = { field: session, code: recent_sign_in_required } and nothing changes.
+        A guest or staff session is 403 without details.
       security:
         - plugSession: []
       parameters:
@@ -1142,7 +1271,9 @@ paths:
         wrong, or both are right; only the last stores a challenge and emails a code, so this
         route cannot be used to discover who is staff. Limited per email, per caller address
         and, on verification, per challenge. 503 dependency_unavailable when staff email is
-        not configured.
+        not configured or the server is too busy to send any, whatever the credentials.
+        0.17.0: the email is sent after this answer, so a delivery failure is not reported
+        here. A person who receives no code signs in again.
       parameters:
         - $ref: '#/components/parameters/RequestIdHeader'
       requestBody:
@@ -1159,6 +1290,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/StaffLoginChallenge' }
         '400': { $ref: '#/components/responses/ValidationFailed' }
+        '413': { $ref: '#/components/responses/ValidationFailed' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/DependencyUnavailable' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -1167,11 +1299,13 @@ paths:
       operationId: verifyStaffLogin
       summary: Staff sign-in, step two; the emailed code buys a staff session
       description: >
-        ADR-013. A wrong code is validation_failed with details[0].code "invalid"; an
-        unknown, used or expired challenge, including the one returned for wrong
-        credentials, is "expired". Five wrong codes are rate_limited. The session issued has
-        account type staff, scope admin and a completed second factor; its refresh window is
-        at most 12 hours. Sign out with POST /v1/auth/logout.
+        ADR-013. 0.17.0: every refusal is the same validation_failed on code with
+        details[0].code "invalid", whether the code is wrong, used or expired or the challenge is
+        unknown, including the one returned for wrong credentials. So this route does not show
+        whether the password was right. The sixth try on one challenge is rate_limited, real
+        challenge or not. The session issued has
+        account type staff, scope admin and a completed second factor. It ends at most 12
+        hours after this call and refreshing does not extend it (0.17.0). Sign out with POST /v1/auth/logout.
       parameters:
         - $ref: '#/components/parameters/RequestIdHeader'
       requestBody:
@@ -1188,6 +1322,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Session' }
         '400': { $ref: '#/components/responses/ValidationFailed' }
+        '413': { $ref: '#/components/responses/ValidationFailed' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
   /v1/staff/invites/accept:
@@ -1213,6 +1348,8 @@ paths:
           headers:
             X-Request-Id: { $ref: '#/components/headers/RequestIdResponseHeader' }
         '400': { $ref: '#/components/responses/ValidationFailed' }
+        '413': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
   /v1/admin/staff:
     get:
@@ -1491,7 +1628,7 @@ paths:
       operationId: getSafetyReportQueue
       summary: Read the oldest fifty unresolved safety reports as owner
       description: >
-        Only owners with MFA may read this queue. Audit every read. Order by submission time and case ID. Return only unresolved reports. Treat details as private untrusted text. Exclude participant and interaction IDs.
+        Only owners with MFA may read this queue. Audit every read. Order by submission time and case ID. Return only unresolved reports. Treat details as private untrusted text. From 0.18.0, `reported_user_id` names the reported account when it is known. Exclude the reporter and interaction IDs.
       security:
         - plugSession: []
       parameters:
@@ -1761,7 +1898,7 @@ paths:
         `details[0].code` = `idempotency_key_reused`; a new key on a request that is already
         `user_selected`, `confirmed` or `completed` is 409 with `details[0].code` =
         `already_selected`.
-        A non-seed appointment at or before server time, an expired offer, or one outside this request’s live
+        A non-seed appointment that starts within 10 minutes (0.17.0) or has started, an expired offer, or one outside this request’s live
         offers, is 409 `offer_unavailable`; the client reloads the offers. Someone else's
         request is 404.
 
@@ -3181,7 +3318,7 @@ components:
         conflict. The request is not in a state that allows this action, the booking state
         changed relative to `If-Booking-State`, or the Idempotency-Key was reused.
         details[0].code is one of not_awaiting_clarification, not_cancelable,
-        booking_changed, idempotency_key_reused, request_in_progress. The client reloads
+        booking_changed, messages_closed, idempotency_key_reused, request_in_progress. The client reloads
         GET /v1/requests/{request_id} (and GET /v1/bookings if applicable) to inspect the
         current state before deciding and follows next_action.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
@@ -3515,6 +3652,7 @@ components:
         properties:
           case_id: { type: string, pattern: '^case_[A-Za-z0-9-]{1,60}$' }
           subject: { enum: [interaction, profile, review, scout_task] }
+          reported_user_id: { type: string, pattern: '^usr_[A-Za-z0-9-]{1,60}$', description: '0.18.0. The reported account, owner only. Omitted when none is recorded.' }
           category: { enum: [unsafe, harassment, fraud, privacy, other] }
           detail: { type: string, minLength: 1, maxLength: 500, pattern: '\S' }
           submitted_at: { type: string, format: date-time }
@@ -4061,7 +4199,8 @@ components:
         it then expires under the normal deadline rule with no_result_reason no_offers (no_coverage
         if nobody was contacted); not_confirmed applies only when no live offer is left at the
         release or timeout. confirmed -> completed is made by
-        the server 3 hours after the reserved slot starts unless the request was canceled;
+        the server 3 hours after the reserved slot starts unless the request was canceled, or,
+        where an outcome is required, by the rules of `POST /v1/requests/{request_id}/outcome`;
         Phase 5 adds disputes and ratings on top of it.
         A blocked request is refused with 422 at creation and is never returned to a client.
     NextAction:
@@ -4309,6 +4448,45 @@ components:
         request: { $ref: '#/components/schemas/RequestResource' }
         place_question: { $ref: '#/components/schemas/PlaceQuestion' }
         clarification: { $ref: '#/components/schemas/Clarification' }
+        created_at: { type: string, format: date-time }
+    AskList:
+      description: The caller's own asks in the requested scope, newest first (0.16.0).
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        next_cursor:
+          type: string
+          pattern: '^ask_[A-Za-z0-9-]{1,60}$'
+          description: Last returned ask ID. Omitted if there is no next page.
+        items:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/AskSummary' }
+    AskSummary:
+      description: Enough to show one ask as a row and reopen it. The full answer is GET /v1/asks/{ask_id}.
+      type: object
+      additionalProperties: false
+      required: [ask_id, ask_type, text, state, created_at]
+      properties:
+        ask_id: { type: string, maxLength: 64, pattern: '^ask_[A-Za-z0-9-]+$' }
+        ask_type:
+          oneOf:
+            - { $ref: '#/components/schemas/AskType' }
+            - { type: 'null' }
+          description: Null while the ask-type clarification is unanswered.
+        text:
+          type: string
+          maxLength: 500
+          description: The person's own words, returned only to the owner.
+        state:
+          oneOf:
+            - { $ref: '#/components/schemas/RequestStatus' }
+            - { type: string, enum: [asking, answered, unknown] }
+          description: >
+            Set by the server. For a service_request, its RequestStatus with elapsed deadlines
+            applied. For a place_question, the PlaceQuestion status on current evidence. While
+            ask_type is null, `draft` until 30 minutes after created_at, then `expired`.
         created_at: { type: string, format: date-time }
     PlaceQuestion:
       description: >
@@ -4693,7 +4871,10 @@ components:
           maxLength: 128
           pattern: '^[A-Za-z0-9_-]+$'
           description: >
-            The raw nonce sent to the Google SDK. It must match the signed token nonce exactly.
+            The raw nonce, new for every attempt. 0.17.0: the client gives the Google SDK the
+            SHA-256 of this value in lower-case hexadecimal, as it does for Apple, and sends the
+            raw value here. The server hashes it and compares it to the token's nonce claim. A
+            token that carries the raw nonce is refused.
         consent_version: { $ref: '#/components/schemas/ConsentVersion' }
         intent: { $ref: '#/components/schemas/AuthIntent' }
     PhoneStart:

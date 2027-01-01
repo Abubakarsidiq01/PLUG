@@ -42,17 +42,18 @@ struct OfferComparisonSheet: View {
                                             chosenIds.append(offer.id)
                                         }
                                     }
+                                    .disabled(selected ? chosenIds.count <= 2 : chosenIds.count >= 3)
                                 }
                             }
                         }
                     }
                     if typeSize.isAccessibilitySize {
-                        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+                        VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
                             ForEach(compared) { offer in column(offer) }
                         }
                     } else {
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(alignment: .top, spacing: PlugTokens.Space.s3) {
+                            HStack(alignment: .top, spacing: PlugTokens.Space.s2) {
                                 ForEach(compared) { offer in
                                     column(offer)
                                 }
@@ -77,7 +78,7 @@ struct OfferComparisonSheet: View {
 
     private func column(_ offer: ServiceOffer) -> some View {
         let shape = RoundedRectangle(cornerRadius: PlugShape.tile, style: .continuous)
-        return VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+        return VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
             VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
                 Text(offer.businessName)
                     .plugText(.title3)

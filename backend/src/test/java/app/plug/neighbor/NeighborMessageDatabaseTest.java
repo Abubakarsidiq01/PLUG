@@ -68,7 +68,7 @@ class NeighborMessageDatabaseTest {
     record Pair(Who asker, Who helper, String requestId, String replyId) {}
 
     Who account(String type) throws Exception {
-        var session = send(post("/v1/auth/guest").content("{\"consent_version\":\"2026-12-28\"}"), null, 201).body();
+        var session = send(post("/v1/auth/guest").content("{\"consent_version\":\"2026-12-29\"}"), null, 201).body();
         String id = session.at("/account/user_id").asText();
         if (!type.equals("guest")) db.update("UPDATE users SET account_type=? WHERE id=?", type, id);
         return new Who(session.get("access_token").asText(), id);
@@ -343,13 +343,15 @@ class NeighborMessageDatabaseTest {
         assertThat(db.queryForObject("SELECT count(*) FROM neighbor_messages WHERE reply_id=?", Integer.class, pair.replyId())).isZero();
     }
 
-    /// R6: deleting either account removes the thread's messages.
+    /// R6: deleting an account removes that person's messages and closes the thread; the other keeps their own.
     @Test
-    void deletingTheAccountRemovesMessages() throws Exception {
+    void deletingTheAccountRemovesThatPersonsMessages() throws Exception {
         var pair = accepted();
         sent(pair.asker(), pair.replyId(), "hello");
+        sent(pair.helper(), pair.replyId(), "on my way");
         send(delete("/v1/me"), pair.helper().token(), 204);
-        assertThat(db.queryForObject("SELECT count(*) FROM neighbor_messages WHERE reply_id=?", Integer.class, pair.replyId())).isZero();
+        assertThat(db.queryForList("SELECT body FROM neighbor_messages WHERE reply_id=?", String.class, pair.replyId())).containsExactly("hello");
+        assertThat(thread(pair.asker(), pair.replyId(), null).path("closed").asBoolean()).isTrue();
     }
 
     /// R7: a sentinel body never reaches the log (DEBUG), the audit table or the model; the logged path is the template.

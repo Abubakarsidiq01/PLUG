@@ -33,14 +33,17 @@ class SessionRepository {
         this.jdbc = jdbc;
     }
 
+    // createdAt is null for a new session. A replacement for a lost reply takes the time of the refresh it
+    // answers, which is what still links it to the token the client holds.
     String insert(String userId, String chainId, String accessTokenHash, String refreshTokenHash,
-            Instant accessExpiresAt, Instant refreshExpiresAt, boolean multiFactorVerified) {
+            Instant accessExpiresAt, Instant refreshExpiresAt, boolean multiFactorVerified, Instant createdAt) {
         String id = Secrets.identifier("ses_");
+        Timestamp created = createdAt == null ? null : Timestamp.from(createdAt);
         jdbc.update("INSERT INTO sessions (id, user_id, chain_id, access_token_hash, refresh_token_hash,"
-                        + " access_expires_at, refresh_expires_at, mfa_verified)"
-                        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                id, userId, chainId, accessTokenHash, refreshTokenHash,
-                Timestamp.from(accessExpiresAt), Timestamp.from(refreshExpiresAt), multiFactorVerified);
+                        + " access_expires_at, refresh_expires_at, mfa_verified, created_at, last_used_at)"
+                        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?::timestamptz, now()), COALESCE(?::timestamptz, now()))",
+                id, userId, chainId, accessTokenHash, refreshTokenHash, Timestamp.from(accessExpiresAt),
+                Timestamp.from(refreshExpiresAt), multiFactorVerified, created, created);
         return id;
     }
 
@@ -72,19 +75,27 @@ class SessionRepository {
                         + " ORDER BY s.created_at DESC LIMIT ?", SESSION, userId, limit);
     }
 
-    // Returns false when the row was already revoked. Refresh uses that answer: losing the
-    // race to revoke means another caller spent this token first, and the only safe reading
-    // of two callers holding one refresh token is that it leaked.
-    boolean revoke(String sessionId, String reason) {
-        return jdbc.update("UPDATE sessions SET revoked_at = now(), revoked_reason = ?"
-                + " WHERE id = ? AND revoked_at IS NULL", reason, sessionId) == 1;
+    // The chain a session belongs to, while it is live or was only replaced by a refresh. Either way the
+    // person is naming a sign-in that may still be open.
+    Optional<String> findOpenChain(String sessionId, String userId) {
+        return jdbc.queryForList("SELECT chain_id FROM sessions WHERE id = ? AND user_id = ?"
+                + " AND (revoked_at IS NULL OR revoked_reason = 'rotated')", String.class, sessionId, userId)
+                .stream().findFirst();
     }
 
-    // Its own transaction: this is called on the replay path, immediately before the
-    // caller throws. Revocation that rolls back with the refusal leaves the leaked chain
-    // working, which is the whole thing rotation exists to prevent.
-    @org.springframework.transaction.annotation.Transactional(
-            propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    void spend(String sessionId) {
+        jdbc.update("UPDATE sessions SET revoked_at = now(), revoked_reason = 'rotated'"
+                + " WHERE id = ? AND revoked_at IS NULL", sessionId);
+    }
+
+    // Takes back the session a refresh issued, if nobody has used it. A refresh revokes the old row and
+    // inserts the new one in one transaction, so the two share a timestamp exactly.
+    boolean takeBackUnused(String chainId, Instant issuedAt) {
+        return jdbc.update("UPDATE sessions SET revoked_at = now(), revoked_reason = 'rotated'"
+                + " WHERE chain_id = ? AND created_at = ? AND last_used_at = created_at AND revoked_at IS NULL",
+                chainId, Timestamp.from(issuedAt)) == 1;
+    }
+
     int revokeChain(String chainId, String reason) {
         return jdbc.update("UPDATE sessions SET revoked_at = now(), revoked_reason = ?"
                 + " WHERE chain_id = ? AND revoked_at IS NULL", reason, chainId);
@@ -95,8 +106,9 @@ class SessionRepository {
                 + " WHERE user_id = ? AND revoked_at IS NULL", reason, userId);
     }
 
+    // The first use is always recorded: takeBackUnused depends on it. After that, once a minute.
     void touch(String sessionId) {
         jdbc.update("UPDATE sessions SET last_used_at = now() WHERE id = ?"
-                + " AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')", sessionId);
+                + " AND (last_used_at = created_at OR last_used_at < now() - interval '1 minute')", sessionId);
     }
 }

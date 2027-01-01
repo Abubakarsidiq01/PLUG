@@ -5,6 +5,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.UUID;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -42,6 +43,12 @@ final class Secrets {
 
     static String hashToken(String token) {
         return ENCODER.encodeToString(digest(token.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    // The nonce form given to Apple and Google: SHA-256 in lower-case hexadecimal. The raw nonce
+    // reaches only PLUG, so reading a provider's token never reveals it.
+    static String sha256Hex(String value) {
+        return HexFormat.of().formatHex(digest(value.getBytes(StandardCharsets.UTF_8)));
     }
 
     String hashSubject(String value) {

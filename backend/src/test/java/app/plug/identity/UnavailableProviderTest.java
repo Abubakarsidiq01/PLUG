@@ -23,7 +23,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @SpringBootTest(properties = {
         "plug.environment=local",
         "plug.identity.pepper=identity-test-pepper-value-not-used-anywhere-real",
-        "plug.identity.consent-version=2026-12-28",
+        "plug.identity.consent-version=2026-12-29",
         "plug.identity.phone-delivery=none",
         "plug.identity.google-client-id="})
 @ActiveProfiles("db")

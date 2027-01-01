@@ -1,10 +1,10 @@
 spring:
-  # One slot per fixed-delay job. Slow SMS, place feeds, reputation refresh and
+  # One slot per fixed-delay job. Slow SMS, place feeds, reputation refresh, account erasure and
   # live-check expiry must not hold up request routing or each other.
   task:
     scheduling:
       pool:
-        size: 5
+        size: 6
   autoconfigure:
     exclude: []
   datasource:
@@ -16,19 +16,11 @@ spring:
       minimum-idle: 2
       connection-timeout: 3000
       validation-timeout: 1000
-      # Apply a server-side bound to every pooled connection, including JPA queries.
+      # Apply a server-side bound to every pooled connection.
       connection-init-sql: SET statement_timeout = 5000
   flyway:
     clean-disabled: true
     validate-on-migrate: true
-  jpa:
-    open-in-view: false
-    hibernate:
-      ddl-auto: validate # Flyway owns the schema; Hibernate only ever validates against it.
-    properties:
-      hibernate:
-        jdbc:
-          time_zone: UTC
 plug:
   identity:
     # A database is present in this profile, so the identity module runs.

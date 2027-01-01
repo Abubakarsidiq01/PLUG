@@ -12,6 +12,7 @@ struct PlugApp: App {
     @StateObject private var authentication: AuthenticationModel
 
     init() {
+        KeychainStore().clearAfterReinstall()
         let environment = AppEnvironment.configured
         let client = APIClient(environment: environment)
         let sessions = SessionStore(client: client)
@@ -42,6 +43,7 @@ struct PlugApp: App {
         #if DEBUG
         guard CommandLine.arguments.contains("-plug-ui-test-reset") else { return }
         try? KeychainStore().delete(account: SessionStore.account)
+        try? KeychainStore().delete(account: SessionStore.endedAccount)
         #endif
     }
 }
@@ -87,6 +89,7 @@ struct RootView: View {
     @State private var provider: ProviderProfile?
     @State private var selectedTab = "Ask"
     @State private var openInboxMatchId: String?
+    @State private var inboxWanted = false
     @Environment(\.scenePhase) private var scenePhase
     // Fixed like a system tab bar; its labels are capped and use the large-content viewer.
     private var tabGlyph: CGFloat { PlugTokens.Layout.tabIcon - 2 }
@@ -127,7 +130,7 @@ struct RootView: View {
                     // the tab after the person has started using the app.
                     .onAppear {
                         selectedTab = "Ask"
-                        if hasRestored { openInboxMatchId = nil }
+                        if hasRestored { openInboxMatchId = nil; inboxWanted = false }
                     }
             }
         }
@@ -139,13 +142,13 @@ struct RootView: View {
                     scoutLink = link
                 }
             }
-            notificationDelegate.onOpenInbox = { selectedTab = "Inbox" }
+            notificationDelegate.onOpenInbox = { openInbox() }
             if environment.neighborsEnabled {
                 notificationDelegate.onOpenNeighbors = { selectedTab = environment.liveChecksEnabled ? "Places" : "Ask" }
             }
             notificationDelegate.onOpenMatch = { matchId in
                 openInboxMatchId = matchId
-                selectedTab = "Inbox"
+                openInbox()
             }
         }
         .onChange(of: provider) { _, updated in
@@ -157,6 +160,7 @@ struct RootView: View {
             localAlerts.scheduleBackgroundRefresh()
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await model.sessions.revokeEndedSessions() } }
             if phase == .background, environment.requestsEnabled, provider != nil {
                 localAlerts.scheduleBackgroundRefresh()
             }
@@ -166,6 +170,7 @@ struct RootView: View {
             await model.restore()
             hasRestored = true
             if case .signedOut = model.state { openInboxMatchId = nil }
+            await model.sessions.revokeEndedSessions()
         }
     }
 
@@ -212,7 +217,8 @@ struct RootView: View {
                     .id(session.account.userId)
                     .plugTab("Inbox")
             }
-            ActivityView(model: requestModel, service: requests, enabled: environment.requestsEnabled,
+            ActivityView(model: requestModel, service: requests, isGuest: session.account.isGuest,
+                         enabled: environment.requestsEnabled,
                          visible: selectedTab == "Activity" && scenePhase == .active) { select("Ask") }
                 .plugTab("Activity")
             ProfileView(model: model, session: session, environment: environment, client: client,
@@ -237,17 +243,30 @@ struct RootView: View {
             guard environment.neighborsEnabled, scenePhase == .active, !session.account.isGuest else { return }
             await NeighborAskAlerts.shared.run(service: requests)
         }
-        .task(id: session.account.userId) {
-            provider = nil
-            guard environment.requestsEnabled else { return }
-            let profile = try? await requests.providerProfile()
+        // Read again each time the app comes forward: a failed read keeps what is known, and never
+        // means "no profile".
+        .task(id: "\(session.account.userId)-\(scenePhase == .active)") {
+            if provider?.userId != session.account.userId { provider = nil }
+            guard environment.requestsEnabled, scenePhase == .active else { return }
+            let profile: ProviderProfile?
+            do { profile = try await requests.providerProfile() } catch { return }
             guard !Task.isCancelled else { return }
             provider = profile
-            if openInboxMatchId != nil, profile != nil { selectedTab = "Inbox" }
+            if profile != nil, inboxWanted || openInboxMatchId != nil {
+                inboxWanted = false
+                selectedTab = "Inbox"
+            } else if profile == nil, selectedTab == "Inbox" {
+                selectedTab = "Ask"
+            }
         }
     }
 
     private func select(_ tab: String) { selectedTab = tab }
+
+    /// The Inbox tab exists only once the provider profile has loaded; until then the tap waits for it.
+    private func openInbox() {
+        if provider == nil { inboxWanted = true } else { selectedTab = "Inbox" }
+    }
 
     /// Which visible page keeps the ask up to date; nil in the background and on other tabs.
     private var pollingPage: String? {
@@ -288,7 +307,7 @@ struct RootView: View {
             }
             .padding(.horizontal, PlugTokens.Space.s2)
         }
-        .background(PlugTokens.Color.card.ignoresSafeArea(edges: .bottom))
+        .background(PlugGlassFill(shape: Rectangle(), bar: true).ignoresSafeArea(edges: .bottom))
     }
 
     private func navigationItem(_ title: String, symbol: String) -> some View {
@@ -305,15 +324,18 @@ struct RootView: View {
                         .font(.system(size: tabGlyph, weight: selected ? .medium : .regular))
                         .frame(height: tabGlyph + PlugTokens.Space.s1)
                     Text(label)
-                        .plugText(.caption)
+                        .plugText(.bodySmall)
                         .fontWeight(selected ? .semibold : .medium)
+                        // Five tabs share the width once a provider has an Inbox.
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .foregroundStyle(PlugTokens.Color.ink900)
                 }
                 .padding(.top, PlugTokens.Space.s2)
                 .padding(.bottom, PlugTokens.Space.s1)
             }
-            .frame(maxWidth: .infinity, minHeight: PlugShape.buttonHeight - PlugTokens.Space.s1)
-            // ink.400 is under 4.5:1 on cream, so unselected labels use ink.600.
-            .foregroundStyle(selected ? PlugTokens.Color.brandGreen : PlugTokens.Color.ink600)
+            .frame(maxWidth: .infinity, minHeight: PlugTokens.Space.s12)
+            // Words on glass are always ink.900; the green symbol and line mark the selected tab.
+            .foregroundStyle(selected ? PlugTokens.Color.brandGreen : PlugTokens.Color.ink900)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -390,8 +412,9 @@ struct RequestScope<Content: View>: View {
     @StateObject private var model: RequestModel
     let content: (RequestModel) -> Content
 
-    init(service: RequestService, booking: CustomerBooking? = nil, @ViewBuilder content: @escaping (RequestModel) -> Content) {
-        _model = StateObject(wrappedValue: RequestModel(service: service, booking: booking))
+    init(service: RequestService, booking: CustomerBooking? = nil, ask: AskSummary? = nil,
+         @ViewBuilder content: @escaping (RequestModel) -> Content) {
+        _model = StateObject(wrappedValue: RequestModel(service: service, booking: booking, ask: ask))
         self.content = content
     }
 

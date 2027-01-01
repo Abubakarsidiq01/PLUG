@@ -165,7 +165,7 @@ public class SmsWebhookService {
         String requestStatus = jdbc.queryForObject("SELECT status FROM requests WHERE id=? FOR UPDATE", String.class, requestId);
         var resRows = jdbc.queryForList("""
                 SELECT v.id, v.offer_id, v.status, v.confirm_by, v.booking_ref, v.hint_count,
-                       c.service_name, o.price_cents, o.available_at
+                       c.service_name, o.price_cents, o.available_at, o.estimated_duration_m
                   FROM request_reservations v
                   JOIN request_constraints c ON c.request_id=v.request_id
                   LEFT JOIN request_offers o ON o.id=v.offer_id
@@ -186,7 +186,8 @@ public class SmsWebhookService {
                 if (available != null && !available.isAfter(now.toInstant())) {
                     return handleNoOpenContext(id, fromLast2, now);
                 }
-                if (available != null && RequestService.hasOverlappingConfirmedBooking(jdbc, id, reservationId, available)) {
+                if (available != null && RequestService.hasOverlappingConfirmedBooking(jdbc, id, reservationId, available,
+                        ((Number) res.get("estimated_duration_m")).intValue())) {
                     return handleNoOpenContext(id, fromLast2, now);
                 }
                 jdbc.update("UPDATE request_reservations SET status='confirmed', confirmed_at=? WHERE id=?", now, reservationId);
@@ -209,7 +210,8 @@ public class SmsWebhookService {
                 if (offerId != null) {
                     jdbc.update("UPDATE request_offers SET withdrawn_at=? WHERE id=? AND withdrawn_at IS NULL", now, offerId);
                 }
-                int offersReady = jdbc.queryForObject("SELECT count(*) FROM request_offers WHERE request_id=? AND expires_at>? AND withdrawn_at IS NULL",
+                int offersReady = jdbc.queryForObject("SELECT count(*) FROM request_offers WHERE request_id=? AND "
+                        + app.plug.request.RequestService.choosable("request_offers"),
                         Integer.class, requestId, now);
                 if (offersReady > 0) {
                     RequestStateMachine.require(requestStatus, "ranked", false);
@@ -238,6 +240,14 @@ public class SmsWebhookService {
         }
     }
 
+    private static List<String> skillTags(Map<String, Object> match) {
+        try {
+            return List.of((String[]) ((java.sql.Array) match.get("skill_tags")).getArray());
+        } catch (java.sql.SQLException error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
     private Map<String, Object> findOpenOutreach(String supplierId, Timestamp now) {
         Timestamp cutoff = Timestamp.from(now.toInstant().minus(Duration.ofMinutes(parser.outreachReplyMinutes)));
         var rows = jdbc.queryForList("""
@@ -259,7 +269,7 @@ public class SmsWebhookService {
         String requestStatus = jdbc.queryForObject("SELECT status FROM requests WHERE id=? FOR UPDATE", String.class, requestId);
         var matchRows = jdbc.queryForList("""
                 SELECT m.distance_m, m.notified_at, m.replied_at, m.context_closed_at, m.hint_count,
-                       c.service_name, c.budget_cents, c.needed_by
+                       c.service_name, c.budget_cents, c.needed_by, c.skill_tags
                   FROM request_matches m
                   JOIN request_constraints c ON c.request_id=m.request_id
                  WHERE m.match_id=? FOR UPDATE OF m
@@ -274,7 +284,10 @@ public class SmsWebhookService {
         Integer budget = match.get("budget_cents") == null ? null : ((Number) match.get("budget_cents")).intValue();
         Instant neededBy = match.get("needed_by") == null ? null : ((Timestamp) match.get("needed_by")).toInstant();
         var parsed = parser.parse(body, SmsReplyParser.Context.outreach(budget, neededBy, zone, now.toInstant()));
-        switch (parsed.result()) {
+        // The app's rule for offers: one starting within 10 minutes could never be chosen.
+        String result = "offer".equals(parsed.result()) && !parsed.availableAt().isAfter(now.toInstant().plus(Duration.ofMinutes(10)))
+                ? "outside_window" : parsed.result();
+        switch (result) {
             case "offer" -> {
                 String placeId = (String) supplier.get("place_id");
                 if (placeId == null) {
@@ -282,17 +295,19 @@ public class SmsWebhookService {
                     record(id, "unparseable", now, fromLast2, requestId, null);
                     return "unparseable";
                 }
-                Instant available = parsed.availableAt().isBefore(now.toInstant()) ? now.toInstant() : parsed.availableAt();
+                Instant available = parsed.availableAt();
                 Instant expires = available.plus(SMS_OFFER_TTL);
                 String offerId = "off_" + UUID.randomUUID();
                 int distance = ((Number) match.get("distance_m")).intValue();
                 try {
                     jdbc.update("""
                             INSERT INTO request_offers(id,request_id,place_id,service_name,price_cents,currency,
-                                available_at,expires_at,observed_at,truth_label,source,supplier_id,distance_m)
-                            VALUES(?,?,?,?,?,'USD',?,?,?,'confirmed','sms',?,?)
+                                available_at,expires_at,observed_at,truth_label,source,supplier_id,distance_m,
+                                estimated_duration_m)
+                            VALUES(?,?,?,?,?,'USD',?,?,?,'confirmed','sms',?,?,?)
                             """, offerId, requestId, placeId, match.get("service_name"), parsed.priceCents(),
-                            Timestamp.from(available), Timestamp.from(expires), now, id, distance);
+                            Timestamp.from(available), Timestamp.from(expires), now, id, distance,
+                            RequestService.defaultDurationMinutes(skillTags(match)));
                 } catch (DuplicateKeyException alreadyOffered) {
                     record(id, "no_open_context", now, fromLast2, requestId, null);
                     return "no_open_context";
@@ -322,15 +337,15 @@ public class SmsWebhookService {
                 int hints = ((Number) match.get("hint_count")).intValue();
                 if (hints < parser.hintRepliesPerContext) {
                     jdbc.update("UPDATE request_matches SET hint_count = hint_count + 1 WHERE match_id=?", matchId);
-                    switch (parsed.result()) {
+                    switch (result) {
                         case "incomplete" -> queue(id, "offer_incomplete", requestId, now, Map.of());
                         case "outside_window" -> queue(id, "offer_outside_window", requestId, now,
                                 Map.of("window", windowText(neededBy, now.toInstant(), zone)));
                         default -> queue(id, "unparseable", requestId, now, Map.of());
                     }
                 }
-                record(id, parsed.result(), now, fromLast2, requestId, null);
-                return parsed.result();
+                record(id, result, now, fromLast2, requestId, null);
+                return result;
             }
             default -> {
                 record(id, "unparseable", now, fromLast2, requestId, null);

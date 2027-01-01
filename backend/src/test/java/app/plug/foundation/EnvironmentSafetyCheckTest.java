@@ -14,7 +14,11 @@ class EnvironmentSafetyCheckTest {
 
     private static MockEnvironment environment(String name) {
         var settings = new MockEnvironment().withProperty("plug.environment", name);
-        if (name.equals("staging")) settings.setActiveProfiles("staging");
+        if (name.equals("staging")) {
+            settings.setActiveProfiles("staging");
+            settings.setProperty("plug.requests-v2.enabled", "true");
+            settings.setProperty("plug.requests-v2.anthropic-api-key", "not-a-real-key");
+        }
         return settings;
     }
 
@@ -54,5 +58,39 @@ class EnvironmentSafetyCheckTest {
 
     @Test void localMayRaiseTheDispatcherServlet() throws Throwable {
         withDebug(DISPATCHER, () -> assertDoesNotThrow(() -> new EnvironmentSafetyCheck(environment("local"))));
+    }
+
+    // PLUG_ENVIRONMENT overrides application-staging.yml, so the label alone could switch these checks off.
+    @Test void theStagingProfileRefusesAnyOtherEnvironmentLabel() {
+        var settings = environment("local");
+        settings.setActiveProfiles("staging");
+        assertThrows(IllegalArgumentException.class, () -> new EnvironmentSafetyCheck(settings));
+    }
+
+    @Test void stagingNeedsSafetyAnAiKeyAndNoDemoSuppliers() {
+        String[][] unsafe = {{"PLUG_ACCOUNT_SAFETY_ENABLED", "plug.provider-inbox.enabled"},
+            {"PLUG_ACCOUNT_SAFETY_ENABLED", "plug.neighbors.enabled"}, {"PLUG_ACCOUNT_SAFETY_ENABLED", "plug.supplier-messaging.enabled"},
+            {"PLUG_DEMO_SUPPLIERS_ENABLED", "plug.demo-suppliers.enabled"}};
+        for (String[] flag : unsafe) {
+            var staging = environment("staging");
+            staging.setProperty(flag[1], "true");
+            var refused = assertThrows(IllegalArgumentException.class, () -> new EnvironmentSafetyCheck(staging));
+            org.junit.jupiter.api.Assertions.assertTrue(refused.getMessage().contains(flag[0]), flag[1]);
+            var local = environment("local");
+            local.setProperty(flag[1], "true");
+            assertDoesNotThrow(() -> new EnvironmentSafetyCheck(local));
+        }
+        var safe = environment("staging");
+        for (String[] flag : unsafe) safe.setProperty(flag[1], "true");
+        safe.setProperty("plug.demo-suppliers.enabled", "false");
+        safe.setProperty("plug.account-safety.enabled", "true");
+        assertDoesNotThrow(() -> new EnvironmentSafetyCheck(safe));
+        for (String[] missing : new String[][] {{"ANTHROPIC_API_KEY", "plug.requests-v2.anthropic-api-key", ""},
+            {"PLUG_REQUESTS_V2_ENABLED", "plug.requests-v2.enabled", "false"}}) {
+            var staging = environment("staging");
+            staging.setProperty(missing[1], missing[2]);
+            var refused = assertThrows(IllegalArgumentException.class, () -> new EnvironmentSafetyCheck(staging));
+            org.junit.jupiter.api.Assertions.assertTrue(refused.getMessage().contains(missing[0]), missing[1]);
+        }
     }
 }

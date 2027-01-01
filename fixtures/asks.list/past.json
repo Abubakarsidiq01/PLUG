@@ -1,0 +1,25 @@
+{
+  "items": [
+    {
+      "ask_id": "ask_01JF0A7N0001",
+      "ask_type": "service_request",
+      "text": "Fix a leaking sink today",
+      "state": "expired",
+      "created_at": "2026-10-01T18:00:00Z"
+    },
+    {
+      "ask_id": "ask_01JF0A7N0000",
+      "ask_type": "place_question",
+      "text": "Is it open right now at Market Square?",
+      "state": "answered",
+      "created_at": "2026-10-01T17:30:00Z"
+    },
+    {
+      "ask_id": "ask_01JF0A7M0009",
+      "ask_type": null,
+      "text": "Something for tonight",
+      "state": "expired",
+      "created_at": "2026-10-01T17:00:00Z"
+    }
+  ]
+}

@@ -192,4 +192,39 @@ class AppleSignInTest extends IdentityTestSupport {
             throw new IllegalStateException(exception);
         }
     }
+
+    // The last base64url character of an RSA-2048 signature carries four unused bits, and the parser
+    // trims whitespace: both respell one token without breaking its signature.
+    @Test
+    void aRespelledTokenIsStillTheSameToken() throws Exception {
+        String nonce = "device-nonce-respelled-1";
+        String original = token("apple-respelled", nonce, ISSUER, AUDIENCE, APPLE_KEY, Instant.now().plusSeconds(300));
+        post("/v1/auth/apple", signInBody(original, nonce)).andExpect(status().isCreated());
+        String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        int last = alphabet.indexOf(original.charAt(original.length() - 1));
+        String altered = original.substring(0, original.length() - 1) + alphabet.charAt(last ^ 1);
+        for (String respelled : new String[] {altered, " " + original, original + " ", original + "=="}) {
+            post("/v1/auth/apple", signInBody(respelled, nonce)).andExpect(status().isUnauthorized());
+        }
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM sessions", Integer.class));
+    }
+
+    // The app answers a 409 by opening the provider sheet again, so a new token must work and the old one must not.
+    @Test
+    void aRefusedSignInStillSpendsItsToken() throws Exception {
+        String subject = "apple-conflict";
+        String first = "device-nonce-conflict-001";
+        post("/v1/auth/apple", signInBody(token(subject, first, ISSUER, AUDIENCE, APPLE_KEY,
+                Instant.now().plusSeconds(300)), first)).andExpect(status().isCreated());
+        var guest = signInAsGuest();
+        String second = "device-nonce-conflict-002";
+        String refused = signInBody(token(subject, second, ISSUER, AUDIENCE, APPLE_KEY, Instant.now().plusSeconds(300)), second);
+        post("/v1/auth/apple", refused, accessTokenOf(guest)).andExpect(status().isConflict());
+        post("/v1/auth/apple", refused).andExpect(status().isUnauthorized());
+        String third = "device-nonce-conflict-003";
+        String retry = signInBody(token(subject, third, ISSUER, AUDIENCE, APPLE_KEY, Instant.now().plusSeconds(300)), third);
+        post("/v1/auth/apple", retry.substring(0, retry.length() - 1) + ",\"intent\":\"sign_in\"}")
+                .andExpect(status().isCreated());
+        get("/v1/me", accessTokenOf(guest)).andExpect(status().isOk());
+    }
 }

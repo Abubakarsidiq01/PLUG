@@ -48,7 +48,11 @@ code. `node tools/staff.mjs logout` ends the session. Set `PLUG_API_URL` to use 
 
 ## If something goes wrong
 
-- No email: check `PLUG_STAFF_MAIL_DELIVERY`, the Resend key and the verified sender domain.
+- No email: the sign-in page never reports a mail failure, because that would reveal a correct
+  password. Look for `staff_code_unsent` in the server log or `staff.code_unsent` in
+  `audit_events`. `refused_` plus a status means the mail service said no; `unreachable` means it
+  did not answer. Then check `PLUG_STAFF_MAIL_DELIVERY`, the Resend key and the verified sender
+  domain.
 - "Too many attempts" (429): wait 15 minutes. Repeated failures appear in `audit_events` as
   `staff.login_failed`, `staff.code_failed` and `staff.rate_limited`.
 - A staff mailbox or password is compromised: an owner disables the account at once, then

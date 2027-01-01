@@ -81,7 +81,7 @@ class ProviderOfferTest {
     JsonNode guest() throws Exception {
         JsonNode session = mapper.readTree(mvc.perform(MockMvcRequestBuilders.post("/v1/auth/guest")
                 .with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
-                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-28\"}"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-29\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         users.add(session.at("/account/user_id").asText());
         jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", session.at("/account/user_id").asText());
@@ -249,8 +249,10 @@ class ProviderOfferTest {
         assertThat(selected.at("/reservation/status").asText()).isEqualTo("pending");
     }
 
-    @Test void aTimeInThePastOrAfterNeededByIsOutsideTheWindow() throws Exception {
+    @Test void aTimeWithinTenMinutesOrAfterNeededByIsOutsideTheWindow() throws Exception {
         var s = scene();
+        assertDetail(errorOf(offer(s.provider(), s.requestId(), body(3000, START.plus(Duration.ofMinutes(10)), null)), 400),
+                "available_at", "outside_window");
         assertDetail(errorOf(offer(s.provider(), s.requestId(), body(3000, START.minus(Duration.ofMinutes(1)), null)), 400),
                 "available_at", "outside_window");
         assertDetail(errorOf(offer(s.provider(), s.requestId(), body(3000, START.plus(Duration.ofMinutes(40)), null)), 400),
@@ -421,14 +423,22 @@ class ProviderOfferTest {
         assertThat(requestStatus(s.requestId())).isEqualTo("confirmed");
     }
 
-    @Test void theOfferExpiresFifteenMinutesAfterItsSlotAndIsNoLongerListed() throws Exception {
+    @Test void anOfferCannotBeListedOrChosenFromTenMinutesBeforeItsSlot() throws Exception {
         var s = scene();
-        offerOk(s.provider(), s.requestId(), body(3000, START.plus(Duration.ofMinutes(5)), null));
+        String early = offerOk(s.provider(), s.requestId(), body(3000, START.plus(Duration.ofMinutes(15)), null)).path("offer_id").asText();
+        offerOk(s.second(), s.requestId(), body(3000, START.plus(Duration.ofMinutes(25)), null));
         service.workOnce();
         assertThat(requestStatus(s.requestId())).isEqualTo("ranked");
-        CLOCK.now = START.plus(Duration.ofMinutes(20));
-        assertThat(json(get(s.asker(), "/v1/requests/" + s.requestId() + "/offers").andExpect(status().isOk()), "OfferList")
-                .get("offers").size()).isZero();
+        String offers = "/v1/requests/" + s.requestId() + "/offers";
+        CLOCK.now = START.plus(Duration.ofMinutes(5)).minusSeconds(1);
+        assertThat(json(get(s.asker(), offers).andExpect(status().isOk()), "OfferList").get("offers").size()).isEqualTo(2);
+        CLOCK.now = START.plus(Duration.ofMinutes(5));
+        assertThat(json(get(s.asker(), offers).andExpect(status().isOk()), "OfferList").get("offers").size()).isEqualTo(1);
+        JsonNode refused = json(post(s.asker(), "/v1/requests/" + s.requestId() + "/select", "{\"offer_id\":\"" + early + "\"}", newKey())
+                .andExpect(status().isConflict()), "Error");
+        assertThat(refused.at("/error/details/0/code").asText()).isEqualTo("offer_unavailable");
+        CLOCK.now = START.plus(Duration.ofMinutes(15));
+        assertThat(json(get(s.asker(), offers).andExpect(status().isOk()), "OfferList").get("offers").size()).isZero();
         assertThat(requestStatus(s.requestId())).isEqualTo("expired");
     }
 }

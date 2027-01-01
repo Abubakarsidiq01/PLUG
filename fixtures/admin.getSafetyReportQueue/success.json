@@ -2,6 +2,7 @@
   {
     "case_id": "case_demo",
     "subject": "interaction",
+    "reported_user_id": "usr_demo",
     "category": "privacy",
     "detail": "Contact details were shared.",
     "submitted_at": "2026-12-13T14:00:00Z",

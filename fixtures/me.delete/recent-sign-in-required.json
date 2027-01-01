@@ -1,0 +1,13 @@
+{
+  "error": {
+    "code": "forbidden",
+    "message": "Sign out, sign in again, then delete your account.",
+    "request_id": "req_01H8XK4Q7N",
+    "details": [
+      {
+        "field": "session",
+        "code": "recent_sign_in_required"
+      }
+    ]
+  }
+}

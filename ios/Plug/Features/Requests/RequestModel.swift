@@ -17,7 +17,9 @@ final class RequestModel: ObservableObject {
     private var draftError = false
     private var draftRevision = 0
     private var submittedDraftRevision: Int?
-    var openAnswer = false
+    @Published var openAnswer = false
+    /// One short message for Home to show.
+    @Published var notice: String?
     /// Set by the Places tab: the Ask screen sends the current text through its own ask() once.
     @Published var pendingSubmit = false
 
@@ -46,7 +48,14 @@ final class RequestModel: ObservableObject {
 
     var askedText: String { request?.text ?? placeQuestion?.text ?? text }
 
+    /// Nobody settled how the job went in time. The server still calls the request confirmed.
+    var notVerified: Bool {
+        guard let request, request.status == .confirmed else { return false }
+        return offers.first { $0.offerId == request.reservation?.offerId }?.answersClosed(at: now()) == true
+    }
+
     var statusTitle: String {
+        if askExpired { return "Expired" }
         if askQuestion != nil || request?.clarification != nil { return "Needs your answer" }
         if let placeQuestion {
             switch placeQuestion.status {
@@ -56,7 +65,7 @@ final class RequestModel: ObservableObject {
             }
         }
         switch request?.status {
-        case .confirmed: return "Booking confirmed"
+        case .confirmed: return notVerified ? "Not verified" : "Booking confirmed"
         case .completed: return "Completed"
         case .userSelected: return "Waiting for confirmation"
         case .ranked: return offers.isEmpty ? "Review request" : "Review offers"
@@ -72,6 +81,10 @@ final class RequestModel: ObservableObject {
     @Published private(set) var askId: String?
     @Published private(set) var placeQuestion: PlaceQuestion?
     @Published private(set) var askQuestion: ServiceRequest.Clarification?
+    /// The ask-type question was not answered in time, so its choices are never shown again.
+    @Published private(set) var askExpired = false
+    /// Contract 0.16.0: counted from the server's created_at. The server still decides every answer.
+    static let askAnswerWindow: TimeInterval = 30 * 60
     var hasAsk: Bool { request != nil || placeQuestion != nil || askQuestion != nil }
     var hasActiveAsk: Bool { request?.status.canCancel == true || placeQuestion?.status == .asking }
     @Published private(set) var offers: [ServiceOffer] = []
@@ -80,7 +93,18 @@ final class RequestModel: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var isCached = false
     @Published private(set) var refreshedAt: Date?
+    /// No sending before this. Reading goes on unless the server limited reading too (readAfter).
     @Published private(set) var retryAfter: Date?
+    private var readAfter: Date?
+    /// The message that goes with retryAfter.
+    private var pauseNotice: String?
+    /// The server ended a booking this screen was showing as confirmed.
+    @Published private(set) var bookingEnded = false
+    /// A limit on choosing can last days, so it never pauses reading or new asks.
+    @Published private(set) var chooseAfter: Date?
+    var choosePause: String? {
+        chooseAfter.flatMap { now() < $0 ? Self.pauseMessage(until: $0) : nil }
+    }
     /// The server answered select with 404: its provider_inbox flag is off, so choosing is hidden.
     @Published private(set) var bookingUnavailable = false
     @Published private(set) var requiresMemberUpgrade = false
@@ -101,9 +125,11 @@ final class RequestModel: ObservableObject {
     static let placePollSeconds = 5
     /// A ranked request can still gain offers from later waves: a gentle check, only while young.
     static let rankedPollSeconds = 15
+    static let bookingPollSeconds = 15
     static let rankedRefreshWindow: TimeInterval = 10 * 60
 
-    init(service: RequestServing, booking: CustomerBooking? = nil, now: @escaping () -> Date = Date.init,
+    /// `ask` reopens a row from Activity: its words show at once, and refresh() reads the rest.
+    init(service: RequestServing, booking: CustomerBooking? = nil, ask: AskSummary? = nil, now: @escaping () -> Date = Date.init,
          sleep: @escaping (Int) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
         self.service = service
         self.now = now
@@ -112,6 +138,11 @@ final class RequestModel: ObservableObject {
             request = booking.request
             offers = [booking.offer]
             isCached = true
+        }
+        if let ask {
+            askId = ask.askId
+            text = ask.text
+            askExpired = ask.askType == nil && ask.state == .expired
         }
     }
     deinit { polling?.cancel(); cooldown?.cancel() }
@@ -126,6 +157,9 @@ final class RequestModel: ObservableObject {
         return nil
     }
     var canRetry: Bool { retryAfter.map { now() >= $0 } ?? true }
+    var canRefresh: Bool { readAfter.map { now() >= $0 } ?? true }
+    /// Something the person sent is on its way; a background read is not.
+    var isSending: Bool { isWorking && operation == .mutation }
     var canCancel: Bool { !isCanceling && operation != .mutation && request?.status.canCancel == true }
 
     func submit(location: RequestLocation) async {
@@ -182,13 +216,21 @@ final class RequestModel: ObservableObject {
             let result = try await service.answerAsk(id, clarificationId: attempt.id, value: attempt.value, key: attempt.key)
             guard revision == token else { return }
             try await accept(result, token: token)
+        } catch let api as APIError where api.code == "conflict" && api.fieldCode == "not_awaiting_clarification" {
+            guard revision == token else { return }
+            isWorking = false
+            operation = nil
+            await refresh()
+            // Refused, yet the server still holds this question: it expired. Otherwise it was answered elsewhere.
+            if errorMessage == nil, askQuestion?.clarificationId == question.clarificationId { askExpired = true }
+            return
         } catch { fail(error, token: token) }
         finish(token)
     }
 
     func refresh() async {
-        if request == nil, let askId, !isWorking, canRetry {
-            let token = begin(operation: .read)
+        if request == nil, let askId, !isWorking, canRefresh {
+            let token = begin(operation: .read, keepCooldown: true)
             do {
                 let result = try await service.getAsk(askId)
                 guard revision == token else { return }
@@ -197,8 +239,8 @@ final class RequestModel: ObservableObject {
             finish(token)
             return
         }
-        guard !isWorking, canRetry, let request else { return }
-        let token = begin(operation: .read)
+        guard !isWorking, canRefresh, let request else { return }
+        let token = begin(operation: .read, keepCooldown: true)
         do {
             let result = try await service.get(request.requestId)
             guard revision == token else { return }
@@ -210,7 +252,8 @@ final class RequestModel: ObservableObject {
     /// Asks the offer's provider to confirm. Nothing is booked here: the server moves the request
     /// to user_selected with a pending reservation, and only the provider can confirm it.
     func select(_ offer: ServiceOffer) async {
-        guard !isWorking, canRetry, !bookingUnavailable, let request, request.status == .ranked,
+        // Like cancel(), a choice supersedes a background read, so a tap during one is never lost.
+        guard !isWorking || operation == .read, canRetry, choosePause == nil, !bookingUnavailable, let request, request.status == .ranked,
               offer.source != .seed, offers.contains(where: { $0.offerId == offer.offerId }) else { return }
         if selectAttempt?.offerId != offer.offerId { selectAttempt = (offer.offerId, UUID().uuidString) }
         guard let attempt = selectAttempt else { return }
@@ -220,6 +263,9 @@ final class RequestModel: ObservableObject {
             guard revision == token else { return }
             selectAttempt = nil
             try await accept(result, token: token)
+        } catch let api as APIError where api.code == "rate_limited" {
+            guard revision == token else { return }
+            chooseAfter = now().addingTimeInterval(TimeInterval(max(1, api.retryAfterSeconds ?? 60)))
         } catch let api as APIError where api.code == "not_found" {
             guard revision == token else { return }
             if api.fieldCode == "offer_not_found" || api.fieldCode == "expired" {
@@ -297,6 +343,16 @@ final class RequestModel: ObservableObject {
         resetComposer()
     }
 
+    /// The same words wait in the ask box for Send. A draft or a running ask is never touched.
+    func askAgain(_ words: String) {
+        guard !hasActiveAsk else {
+            notice = "Your ask is running. You can ask again when it ends."
+            return
+        }
+        if hasAsk || askExpired { startAgain() }
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { text = words }
+    }
+
     func prepareRetweak(text: String) {
         startAgain()
         guard !isWorking, !hasActiveAsk else { return }
@@ -320,6 +376,8 @@ final class RequestModel: ObservableObject {
         askId = nil
         placeQuestion = nil
         askQuestion = nil
+        askExpired = false
+        bookingEnded = false
         offers = []
         if retryAfter == nil { errorMessage = nil }
         isCached = false
@@ -338,7 +396,7 @@ final class RequestModel: ObservableObject {
                 cooldown?.cancel()
                 cooldown = nil
                 retryAfter = nil
-                if errorMessage?.hasPrefix("Too many requests.") == true { errorMessage = nil }
+                if errorMessage == pauseNotice { errorMessage = nil }
             }
             schedulePolling()
         }
@@ -358,7 +416,7 @@ final class RequestModel: ObservableObject {
             retryAfter = nil
         }
         draftError = false
-        if retryAfter == nil { errorMessage = nil }
+        errorMessage = retryAfter == nil ? nil : pauseNotice
         return revision
     }
     private func accept(_ result: AskResult, token: UUID, replacing: Bool = false) async throws {
@@ -369,6 +427,8 @@ final class RequestModel: ObservableObject {
             selectAttempt = nil
             answerAttempt = nil
         }
+        askExpired = result.clarification != nil && ((askExpired && askId == result.askId)
+            || now().timeIntervalSince(result.createdAt) >= Self.askAnswerWindow)
         askId = result.askId
         placeQuestion = result.placeQuestion
         askQuestion = result.clarification
@@ -379,6 +439,10 @@ final class RequestModel: ObservableObject {
     }
     private func accept(_ result: ServiceRequest, token: UUID) async throws {
         _ = try result.validated()
+        let held: [ServiceRequest.Status] = [.confirmed, .completed]
+        if request?.requestId != result.requestId || held.contains(result.status) { bookingEnded = false }
+        // The person's own cancellation has its own words.
+        else if request?.status == .confirmed, operation != .cancel { bookingEnded = true }
         if request?.requestId != result.requestId { offers = [] }
         request = result
         refreshedAt = now()
@@ -401,10 +465,21 @@ final class RequestModel: ObservableObject {
         isWorking = false
         isCanceling = false
         operation = nil
-        if errorMessage == nil { schedulePolling() }
+        schedulePolling()
+    }
+    private static func pauseMessage(until deadline: Date) -> String {
+        // Seconds matter for a short wait, the date for a long one.
+        let time = Calendar.current.isDateInToday(deadline) ? deadline.formatted(date: .omitted, time: .standard)
+            : moment(deadline, includeTimeZone: true)
+        return "Too many requests. Try again at \(time)."
     }
     private func schedulePolling() {
-        guard active, !isWorking, errorMessage == nil else { return }
+        polling?.cancel()
+        // A pause on sending alone does not stop reading. Any other failure does.
+        let readWait = readAfter.map { $0.timeIntervalSince(now()) } ?? 0
+        let onlySendingPaused = retryAfter.map { $0.timeIntervalSince(now()) > max(0, readWait)
+            && errorMessage == pauseNotice } ?? false
+        guard active, !isWorking, errorMessage == nil || onlySendingPaused else { return }
         let interval: Int
         if let request, [.waitForOffers, .awaitSupplierConfirmation].contains(request.nextAction),
            let serverInterval = request.pollAfterSeconds {
@@ -412,6 +487,9 @@ final class RequestModel: ObservableObject {
         } else if let request, request.nextAction == .chooseOffer,
                   now().timeIntervalSince(request.createdAt) < Self.rankedRefreshWindow {
             interval = Self.rankedPollSeconds
+        } else if request?.status == .confirmed {
+            // The other person can end a booking at any time.
+            interval = Self.bookingPollSeconds
         } else if request == nil, placeQuestion?.status == .asking {
             // Place questions carry no poll interval; check at the same cadence as requests.
             interval = Self.placePollSeconds
@@ -420,7 +498,7 @@ final class RequestModel: ObservableObject {
         let sleep = self.sleep
         polling = Task { [weak self] in
             do {
-                try await sleep(interval)
+                try await sleep(max(interval, Int(readWait.rounded(.up))))
                 try Task.checkCancellation()
                 guard let self, self.revision == token else { return }
                 // The next refresh owns a new task; it must not cancel its own caller.
@@ -440,17 +518,25 @@ final class RequestModel: ObservableObject {
         isCached = hasAsk
         if let api = error as? APIError {
             if api.code == "rate_limited" {
-                let delay = max(1, min(api.retryAfterSeconds ?? 60, 3600))
+                let delay = max(1, api.retryAfterSeconds ?? 60)
                 let deadline = now().addingTimeInterval(TimeInterval(delay))
+                if operation == .read { readAfter = deadline }
+                // A short limit never ends a longer one early.
+                if let paused = retryAfter, paused >= deadline {
+                    errorMessage = pauseNotice
+                    return
+                }
                 retryAfter = deadline
-                errorMessage = "Too many requests. Try again at \(deadline.formatted(date: .omitted, time: .standard))."
+                pauseNotice = operation == .mutation
+                    ? "PLUG couldn't take this right now. Nothing was sent. Try again later." : Self.pauseMessage(until: deadline)
+                errorMessage = pauseNotice
                 cooldown?.cancel()
                 let sleep = self.sleep
                 cooldown = Task { [weak self] in
                     do { try await sleep(delay) } catch { return }
                     guard !Task.isCancelled, let self, self.retryAfter == deadline else { return }
                     self.retryAfter = nil
-                    if self.errorMessage?.hasPrefix("Too many requests.") == true {
+                    if self.errorMessage == self.pauseNotice {
                         self.errorMessage = nil
                     }
                     self.schedulePolling()
@@ -474,10 +560,13 @@ final class RequestModel: ObservableObject {
                 cooldown = nil
                 retryAfter = nil
                 // A revoked or switched account must never keep displaying the previous account's snapshot.
+                // Without an ask the text is an unsent draft, which stays.
+                if hasAsk || askId != nil { text = "" }
                 request = nil
                 askId = nil
                 placeQuestion = nil
                 askQuestion = nil
+                askExpired = false
                 offers = []
                 isCached = false
                 errorMessage = "Your session ended. Sign in again to continue."
@@ -489,6 +578,7 @@ final class RequestModel: ObservableObject {
                 askId = nil
                 placeQuestion = nil
                 askQuestion = nil
+                askExpired = false
                 offers = []
                 isCached = false
                 // A background or pull refresh of an ask the server dropped is not the user's doing: clear it quietly.
@@ -504,7 +594,8 @@ final class RequestModel: ObservableObject {
         } else {
             errorMessage = creating
                 ? "Unable to connect. Your input is kept here. Retry the same request safely when you are online."
-                : "Unable to connect. Showing the last server update. Refresh when you are online."
+                : hasAsk ? "Unable to connect. Showing the last server update. Refresh when you are online."
+                : "Unable to connect. Try again when you are online."
         }
     }
 }

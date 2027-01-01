@@ -1,4 +1,6 @@
+import Combine
 import Foundation
+import GoogleSignIn
 import OSLog
 
 /// One view model for the whole sign-in flow, owning exactly one state enum.
@@ -9,6 +11,8 @@ import OSLog
 @MainActor
 final class AuthenticationModel: ObservableObject {
     @Published private(set) var state: AuthenticationState = .signedOut
+    /// True after a deletion, until the sign-in page has shown it once.
+    @Published private(set) var accountDeleted = false
 
     var isWorking: Bool {
         if case .working = state { return true }
@@ -19,6 +23,8 @@ final class AuthenticationModel: ObservableObject {
     let sessions: SessionStore
     private let consentVersion: String
     private let defaults: UserDefaults
+    private var observers: [AnyCancellable] = []
+    private var rechecking = false
     private let log = Logger(subsystem: "app.plug", category: "Authentication")
 
     init(client: APIClient, sessions: SessionStore, consentVersion: String = PlugConsent.version,
@@ -28,6 +34,51 @@ final class AuthenticationModel: ObservableObject {
         self.consentVersion = consentVersion
         self.defaults = defaults
         defaults.removeObject(forKey: SavedPlace.sharedKey)
+        observers = [
+            NotificationCenter.default.publisher(for: Self.sessionDoubted).sink { [weak self] _ in
+                Task { await self?.recheckSession() }
+            },
+            NotificationCenter.default.publisher(for: Self.signInWanted).sink { [weak self] _ in
+                Task { @MainActor in self?.startOver() }
+            }
+        ]
+    }
+
+    // MARK: Signals from the signed-in screens
+
+    /// A call was refused because the session ended or newer terms are waiting.
+    nonisolated static let sessionDoubted = Notification.Name("plug.session.doubted")
+    /// A guest chose to create an account or sign in, outside Profile.
+    nonisolated static let signInWanted = Notification.Name("plug.session.signInWanted")
+
+    /// Screens pass every refusal here; only the two that the sign-in flow answers are sent on.
+    nonisolated static func report(_ error: Error) {
+        guard let api = error as? APIError,
+              api.code == "unauthenticated" || api.fieldCode == "consent_required" else { return }
+        NotificationCenter.default.post(name: sessionDoubted, object: nil)
+    }
+
+    /// Asks the server about the session the screens use. A late refusal of a session that was
+    /// refreshed or replaced since signs nobody out, and neither does a lost connection.
+    func recheckSession() async {
+        guard case .signedIn(let shown) = state, !rechecking else { return }
+        rechecking = true
+        defer { rechecking = false }
+        var asked: String?
+        do {
+            let accessToken = try await sessions.validAccessToken()
+            asked = accessToken
+            let me: Me = try await client.send(Endpoint.get("v1/me", accessToken: accessToken), as: Me.self)
+            let session = try await sessions.update(account: me.account, consent: me.consent, ifAccessToken: accessToken)
+            guard case .signedIn(let now) = state, now.account.userId == shown.account.userId else { return }
+            if let session { show(session) } else { state = .signedOut }
+        } catch let error as APIError where error.code == "unauthenticated" {
+            let held = await sessions.current()
+            guard held == nil || held?.accessToken == asked,
+                  case .signedIn(let now) = state, now.account.userId == shown.account.userId else { return }
+            state = .signedOut
+            await sessions.forget()
+        } catch { /* The screen that was refused keeps its own message. */ }
     }
 
     /// Called at launch. A session restored from the Keychain is proved against the server
@@ -42,11 +93,12 @@ final class AuthenticationModel: ObservableObject {
         do {
             let accessToken = try await sessions.validAccessToken()
             let me: Me = try await client.send(Endpoint.get("v1/me", accessToken: accessToken), as: Me.self)
-            guard let session = await sessions.current() else {
+            guard let session = try await sessions.update(account: me.account, consent: me.consent,
+                                                          ifAccessToken: accessToken) else {
                 state = .signedOut
                 return
             }
-            try await adopt(session.updating(account: me.account, consent: me.consent))
+            show(session)
         } catch {
             await handleRestoreFailure(error)
         }
@@ -85,6 +137,39 @@ final class AuthenticationModel: ObservableObject {
 
     func providerFailed(_ message: String) {
         state = .failed(message: message, canRetry: true)
+    }
+
+    /// One Google attempt. The two closures are the Google SDK, so the order here can be tested:
+    /// the SDK keeps its own tokens, and they are dropped before PLUG is called.
+    func continueWithGoogle(viaEmail: Bool = false, creatingAccount: Bool? = nil,
+                            identityToken: @MainActor (_ hashedNonce: String) async throws -> String?,
+                            forgetGoogle: @MainActor () -> Void) async {
+        let nonce = SignInNonce()
+        let token: String?
+        do {
+            defer { forgetGoogle() }
+            token = try await identityToken(nonce.hashed)
+        } catch {
+            googleFailed(error)
+            return
+        }
+        guard let token else {
+            providerFailed("Google did not complete sign-in. Please try again.")
+            return
+        }
+        await signInWithGoogle(identityToken: token, nonce: nonce.raw, viaEmail: viaEmail, creatingAccount: creatingAccount)
+    }
+
+    /// The type carries the error domain. The number alone does not: AppAuth's network error is
+    /// also -5, and reading that as a cancel made a dropped connection look like nothing happened.
+    private func googleFailed(_ error: Error) {
+        if (error as? GIDSignInError)?.code == .canceled { return }
+        let cause = (error as NSError).userInfo[NSUnderlyingErrorKey] as? Error ?? error
+        if let network = cause as? URLError, isOffline(network) {
+            state = .offline(retryPreserved: false)
+        } else {
+            providerFailed("Google sign-in could not finish. Please try again.")
+        }
     }
 
     func signInWithGoogle(identityToken: String, nonce: String, viaEmail: Bool = false, creatingAccount: Bool? = nil) async {
@@ -145,6 +230,7 @@ final class AuthenticationModel: ObservableObject {
                 as: Session.self)
             try await adopt(session)
             UserDefaults.standard.set("phone", forKey: "lastAuthMethod")
+            await sessions.revokeEndedSessions()
         } catch let error as APIError where error.code == "validation_failed" {
             // The server said which problem it is. The screen says so too, rather than
             // showing one message for two situations the person can act on differently.
@@ -166,18 +252,21 @@ final class AuthenticationModel: ObservableObject {
                 try Endpoint.post("v1/me/consent", body: ConsentVersionBody(version: consentVersion),
                                   accessToken: accessToken),
                 as: Consent.self)
-            guard let session = await sessions.current() else { throw APIError.signedOut() }
-            try await adopt(session.updating(account: session.account, consent: consent))
+            let session = try await sessions.update(consent: consent, ifAccessToken: accessToken)
+            // Signing out while this was in flight has already chosen the screen.
+            guard case .consentRequired = state else { return }
+            if let session { show(session) } else { state = .signedOut }
         } catch {
+            guard case .consentRequired = state else { return }
             state = mapped(error, retryPreserved: false)
         }
     }
 
     func signOut() async {
-        let userId = shownUserId
-        await sessions.signOut()
-        eraseSavedPlaces(of: userId)
+        // The phone first: the server call can take many seconds on a poor connection.
+        eraseSavedPlaces(of: shownUserId)
         state = .signedOut
+        await sessions.signOut()
     }
 
     func deleteAccount() async throws {
@@ -186,8 +275,16 @@ final class AuthenticationModel: ObservableObject {
         try await client.sendExpectingNoContent(Endpoint.delete("v1/me", accessToken: accessToken))
         await sessions.forget()
         eraseSavedPlaces(of: userId)
+        if let userId {
+            await sessions.erase(account: BlockHistory.key(for: userId))
+            UserDefaultsAlertStateStore(defaults: defaults).erase(for: userId)
+        }
+        if let userId { defaults.removeObject(forKey: LiveCheckRecovery.key(for: userId, in: client.environment)) }
+        accountDeleted = true
         state = .signedOut
     }
+
+    func dismissAccountDeleted() { accountDeleted = false }
 
     /// Read from the screen's state, because the store may already have dropped an expired session.
     private var shownUserId: String? {
@@ -233,6 +330,7 @@ final class AuthenticationModel: ObservableObject {
             case .guest: UserDefaults.standard.set("guest", forKey: "lastAuthMethod")
             default: break
             }
+            await sessions.revokeEndedSessions()
         } catch {
             state = mapped(error, retryPreserved: false)
         }
@@ -240,6 +338,10 @@ final class AuthenticationModel: ObservableObject {
 
     private func adopt(_ session: Session) async throws {
         try await sessions.adopt(session)
+        show(session)
+    }
+
+    private func show(_ session: Session) {
         // Only this account's list may stay on the phone. A guest upgrade keeps its user ID, so it keeps its list.
         let ownKey = SavedPlace.key(for: session.account.userId)
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(SavedPlace.sharedKey) && key != ownKey {
@@ -325,5 +427,5 @@ final class AuthenticationModel: ObservableObject {
 /// with every sign-in, and the server refuses a version it has not published — so this
 /// constant and the server's `plug.identity.consent-version` move together or not at all.
 enum PlugConsent {
-    static let version = "2026-12-28"
+    static let version = "2026-12-29"
 }

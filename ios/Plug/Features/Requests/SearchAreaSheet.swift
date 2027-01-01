@@ -9,6 +9,7 @@ struct SearchAreaSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var placeName = ""
     @State private var savedNotice: String?
+    @State private var removing: SavedPlace?
 
     var body: some View {
         NavigationStack {
@@ -36,7 +37,7 @@ struct SearchAreaSheet: View {
 
                     PlugDivider()
 
-                    VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+                    VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
                         Text("Enter an address, city, or ZIP").plugText(.title3)
                         AddressAutocompleteField(title: "Street address, city, or ZIP",
                                                  location: location,
@@ -99,7 +100,7 @@ struct SearchAreaSheet: View {
                                     }
                                     .buttonStyle(.plain)
                                     Button {
-                                        location.removeSavedPlace(place.id)
+                                        removing = place
                                     } label: {
                                         Image(systemName: "trash")
                                             .foregroundStyle(PlugTokens.Color.ink600)
@@ -122,6 +123,11 @@ struct SearchAreaSheet: View {
             .toolbarBackground(PlugTokens.Color.paper, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .modifier(FlatToolbarButton(label: "Close", showsTitle: true, placement: .confirmationAction) { dismiss() })
+            .alert("Remove \(removing?.name ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                   presenting: removing) { place in
+                Button("Remove", role: .destructive) { location.removeSavedPlace(place.id) }
+                Button("Cancel", role: .cancel) {}
+            }
         }
         .presentationDetents([.large])
         .presentationBackground(PlugTokens.Color.paper)

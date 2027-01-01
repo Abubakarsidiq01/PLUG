@@ -12,13 +12,32 @@ struct OfferServiceCard: View {
     var onOpen: () -> Void = {}
     let onProviderChange: (ProviderProfile) -> Void
     @State private var showingProvider = false
+    @State private var checking = false
+    @State private var loadFailed = false
     @StateObject private var location = RequestLocationModel()
 
+    /// A blank form saves over a profile this phone could not read, so it opens only once the server
+    /// has said there is none.
+    private func open() async {
+        loadFailed = false
+        if provider == nil, !isGuest {
+            checking = true
+            defer { checking = false }
+            do {
+                if let saved = try await service.providerProfile() { onProviderChange(saved) }
+            } catch {
+                loadFailed = true
+                return
+            }
+        }
+        showingProvider = true
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-            HStack(spacing: PlugTokens.Space.s3) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
+            HStack(spacing: PlugTokens.Space.s4) {
                 SymbolTile(name: "briefcase.fill", size: 48)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 0) {
                     Text(provider == nil ? "Offer a service" : "Your services")
                         .plugText(.title3)
                         .foregroundStyle(PlugTokens.Color.ink900)
@@ -31,11 +50,17 @@ struct OfferServiceCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            if loadFailed {
+                Text("Couldn’t load your services. Check your connection and try again.")
+                    .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.alert600)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Button(provider == nil ? "Get started" : "Manage your services") {
                 onOpen()
-                showingProvider = true
+                Task { await open() }
             }
             .buttonStyle(FlowActionStyle(primary: false))
+            .disabled(checking)
             .accessibilityIdentifier(actionIdentifier)
         }
         .plugCard()
@@ -98,12 +123,24 @@ struct ProviderOnboardingView: View {
                     providerSummary
                     if isGuest {
                         PlugNotice(title: "Sign in required to receive requests",
-                                   message: "Guest accounts can browse and ask, but offering a service requires a verified account. Open Profile to sign in.")
+                                   message: "Guest accounts can browse and ask, but offering a service requires a verified account.")
                             .accessibilityIdentifier("provider-guest-notice")
-                    }
+                        caption("Guest activity is not merged into an existing account.")
+                        Button("Create account or sign in") {
+                            dismiss()
+                            NotificationCenter.default.post(name: AuthenticationModel.signInWanted, object: nil)
+                        }
+                        .buttonStyle(FlowActionStyle(primary: true))
+                        .accessibilityIdentifier("provider-guest-sign-in")
+                    } else {
                     if let inboxAvailable {
                         caption(inboxAvailable ? "Requests that match these settings arrive in your Inbox."
                                 : "Your settings are saved for matching. Inbox delivery and booking are not available yet.")
+                    }
+                    // The server never sends the work location back, so an edit starts without one.
+                    if current != nil, location.location == nil {
+                        PlugNotice(message: "Choose a work location to save your services. PLUG doesn’t keep your work location on this phone. Choose it again before you save.")
+                            .accessibilityIdentifier("provider-location-needed")
                     }
                     describeStep.marketCard()
                     if !proposed.isEmpty || !unmatched.isEmpty || !ownSkills.isEmpty { skillsStep }
@@ -128,11 +165,12 @@ struct ProviderOnboardingView: View {
                     if hasSkills {
                         saveControls
                     }
+                    }
                 }
                 .foregroundStyle(PlugTokens.Color.ink900)
                 .disabled(isWorking)
                 .frame(maxWidth: PlugTokens.Layout.measure, alignment: .leading).frame(maxWidth: .infinity)
-                .padding(.horizontal, PlugTokens.Space.s4).padding(.vertical, PlugTokens.Space.s6)
+                .padding(.horizontal, PlugTokens.Space.s6).padding(.top, PlugTokens.Space.s6).padding(.bottom, PlugTokens.Space.s8)
             }
             .scrollDismissesKeyboard(.interactively)
             .background(PlugTokens.Color.paper)
@@ -143,8 +181,8 @@ struct ProviderOnboardingView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(PlugTokens.Color.paper, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
+            .modifier(FlatToolbarButton(label: "Cancel", showsTitle: true, placement: .cancellationAction, disabled: isWorking) { dismiss() })
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.fontWeight(.semibold).disabled(isWorking) }
                 ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { describing = false } }
             }
         }
@@ -166,8 +204,8 @@ struct ProviderOnboardingView: View {
     }
 
     private var providerSummary: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 14) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
+            HStack(spacing: PlugTokens.Space.s4) {
                 SymbolTile(name: "briefcase.fill", size: 52)
                 Text(current == nil ? "Get local work" : "Your services")
                     .plugText(.display)
@@ -175,13 +213,13 @@ struct ProviderOnboardingView: View {
             }
             if hasSkills {
                 let count = chosen.count + ownSkills.count
-                PlugFlowLayout(spacing: 14) {
+                PlugFlowLayout(spacing: PlugTokens.Space.s4) {
                     Label(count == 1 ? "1 skill" : "\(count) skills", systemImage: "checkmark.seal")
                     Label(distance(selectedRadius), systemImage: "location")
                     if current != nil {
                         Label(accepting ? "Accepting work" : "Paused", systemImage: accepting ? "bell" : "bell.slash")
                     }
-                }.font(.subheadline.weight(.medium)).foregroundStyle(PlugTokens.Color.brandGreen)
+                }.plugText(.label).foregroundStyle(PlugTokens.Color.brandGreen)
             } else {
                 caption("Add a skill, then choose your travel distance and working hours.")
             }
@@ -192,7 +230,7 @@ struct ProviderOnboardingView: View {
         DisclosureGroup(isExpanded: $showingBusiness) {
             businessStep.padding(.top, PlugTokens.Space.s4)
         } label: {
-            HStack(spacing: PlugTokens.Space.s3) {
+            HStack(spacing: PlugTokens.Space.s4) {
                 BusinessPortrait(name: optional(businessName) ?? "Your business", photo: photo, size: PlugTokens.Layout.portraitMedium)
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
                     Text("Business profile").plugText(.title3)
@@ -219,6 +257,7 @@ struct ProviderOnboardingView: View {
         caption(inboxAvailable.map { $0 ? "Private test. You can reply to matching requests from your Inbox."
                 : "Private test. Your settings are saved for matching. Inbox delivery and booking are not available yet." }
                 ?? "Private test. Your settings are saved for matching.")
+        caption("PLUG can't always alert you in time. Open Inbox often. Each request has a short reply deadline.")
     }
 
     // MARK: Steps
@@ -312,7 +351,7 @@ struct ProviderOnboardingView: View {
     }
 
     private var describeStep: some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
             Text(hasSkills ? "Add another skill" : "What do you do?").plugText(.title).foregroundStyle(PlugTokens.Color.ink900)
             ZStack(alignment: .topLeading) {
                 // Wraps at large sizes and meets the contrast floor, unlike the system placeholder.
@@ -324,7 +363,7 @@ struct ProviderOnboardingView: View {
                 TextField("", text: $description, axis: .vertical)
                     .plugText(.body).lineLimit(2...5).focused($describing)
             }
-                .padding(PlugTokens.Space.s3)
+                .padding(PlugTokens.Space.s4)
                 .frame(minHeight: PlugTokens.minTouchTarget)
                 .background(PlugTokens.Color.card, in: RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous)
@@ -361,7 +400,7 @@ struct ProviderOnboardingView: View {
     }
 
     private var skillsStep: some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
             Text("Your skills").plugText(.title).foregroundStyle(PlugTokens.Color.ink900)
             if !proposed.isEmpty {
                 Text("Keep the skills you offer. Tap to remove any others.")
@@ -382,7 +421,7 @@ struct ProviderOnboardingView: View {
 
     /// Direct entries and suggestion candidates. The server resolves listed skills on save.
     private var ownSkillsSection: some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
             if !proposed.isEmpty && !ownSkillCandidates.isEmpty {
                 PlugDivider()
                 Text("Added by you").plugText(.title3).foregroundStyle(PlugTokens.Color.ink900)
@@ -426,7 +465,7 @@ struct ProviderOnboardingView: View {
     }
 
     private var radiusStep: some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
             Label("Travel distance", systemImage: "location").plugText(.title).foregroundStyle(PlugTokens.Color.ink900)
             PlugFlowLayout {
                 ForEach(Radius.allCases) { option in
@@ -442,7 +481,7 @@ struct ProviderOnboardingView: View {
     }
 
     private var availabilityStep: some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
             Label("Working hours", systemImage: "calendar").plugText(.title).foregroundStyle(PlugTokens.Color.ink900)
             PlugFlowLayout {
                 ForEach([AvailabilityWindow.Days.weekdays, .weekends, .everyDay], id: \.self) { option in
@@ -468,7 +507,7 @@ struct ProviderOnboardingView: View {
     }
 
     private var licenceStep: some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
             Text("Licence").plugText(.title3).foregroundStyle(PlugTokens.Color.ink900)
             Text("\(licensedNames.isEmpty ? "This work" : licensedNames) needs a licence. Licensed requests are matched only to providers who give one.")
                 .plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600)
@@ -494,7 +533,7 @@ struct ProviderOnboardingView: View {
     }
 
     private var baseStep: some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
             Label("Work location", systemImage: "mappin.and.ellipse").plugText(.title).foregroundStyle(PlugTokens.Color.ink900)
             if let label = location.label, location.location != nil {
                 valueRow("Base", label, last: true)
@@ -511,7 +550,7 @@ struct ProviderOnboardingView: View {
                 Text(error).plugText(.bodySmall).foregroundStyle(PlugTokens.Color.alert600)
             }
             DisclosureGroup("Or enter an address", isExpanded: $showManualAddress) {
-                VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+                VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
                     AddressAutocompleteField(title: "Street address and city",
                                              location: location,
                                              fieldIdentifier: "provider-address-field")
@@ -612,6 +651,7 @@ struct ProviderOnboardingView: View {
     private func message(for error: Error, saving: Bool) -> String {
         if let api = error as? APIError {
             switch api.code {
+            case _ where api.fieldCode == "consent_required": return api.message
             case "restricted_intent": return "PLUG cannot route that kind of work. Nothing was saved."
             case "validation_failed" where api.fieldCode == "licence_required": return "Add your licence number for licensed work."
             case "validation_failed": return api.message
@@ -709,7 +749,7 @@ struct SkillKey: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous)
         Text(title).plugText(.bodySmall).fontWeight(.medium).foregroundStyle(PlugTokens.Color.ink900)
-            .padding(.horizontal, PlugTokens.Space.s3).frame(minHeight: PlugTokens.minTouchTarget - 8)
+            .padding(.horizontal, PlugTokens.Space.s4).frame(minHeight: PlugTokens.minTouchTarget - 8)
             .background(fill, in: shape)
             .overlay { if fill != PlugTokens.Color.sunk { shape.strokeBorder(PlugTokens.Color.rule200, lineWidth: PlugShape.rule) } }
     }

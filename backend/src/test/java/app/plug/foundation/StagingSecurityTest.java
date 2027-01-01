@@ -33,6 +33,8 @@ import org.springframework.test.web.servlet.MockMvc;
 class StagingSecurityTest {
     @Autowired MockMvc mvc;
     @MockitoBean JwtDecoder decoder;
+    // The real check refuses staging with requests-v2 off, which is the only way to reach this chain.
+    @MockitoBean EnvironmentSafetyCheck startCheck;
     private static final String INPUT = """
             {"query":"Barber","location":{"latitude":32,"longitude":-92}}
             """;
