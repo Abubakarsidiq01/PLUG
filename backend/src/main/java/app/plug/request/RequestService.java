@@ -620,8 +620,9 @@ public class RequestService implements app.plug.identity.LiveWork {
             endReservation(id, (String) pending.get("id"), (String) pending.get("offer_id"), "released", now);
         }
     }
-    /// Contract 0.7.1 getProviderInbox: open items first, then the last seven days, newest first, at
-    /// most 50. Only the caller's own matches; a caller with no provider profile is 404.
+    /// Contract 0.7.1 getProviderInbox: open items first, then the caller's own bookings until seven
+    /// days after the job (an offer can be for a week ahead), completed ones after the others, then the last
+    /// seven days; newest first, at most 50. Only the caller's own matches; a caller with no provider profile is 404.
     RequestPayloads.ProviderInbox inbox(PlugPrincipal caller) {
         requireCaller(caller);
         limit(limiter, "inbox:" + caller.userId(), 30);
@@ -632,15 +633,20 @@ public class RequestService implements app.plug.identity.LiveWork {
             if (jdbc.queryForObject("SELECT count(*) FROM provider_profiles WHERE user_id=?", Integer.class, caller.userId()) == 0) {
                 throw ApiException.notFound("You have not offered a service yet.");
             }
+            Timestamp weekAgo = time(now.minus(Duration.ofDays(7)));
             // Rank before limiting so an older open match cannot be displaced by a closed one.
             var items = jdbc.query(INBOX_SELECT + """
-                    WHERE m.provider_id=? AND NOT m.safety_closed AND m.notified_at>?
-                    ORDER BY (m.replied_at IS NULL AND m.notified_at>?
+                    WHERE m.provider_id=? AND NOT m.safety_closed AND (m.notified_at>? OR m.request_id IN (
+                        SELECT b.request_id FROM request_reservations b JOIN request_offers job ON job.id=b.offer_id
+                        WHERE b.provider_id=? AND b.status IN ('pending','confirmed') AND job.available_at>?))
+                    ORDER BY CASE WHEN m.replied_at IS NULL AND m.notified_at>?
                         AND r.status IN ('submitted','routed','awaiting_responses','ranked')
-                        AND o.id IS NULL AND v.id IS NULL AND other.chosen IS NULL) DESC,
+                        AND o.id IS NULL AND v.id IS NULL AND other.chosen IS NULL THEN 0
+                        WHEN v.status IN ('pending','confirmed') AND o.available_at>?
+                        THEN CASE WHEN r.status='completed' THEN 2 ELSE 1 END ELSE 3 END,
                         m.notified_at DESC,m.match_id LIMIT 50
-                    """, (rs, row) -> inboxRow(rs, now), caller.userId(),
-                    time(now.minus(Duration.ofDays(7))), time(now.minus(REPLY_WINDOW)));
+                    """, (rs, row) -> inboxRow(rs, now), time(now), caller.userId(),
+                    weekAgo, caller.userId(), weekAgo, time(now.minus(REPLY_WINDOW)), weekAgo);
             return new RequestPayloads.ProviderInbox(items, MatchService.NOTIFICATIONS_PER_HOUR);
         });
     }
@@ -648,8 +654,9 @@ public class RequestService implements app.plug.identity.LiveWork {
     public static final Duration REPLY_WINDOW = Duration.ofMinutes(5);
     /// The provider's view of one match: never the asker's words, location or identity.
     RequestPayloads.InboxItem inboxItem(String provider, String matchId) {
+        Instant now = clock.instant();
         return jdbc.queryForObject(INBOX_SELECT + " WHERE m.match_id=? AND m.provider_id=?",
-                (rs, row) -> inboxRow(rs, clock.instant()), matchId, provider);
+                (rs, row) -> inboxRow(rs, now), time(now), matchId, provider);
     }
 
     private static RequestPayloads.InboxItem inboxRow(ResultSet rs, Instant now) throws SQLException {
@@ -694,7 +701,7 @@ public class RequestService implements app.plug.identity.LiveWork {
         return new RequestPayloads.InboxItem(rs.getString("match_id"), requestId, status, rs.getString("match_service"),
                 List.of((String[]) rs.getArray("skill_tags").getArray()), (Integer) rs.getObject("budget_cents"),
                 rs.getString("match_currency"), instant(rs, "needed_by"), roundedDistance(rs.getInt("distance_m")),
-                respondBy, notifiedAt, offer, reservation);
+                respondBy, notifiedAt, offer, reservation, rs.getBoolean("not_verified") ? true : null);
     }
     /// MatchStatus for a provider who neither offered nor replied (contract 0.7.1).
     private static String silentStatus(Instant chosen, String request, Instant updatedAt, Instant expiresAt,
@@ -1072,17 +1079,21 @@ public class RequestService implements app.plug.identity.LiveWork {
 
     // At most one row per match. A reservation pins the original offer even after withdrawal.
     // Only the time of another provider's selection may affect the silent-match status.
+    /// Binds now first.
     private static final String INBOX_SELECT = """
             SELECT m.match_id,m.request_id,m.distance_m,m.notified_at,m.declined_at,r.status,r.updated_at,r.expires_at AS request_expires_at,
                    c.service_name AS match_service,c.skill_tags,c.budget_cents,c.currency AS match_currency,c.needed_by,
                    v.id AS reservation_id,v.offer_id,v.status AS reservation_status,v.booking_ref,v.confirm_by,
                    v.confirmed_at,v.ended_at,v.created_at,other.chosen,
+                   (r.status='confirmed' AND v.status='confirmed' AND\s""" + NOT_VERIFIED + """
+            ) AS not_verified,
             """ + OFFER_FIELDS + """
              FROM request_matches m
              JOIN requests r ON r.id=m.request_id
              JOIN request_constraints c ON c.request_id=m.request_id
              LEFT JOIN LATERAL (
-                 SELECT id,offer_id,status,booking_ref,confirm_by,confirmed_at,ended_at,created_at
+                 SELECT id,offer_id,status,booking_ref,confirm_by,confirmed_at,ended_at,created_at,outcome_required,
+                        customer_outcome,customer_outcome_at,provider_outcome,provider_outcome_at
                  FROM request_reservations WHERE request_id=m.request_id AND provider_id=m.provider_id
                  ORDER BY created_at DESC,id DESC LIMIT 1
              ) v ON true

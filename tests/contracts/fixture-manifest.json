@@ -1660,6 +1660,12 @@
       "error_code": "validation_failed"
     },
     {
+      "file": "fixtures/providers.inbox/not-verified.json",
+      "method": "get",
+      "path": "/v1/providers/me/inbox",
+      "status": 200
+    },
+    {
       "file": "fixtures/providers.inbox/success.json",
       "method": "get",
       "path": "/v1/providers/me/inbox",

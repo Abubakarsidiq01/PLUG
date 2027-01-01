@@ -1155,7 +1155,7 @@ export interface paths {
         };
         /**
          * Requests matched to the caller as a provider, newest first
-         * @description P3.S10. Only requests this provider was matched and notified for (inside their own skills, radius, availability and the per-hour notification cap). Each item carries what a provider needs to decide and nothing about the asker: no text, no coordinates, no identity. Open items first, then the last seven days. At most 50 items; there is no paging because notification is capped. A caller with no provider profile is 404.
+         * @description P3.S10. Only requests this provider was matched and notified for (inside their own skills, radius, availability and the per-hour notification cap). Each item carries what a provider needs to decide and nothing about the asker: no text, no coordinates, no identity. Open items first, then the last seven days. At most 50 items; there is no paging because notification is capped. From 0.18.0, this provider's pending and confirmed bookings come right after the open items and stay until seven days after the job's `available_at`, however long ago they were notified; completed jobs stay as long and come after the other bookings. A caller with no provider profile is 404.
          */
         get: operations["getProviderInbox"];
         put?: never;
@@ -2972,6 +2972,8 @@ export interface components {
             offer?: components["schemas"]["Offer"];
             /** @description Present once the asker selected this provider's offer. */
             reservation?: components["schemas"]["Reservation"];
+            /** @description 0.18.0. Present and true only when this provider's confirmed booking closed as not verified (see POST /v1/requests/{request_id}/outcome); omitted otherwise. `status` stays `confirmed`. It disappears if the job completes later. Set by the server; the client never works it out from times. */
+            not_verified?: boolean;
         };
         /**
          * @description open — waiting for this provider; offered — their offer is live; declined — they said no (a reply, never a penalty); expired — respond_by passed with no reply (silence); selected — the asker chose their offer and is waiting for confirmation; confirmed — they confirmed; not_chosen — the asker chose someone else or their offer expired; closed — the request was canceled or expired before they answered (not silence). 0.7.1, decided by the owner on 2026-11-17: when this provider's reservation times out the match is not_chosen; when the asker cancels it the match is closed, and the item still carries the canceled reservation.

@@ -74,7 +74,11 @@ class BookingOutcomeTest {
     @Autowired PlatformTransactionManager transactions;
     private final List<String> users = new ArrayList<>();
 
-    @BeforeEach void reset() { CLOCK.now = START; }
+    @BeforeEach void reset() {
+        CLOCK.now = START;
+        // Every call here comes from one address, so the tests would share its per-minute limit.
+        jdbc.update("DELETE FROM rate_windows");
+    }
 
     @AfterEach void cleanup() {
         new TransactionTemplate(transactions).executeWithoutResult(ignored -> {
@@ -428,6 +432,32 @@ class BookingOutcomeTest {
                 jdbc.update("DELETE FROM suppliers WHERE id=?", supplier);
                 jdbc.update("DELETE FROM places WHERE id=?", supplier.replace("sup_", "plc_"));
             }
+        }
+    }
+
+    private JsonNode inboxItem(Caller provider) throws Exception {
+        var inbox = mapper.readTree(mvc.perform(get("/v1/providers/me/inbox").header("Authorization", "Bearer " + provider.token()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        app.plug.foundation.ContractSchemas.validate("ProviderInbox", inbox);
+        assertThat(inbox.path("items")).hasSize(1);
+        return inbox.path("items").get(0);
+    }
+
+    @Test
+    void theProvidersInboxSaysNotVerifiedOnlyOnceTheBookingClosed() throws Exception {
+        for (boolean claimed : new boolean[] {false, true}) {
+            CLOCK.now = START;
+            Caller provider = guest();
+            Booked booked = confirmedPortalBooking(guest(), provider);
+            CLOCK.now = DUE.minusSeconds(1);
+            if (claimed) submitOutcome(provider, booked.requestId(), "completed");
+            assertThat(inboxItem(provider).has("not_verified")).isFalse();
+            // A claim made in time is about to complete the job, so it is never shown as not verified.
+            CLOCK.now = DUE;
+            assertThat(inboxItem(provider).path("not_verified").asBoolean()).isEqualTo(!claimed);
+            service.workOnce();
+            assertThat(inboxItem(provider).path("not_verified").asBoolean()).isEqualTo(!claimed);
+            assertThat(inboxItem(provider).path("status").asText()).isEqualTo("confirmed");
         }
     }
 }
