@@ -39,8 +39,9 @@ class OtpRateLimiter {
     }
 
     void checkStart(String phoneHash, String addressPrefix) {
-        consume("otp:start:phone:" + phoneHash, PER_PHONE_MAX, PER_PHONE_WINDOW, addressPrefix);
+        // The address first: one that is over its own limit must not go on using up other people's numbers.
         consume("otp:start:address:" + addressPrefix, PER_ADDRESS_MAX, PER_ADDRESS_WINDOW, addressPrefix);
+        consume("otp:start:phone:" + phoneHash, PER_PHONE_MAX, PER_PHONE_WINDOW, addressPrefix);
     }
 
     // Paid texts only: one number cannot use up the spending cap by asking again every 15 minutes.

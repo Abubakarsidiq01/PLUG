@@ -60,11 +60,12 @@ export async function cookieBase(path: string) {
   return { httpOnly: true, secure: https || !isLoopback(hostname), sameSite: "strict" as const, path };
 }
 
-// The browser's address as this site's own ingress reported it, if it did. Only an address is
-// passed on; anything else is dropped.
+// The browser's address as this site's own ingress saw it: the last X-Forwarded-For entry. Anything
+// before it, and any other address header, can be written by the caller. Only an address is passed on.
+// shortcut: assumes exactly one proxy in front of this site; count hops if a second one is added.
 export async function clientAddress(): Promise<string | null> {
   const incoming = await headers();
-  const candidate = (incoming.get("x-forwarded-for")?.split(",")[0] ?? incoming.get("x-real-ip") ?? "").trim();
+  const candidate = (incoming.get("x-forwarded-for")?.split(",").at(-1) ?? "").trim();
   return /^[0-9A-Fa-f.:]{2,45}$/.test(candidate) ? candidate : null;
 }
 

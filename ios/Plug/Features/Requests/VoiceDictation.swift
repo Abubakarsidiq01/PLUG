@@ -11,6 +11,7 @@ final class VoiceDictation: ObservableObject {
     @Published private(set) var transcript = ""
     @Published private(set) var isListening = false
     @Published private(set) var message: String?
+    private(set) var needsPermission = false
     private let recognizer = SFSpeechRecognizer()
     private let engine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -22,16 +23,18 @@ final class VoiceDictation: ObservableObject {
 
     private func start() {
         message = nil
+        needsPermission = false
         SFSpeechRecognizer.requestAuthorization { status in
             Task { @MainActor in
                 guard status == .authorized else {
+                    self.needsPermission = true
                     self.message = "Voice needs speech recognition permission. You can type instead."
                     return
                 }
                 AVAudioApplication.requestRecordPermission { granted in
                     Task { @MainActor in
                         if granted { self.begin() }
-                        else { self.message = "Voice needs microphone permission. You can type instead." }
+                        else { self.needsPermission = true; self.message = "Voice needs microphone permission. You can type instead." }
                     }
                 }
             }

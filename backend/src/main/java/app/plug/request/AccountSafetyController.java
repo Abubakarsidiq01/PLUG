@@ -128,6 +128,7 @@ public class AccountSafetyController {
                 """;
         else if (subject.equals("scout_task") && ref.startsWith("tsk_")) query = """
                 SELECT c.requester FROM scout_tasks t JOIN live_checks c ON c.id=t.check_id WHERE t.id=? AND t.scout=?
+                AND c.requester IS NOT NULL
                 """;
         else if (List.of("interaction", "profile").contains(subject) && ref.startsWith("off_")) query = """
                 SELECT o.provider_id FROM request_offers o JOIN requests r ON r.id=o.request_id
@@ -211,13 +212,20 @@ public class AccountSafetyController {
                 || !List.of("unsafe","harassment","fraud","privacy","other").contains(category)
                 || detail != null && (detail.isBlank() || detail.indexOf(0) >= 0 || detail.codePointCount(0,detail.length()) > 500))
             throw ApiException.validation("body", "invalid", "Check the report category, reference and details.");
-        counterpart(caller.userId(), ref, subject);
+        // The eraser reads reports after locking these rows, so a report is seen by it or comes after a complete erase.
+        db.queryForList("""
+                SELECT r.id FROM requests r WHERE r.id IN (SELECT request_id FROM request_offers WHERE id=?
+                    UNION ALL SELECT request_id FROM request_matches WHERE match_id=?
+                    UNION ALL SELECT request_id FROM job_ratings WHERE id=?) FOR KEY SHARE
+                """, ref, ref, ref);
+        db.queryForList("SELECT id FROM live_checks WHERE id IN (SELECT check_id FROM scout_tasks WHERE id=?) FOR KEY SHARE", ref);
+        String about = counterpart(caller.userId(), ref, subject);
         var replay = requests.replay(caller, "safety_report", retry, body, ObjectNode.class);
         if (replay != null) return replay;
         requests.limit(requests.limiter, "reports:" + caller.userId(), 10);
         String id = "case_" + UUID.randomUUID();
-        db.update("INSERT INTO safety_reports(id,reporter,subject,reference_id,category,detail) VALUES(?,?,?,?,?,?)",
-                id, caller.userId(), subject, ref, category, detail);
+        db.update("INSERT INTO safety_reports(id,reporter,subject,reference_id,category,detail,subject_user)"
+                + " VALUES(?,?,?,?,?,?,?)", id, caller.userId(), subject, ref, category, detail, about);
         var receipt = mapper.createObjectNode().put("case_id", id).put("status", "received");
         audit(caller, "report.received", "safety_report", id, null, receipt);
         requests.remember(caller, "safety_report", retry, body, receipt);

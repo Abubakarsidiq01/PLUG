@@ -121,7 +121,7 @@ class AuditHardeningTest {
     private JsonNode rawGuest() throws Exception {
         JsonNode session = mapper.readTree(mvc.perform(post("/v1/auth/guest")
                 .with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
-                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-28\"}"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-29\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         users.add(session.at("/account/user_id").asText());
         return session;
@@ -339,6 +339,20 @@ class AuditHardeningTest {
                 .andExpect(status().isOk());
     }
 
+    @Test void aLongChatReturnsTheNewestHundredOldestFirst() throws Exception {
+        JsonNode customer = member();
+        Booking b = createConfirmedPortalBooking(customer, member(), "[\"barber\"]", "Barber under $50 today", 60);
+        // Messages 101 and 102 share a time, so only the id orders them.
+        jdbc.update("INSERT INTO booking_messages(id,request_id,sender_id,sender_role,kind,body,created_at)"
+                + " SELECT 'msg_'||lpad(n::text,3,'0')||'-'||?,?,?,'customer','text',n::text,?::timestamptz+least(n,101)*interval '1 second'"
+                + " FROM generate_series(1,102) n", UUID.randomUUID().toString(), b.requestId(), userId(customer), Timestamp.from(START));
+        JsonNode list = mapper.readTree(mvc.perform(get("/v1/requests/" + b.requestId() + "/messages")
+                .header("Authorization", bearer(customer))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        ContractSchemas.validate("BookingMessageList", list);
+        assertThat(list.findValuesAsText("body")).isEqualTo(
+                java.util.stream.IntStream.rangeClosed(3, 102).mapToObj(Integer::toString).toList());
+    }
+
     @Test void adminLicenceVerificationSetsAndChangingLicenceClearsIt() throws Exception {
         JsonNode provider = member();
         makeProvider(provider, "[\"electrical\"]", "LA-EL-999");
@@ -417,7 +431,7 @@ class AuditHardeningTest {
                 .andExpect(status().isOk());
     }
 
-    @Test void noShowCreatesSafetyReportAndPenalizesTrustScoreDecided() throws Exception {
+    @Test void noShowCreatesSafetyReportAndLeavesTheScoreAlone() throws Exception {
         JsonNode customer = member();
         JsonNode provider = member();
         Booking b = createConfirmedPortalBooking(customer, provider, "[\"barber\"]", "Barber under $50 today", 60);
@@ -431,8 +445,10 @@ class AuditHardeningTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"response\":\"no_show\"}"))
                 .andExpect(status().isOk());
 
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM score_history WHERE provider_id=? AND cause='no_show_detected'",
+                Integer.class, userId(provider))).isZero();
         assertThat(jdbc.queryForObject("SELECT no_show_penalized FROM request_reservations WHERE request_id=?",
-                Boolean.class, b.requestId())).isTrue();
+                Boolean.class, b.requestId())).isFalse();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM safety_reports WHERE reporter=?",
                 Integer.class, userId(customer))).isEqualTo(1);
     }
@@ -475,6 +491,40 @@ class AuditHardeningTest {
                 .with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"offer_id\":\"" + offer.path("offer_id").asText() + "\"}"))
-                .andExpect(status().isTooManyRequests());
+                .andExpect(status().isTooManyRequests())
+                // The oldest of the three was 3 days ago, so 27 days are left.
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.error.retry_after_seconds").value(27 * 86400 + 1));
+    }
+
+    @Test void aBlockEitherWayClosesTheChatAndHidesTheAddressButCancelStillWorks() throws Exception {
+        for (boolean customerBlocks : new boolean[] {true, false}) {
+            CLOCK.now = START;
+            JsonNode customer = member();
+            JsonNode provider = member();
+            Booking b = createConfirmedPortalBooking(customer, provider, "[\"barber\"]", "Barber under $50 today", 60);
+            String path = "/v1/requests/" + b.requestId() + "/messages";
+            message(customer, path).andExpect(status().isCreated());
+            String blocker = userId(customerBlocks ? customer : provider);
+            jdbc.update("INSERT INTO live_blocks(blocker,blocked) VALUES(?,?)", blocker, userId(customerBlocks ? provider : customer));
+            for (JsonNode who : new JsonNode[] {customer, provider}) {
+                var refused = mapper.readTree(message(who, path).andExpect(status().isConflict()).andReturn().getResponse().getContentAsString());
+                assertThat(refused.at("/error/details/0/code").asText()).isEqualTo("messages_closed");
+                mvc.perform(get(path).header("Authorization", bearer(who))).andExpect(status().isNotFound());
+            }
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM booking_messages WHERE request_id=?", Integer.class, b.requestId())).isEqualTo(1);
+            // The booking can be canceled until its slot and duration are over, not after.
+            CLOCK.now = b.slot().plus(Duration.ofMinutes(customerBlocks ? 59 : 60));
+            var canceled = mvc.perform(post("/v1/requests/" + b.requestId() + "/cancel").header("Authorization", bearer(customer)));
+            if (customerBlocks) canceled.andExpect(status().isOk());
+            else canceled.andExpect(status().isConflict()).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                    .jsonPath("$.error.details[0].code").value("not_cancelable"));
+            jdbc.update("DELETE FROM live_blocks WHERE blocker=?", blocker);
+        }
+    }
+
+    private org.springframework.test.web.servlet.ResultActions message(JsonNode who, String path) throws Exception {
+        return mvc.perform(post(path).header("Authorization", bearer(who)).header("Idempotency-Key", "blk-" + UUID.randomUUID())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"kind\":\"address_share\",\"body\":\"101 Main St\"}"));
     }
 }

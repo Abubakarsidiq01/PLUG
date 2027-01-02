@@ -19,7 +19,13 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 class IntentAdapterTest {
     static final Instant NOW = Instant.parse("2026-10-01T20:00:00Z");
@@ -70,7 +76,7 @@ class IntentAdapterTest {
         }
     }
 
-    @Test void everyUntrustedProviderFailureFallsBackWithoutModelReasoning() throws Exception {
+    @Test void anUnusableAnswerHoldsTheAskBackAndAnOutageUsesTheRules() throws Exception {
         List<String> invalid = List.of("invalid JSON", "null", "{}", "{\"ask_type\":\"guess\"}",
                 "{\"ask_type\":\"service_request\",\"skill_tags\":[],\"reasoning\":\"private model reasoning\"}",
                 "{\"ask_type\":\"service_request\",\"skill_tags\":[],\"budget_cents\":0}",
@@ -79,15 +85,12 @@ class IntentAdapterTest {
                 "{\"ask_type\":\"service_request\",\"skill_tags\":[],\"needed_by\":\"2026-10-01T19:00:00Z\"}",
                 "{\"ask_type\":\"service_request\",\"skill_tags\":[],\"needed_by\":\"2027-10-01T19:00:00Z\"}",
                 "{\"ask_type\":\"service_request\",\"ask_type\":\"place_question\"}",
-                "{\"ask_type\":\"service_request\"} {}", "x".repeat(8193));
+                "{\"ask_type\":\"service_request\"} {}", "x".repeat(8193), "",
+                "{\"ask_type\":\"service_request\",\"restricted\":true,\"service_label\":\"cut o");
         for (String raw : invalid) {
             try (var adapter = adapter((text,now,zone,deadline)->raw)) {
-                var result = extract(adapter, "Barber under $35 in 30 minutes");
-                assertThat(result.category()).as(raw).isEqualTo("barber");
-                assertThat(result.skillTags()).as(raw).containsExactly("barber");
-                assertThat(result.budgetCents()).as(raw).isEqualTo(3500);
-                assertThat(result.neededBy()).as(raw).isEqualTo(NOW.plusSeconds(1800));
-                assertThat(result.maxDistanceM()).isEqualTo(10000);
+                for (int i = 0; i < 4; i++) assertHeldBack(() -> extract(adapter, "Barber under $35 in 30 minutes"));
+                assertThat(adapter.proposedSkills("I cut hair")).as(raw).isEmpty();
             }
         }
         try (var adapter = adapter((text,now,zone,deadline)->{throw new java.util.concurrent.TimeoutException();})) {
@@ -145,7 +148,7 @@ class IntentAdapterTest {
         String valid = "{\"ask_type\":\"service_request\",\"skill_tags\":[\"nails\"],"
                 + "\"place_name\":null,\"budget_cents\":null,\"needed_by\":null,\"max_distance_m\":null,\"service_label\":null,\"restricted\":false}";
         // A complete structured reading is accepted, proving that this is not an
-        // always-fallback test. Incomplete/malformed readings must use the rules.
+        // always-refuse test. Incomplete/malformed readings hold the ask back.
         try (var adapter = adapter((text, now, zone, deadline) -> valid)) {
             assertThat(extract(adapter, "Barber").category()).isEqualTo("nails");
         }
@@ -154,14 +157,14 @@ class IntentAdapterTest {
             var missing = (com.fasterxml.jackson.databind.node.ObjectNode) JSON.readTree(valid);
             missing.remove(field);
             try (var adapter = adapter((text, now, zone, deadline) -> missing.toString())) {
-                assertThat(extract(adapter, "Barber").category()).as("missing %s", field).isEqualTo("barber");
+                assertHeldBack(() -> extract(adapter, "Barber"));
             }
         }
         for (String tags : List.of("null", "[\"nails\",\"nails\",\"nails\",\"nails\",\"nails\",\"nails\"]")) {
             var malformed = (com.fasterxml.jackson.databind.node.ObjectNode) JSON.readTree(valid);
             malformed.set("skill_tags", JSON.readTree(tags));
             try (var adapter = adapter((text, now, zone, deadline) -> malformed.toString())) {
-                assertThat(extract(adapter, "Barber").category()).isEqualTo("barber");
+                assertHeldBack(() -> extract(adapter, "Barber"));
             }
         }
     }
@@ -217,9 +220,6 @@ class IntentAdapterTest {
         try (var adapter = adapter((text, now, zone, deadline) -> flagged).withCustomSkills(skills)) {
             assertThatThrownBy(() -> adapter.classify("Teach my roommate a lesson he will not forget", HERE, "America/Chicago",
                     "usr_asker")).isInstanceOf(IntentAdapter.Refused.class).hasMessage("model_flagged");
-            // The clarification answer path (no requester id): the ask was judged when it was made.
-            assertThat(adapter.extract(new Create("Barber", "barber", null, null, null, null, HERE, null)).constraints()
-                    .category()).isEqualTo("barber");
         }
         assertThat(registered).containsExactly("Bring dead iphones back");
     }
@@ -259,7 +259,7 @@ class IntentAdapterTest {
     @Test void blockingProviderHasEnforcedDeadline() {
         long started=System.nanoTime();
         try (var adapter=adapter((text,now,zone,deadline)->{Thread.sleep(60000);return null;})) {
-            assertThat(extract(adapter, "Barber").category()).isEqualTo("barber");
+            assertHeldBack(() -> extract(adapter, "Barber"));
         }
         assertThat((System.nanoTime()-started)/1_000_000).isBetween(2500L,5500L);
     }
@@ -295,7 +295,7 @@ class IntentAdapterTest {
             if(!entry.path("expected").path("fallback_required").asBoolean()) continue;
             String provider=entry.path("provider").asText();
             IntentAdapter.Provider failure=(text,now,zone,deadline)->switch(provider) {
-                case "timeout" -> throw new java.util.concurrent.TimeoutException();
+                case "timeout" -> throw new IntentAdapter.HeldBack();
                 case "invalid_json" -> "{bad";
                 case "unknown_field" -> "{\"ask_type\":\"service_request\",\"skill_tags\":[\"barber\"],\"reason\":\"secret\"}";
                 case "out_of_range_budget" -> "{\"ask_type\":\"service_request\",\"skill_tags\":[\"barber\"],\"budget_cents\":0}";
@@ -303,10 +303,8 @@ class IntentAdapterTest {
                 default -> throw new IllegalArgumentException("Unknown fixture provider");
             };
             try(var adapter=adapter(failure)) {
-                var result=adapter.extract(JSON.treeToValue(entry.path("input"),Create.class)).constraints();
-                var expected=entry.path("expected");
-                assertThat(result.category()).isEqualTo(expected.path("category").isNull()?null:expected.path("category").asText());
-                if(expected.has("budget_cents")) assertThat(result.budgetCents()).isEqualTo(expected.path("budget_cents").asInt());
+                var input=JSON.treeToValue(entry.path("input"),Create.class);
+                assertHeldBack(()->adapter.extract(input));
             }
         }
     }
@@ -329,5 +327,154 @@ class IntentAdapterTest {
         try(var adapter = new IntentAdapter(JSON,Clock.systemUTC(),NONE)) {
             assertThat(extract(adapter, "Barber in 30 minutes and in 30 minutes").neededBy()).isNotNull();
         }
+    }
+
+    static final String READING = "{\"ask_type\":\"service_request\",\"skill_tags\":[\"barber\"],\"place_name\":null,\"budget_cents\":%s,"
+            + "\"needed_by\":%s,\"max_distance_m\":null,\"service_label\":null,\"restricted\":%s}";
+    static final Create ANSWER = new Create("Barber under $35", "barber", null, null, null, null, HERE, "America/Chicago");
+
+    static void assertHeldBack(org.assertj.core.api.ThrowableAssert.ThrowingCallable ask) {
+        assertThatThrownBy(ask).isInstanceOfSatisfying(ApiException.class, held -> {
+            assertThat(held.status()).isEqualTo(429);
+            assertThat(held.code()).isEqualTo("rate_limited");
+            assertThat(held.retryAfterSeconds()).isPositive();
+        });
+    }
+    static void from(String address, Runnable call) {
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.setRemoteAddr(address);
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        try { call.run(); } finally { RequestContextHolder.resetRequestAttributes(); }
+    }
+
+    @Test void overTheDailyLimitAsksAreHeldBackAndOnlyProposalsUseTheRules() {
+        var calls = new AtomicInteger();
+        try (var adapter = adapter((text, now, zone, deadline) -> { calls.incrementAndGet(); return null; }).withDailyLimits(4, 200)) {
+            assertThat(ask(adapter, "Barber under $35").constraints().category()).isEqualTo("barber");
+            assertThat(adapter.extract(input("Barber under $35"), "usr_asker").constraints().category()).isEqualTo("barber");
+            assertThat(adapter.extract(ANSWER).constraints().category()).isEqualTo("barber");
+            assertThat(adapter.proposedSkills("I cut hair")).isEmpty();
+            assertHeldBack(() -> ask(adapter, "Barber under $35"));
+            assertHeldBack(() -> adapter.extract(input("Barber under $35"), "usr_asker"));
+            assertHeldBack(() -> adapter.extract(ANSWER));
+            assertHeldBack(() -> adapter.placeAnswer(ANSWER));
+            assertThat(adapter.proposedSkills("I cut hair")).isEmpty();
+        }
+        assertThat(calls.get()).isEqualTo(4);
+    }
+
+    @Test void oneNetworkUsesUpOnlyItsOwnShare() {
+        try (var adapter = adapter(NONE).withDailyLimits(4, 2)) {
+            from("203.0.113.7", () -> ask(adapter, "Barber"));
+            from("203.0.113.99", () -> adapter.proposedSkills("I cut hair"));
+            for (int i = 0; i < 5; i++) from("203.0.113.7", () -> assertHeldBack(() -> ask(adapter, "Barber")));
+            // Two of the four global calls are left, so the five refusals above cost none.
+            from("2001:db8:1:2::3", () -> ask(adapter, "Barber"));
+            from("2001:db8:1:ffff::4", () -> ask(adapter, "Barber"));
+            from("198.51.100.1", () -> assertHeldBack(() -> ask(adapter, "Barber")));
+        }
+    }
+
+    @Test void aBurstOfCallsNeitherPausesTheModelNorSpends() throws Exception {
+        var calls = new AtomicInteger();
+        var running = new CountDownLatch(8);
+        var release = new CountDownLatch(1);
+        IntentAdapter.Provider provider = (text, now, zone, deadline) -> {
+            calls.incrementAndGet();
+            running.countDown();
+            release.await();
+            return READING.formatted("null", "null", "false");
+        };
+        try (var adapter = adapter(provider).withDailyLimits(9, 9); var callers = Executors.newFixedThreadPool(8)) {
+            var first = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+            for (int i = 0; i < 8; i++) first.add(callers.submit(() -> ask(adapter, "Barber")));
+            assertThat(running.await(2, TimeUnit.SECONDS)).isTrue();
+            for (int i = 0; i < 5; i++) {
+                assertHeldBack(() -> ask(adapter, "Barber"));
+                assertThat(adapter.proposedSkills("I cut hair")).isEmpty();
+            }
+            release.countDown();
+            for (var call : first) call.get();
+            Thread.sleep(100); // The eight threads go back to the pool just after their answers.
+            assertThat(adapter.proposedSkills("I cut hair")).as("no pause, and one paid call left").hasSize(1);
+            assertHeldBack(() -> ask(adapter, "Barber"));
+        }
+        assertThat(calls.get()).isEqualTo(9);
+    }
+
+    @Test void aRestrictedReadingIsRefusedWhateverElseItSays() {
+        for (String raw : List.of(READING.formatted("null", "\"2026-10-01T19:00:00Z\"", "true"),
+                READING.formatted("0", "\"tomorrow\"", "true"), "{\"restricted\":true}", ClaudeIntentProvider.DECLINED)) {
+            try (var adapter = adapter((text, now, zone, deadline) -> raw)) {
+                for (org.assertj.core.api.ThrowableAssert.ThrowingCallable ask : List.<org.assertj.core.api.ThrowableAssert.ThrowingCallable>of(
+                        () -> ask(adapter, "Barber"), () -> adapter.extract(input("Barber"), "usr_asker"),
+                        () -> adapter.extract(ANSWER), () -> adapter.placeAnswer(ANSWER))) {
+                    assertThatThrownBy(ask).as(raw).isInstanceOf(IntentAdapter.Refused.class).hasMessage("model_flagged");
+                }
+                assertThat(adapter.proposedSkills("I cut hair")).as(raw).hasSizeLessThan(2);
+            }
+        }
+    }
+
+    @Test void theModelsOwnRefusalIsRestricted() throws Exception {
+        String message = "{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude\",\"content\":[],"
+                + "\"stop_reason\":\"%s\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}";
+        var sdk = com.anthropic.core.ObjectMappers.jsonMapper();
+        assertThat(ClaudeIntentProvider.answer(sdk.readValue(message.formatted("refusal"), com.anthropic.models.messages.Message.class)))
+                .isEqualTo(ClaudeIntentProvider.DECLINED);
+        assertThat(ClaudeIntentProvider.answer(sdk.readValue(message.formatted("end_turn"), com.anthropic.models.messages.Message.class)))
+                .isEmpty();
+    }
+
+    /// The real client against a local server: only a 5xx or a lost connection is an outage.
+    @Test void rejectedAndLateCallsHoldAsksBackWithoutPausingTheModel() throws Exception {
+        var status = new AtomicInteger();
+        var seen = new java.util.concurrent.ConcurrentLinkedQueue<String>();
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.setExecutor(Executors.newCachedThreadPool());
+        server.createContext("/", exchange -> {
+            seen.add(new String(exchange.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            if (status.get() == 0) {
+                try { Thread.sleep(1500); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+            }
+            byte[] body = "{\"type\":\"error\",\"error\":{\"type\":\"x\",\"message\":\"x\"}}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(status.get() == 0 ? 200 : status.get(), body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        var vocabulary = SkillVocabulary.load();
+        var claude = new ClaudeIntentProvider("test", "test", java.time.Duration.ofMillis(700), vocabulary,
+                "http://127.0.0.1:" + server.getAddress().getPort());
+        try (var adapter = new IntentAdapter(JSON, CLOCK, claude, java.time.Duration.ofSeconds(3), vocabulary)) {
+            for (int refused : new int[] {400, 429, 0}) {
+                status.set(refused);
+                for (int i = 0; i < 4; i++) assertHeldBack(() -> ask(adapter, "Barber \ud800 now"));
+            }
+            assertThat(seen).as("never paused").hasSize(12).allMatch(body -> body.contains("Barber   now"));
+            assertThat(adapter.proposedSkills("I cut hair \udc00")).isEmpty();
+            assertThat(seen).hasSize(13).allMatch(body -> !body.toLowerCase(java.util.Locale.ROOT).contains("\\ud") && !body.contains("?\\n</request>"));
+            status.set(503);
+            for (int i = 0; i < 4; i++) assertThat(ask(adapter, "Barber").constraints().category()).isEqualTo("barber");
+            assertThat(seen).as("the third 503 paused the model").hasSize(16);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test void parallelCallsCannotPassTheNetworkShare() throws Exception {
+        var calls = new AtomicInteger();
+        try (var adapter = adapter((text, now, zone, deadline) -> { calls.incrementAndGet(); return null; }).withDailyLimits(100, 3);
+                var callers = Executors.newFixedThreadPool(8)) {
+            var work = java.util.Collections.<java.util.concurrent.Callable<Void>>nCopies(8, () -> {
+                from("203.0.113.7", () -> {
+                    try { ask(adapter, "Barber"); } catch (ApiException held) { assertThat(held.status()).isEqualTo(429); }
+                });
+                return null;
+            });
+            for (var done : callers.invokeAll(work)) done.get();
+        }
+        assertThat(calls.get()).isEqualTo(3);
     }
 }

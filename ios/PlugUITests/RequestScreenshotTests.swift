@@ -58,7 +58,7 @@ final class RequestScreenshotTests: XCTestCase {
     }
 
     func testInteractionSafety() {
-        let app = launch(largest: false, safety: true)
+        let app = launch(largest: false, safety: true, scout: true)
         enterGuest(app)
         becomeProvider(app, description: "Haircuts and fades, inbox test")
         app.buttons["navigation-inbox"].tap()
@@ -116,26 +116,57 @@ final class RequestScreenshotTests: XCTestCase {
         for largest in [false, true] {
             let app = launch(largest: largest)
             enterGuest(app)
+            if !largest { becomeProvider(app, description: "Haircuts and fades, inbox test") }
             app.buttons["navigation-profile"].tap()
             let settings = app.buttons["Settings and help"]
             reveal(settings, in: app)
             settings.tap()
+            XCTAssertTrue(app.buttons["Open iPhone settings"].waitForExistence(timeout: 5))
             let toggle = app.switches["mute-matches"].firstMatch
-            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
             capture(largest ? "settings-largest" : "settings-default")
-            let initial = toggle.value as? String
-            let control = toggle.switches.firstMatch
-            (control.exists ? control : toggle).tap()
-            app.buttons["Done"].tap()
-            settings.tap()
-            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-            XCTAssertNotEqual(toggle.value as? String, initial)
-            (control.exists ? control : toggle).tap()
+            if largest {
+                XCTAssertFalse(toggle.exists, "Only a provider gets nearby request alerts to mute")
+            } else {
+                XCTAssertTrue(toggle.exists)
+                let initial = toggle.value as? String
+                let control = toggle.switches.firstMatch
+                (control.exists ? control : toggle).tap()
+                app.buttons["Done"].tap()
+                settings.tap()
+                XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+                XCTAssertNotEqual(toggle.value as? String, initial)
+                (control.exists ? control : toggle).tap()
+            }
             let privacy = app.buttons["Privacy Policy"]
             for _ in 0..<5 where !privacy.isHittable { app.swipeUp() }
             privacy.tap()
             XCTAssertTrue(app.staticTexts["Private testing notice"].waitForExistence(timeout: 5))
             app.buttons["Done"].firstMatch.tap()
+            app.terminate()
+        }
+    }
+
+    func testDeletingTheAccountSaysSoOnceOnTheSignInPage() {
+        for largest in [false, true] {
+            let app = launch(largest: largest, scout: true)
+            enterGuest(app)
+            app.buttons["navigation-profile"].tap()
+            let settings = app.buttons["Settings and help"]
+            reveal(settings, in: app)
+            settings.tap()
+            let delete = app.buttons["delete-account"]
+            for _ in 0..<12 where !(delete.exists && delete.isHittable) { app.swipeUp() }
+            capture(largest ? "settings-delete-largest" : "settings-delete-default")
+            delete.tap()
+            let alert = app.alerts["Delete your account?"]
+            XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            capture(largest ? "settings-delete-alert-largest" : "settings-delete-alert-default")
+            alert.buttons["Delete account"].tap()
+            let notice = app.staticTexts["account-deleted"]
+            XCTAssertTrue(notice.waitForExistence(timeout: 15))
+            capture(largest ? "settings-deleted-largest" : "settings-deleted-default")
+            enterGuest(app)
+            XCTAssertFalse(notice.exists)
             app.terminate()
         }
     }
@@ -278,7 +309,7 @@ final class RequestScreenshotTests: XCTestCase {
 
     func testDirectSkillEntryWithoutSuggestions() throws {
         for largest in [false, true] {
-            let app = launch(largest: largest)
+            let app = launch(largest: largest, scout: true)
             enterGuest(app)
             openProviderSetup(app)
             let field = app.descendants(matching: .any).matching(identifier: "provider-description").firstMatch
@@ -929,7 +960,7 @@ final class RequestScreenshotTests: XCTestCase {
             let upgrade = app.buttons["Create account or sign in"]
             reveal(upgrade, in: app)
             upgrade.tap()
-            XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.buttons["Continue as guest"].waitForExistence(timeout: 20))
             enterGuest(app)
             // Signing in resets the app to Ask once the session loads; open Profile after that.
             let profileTitle = app.staticTexts["Profile"].firstMatch
@@ -938,12 +969,12 @@ final class RequestScreenshotTests: XCTestCase {
             let signOut = app.buttons["Sign out"]
             reveal(signOut, in: app)
             signOut.tap()
-            XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.buttons["Continue as guest"].waitForExistence(timeout: 20))
         }
     }
 
     func testCompletedBookingAcceptsOneRating() throws {
-        let app = launch(largest: false, ratings: true)
+        let app = launch(largest: false, ratings: true, scout: true)
         enterGuest(app)
         try choose(app, text: "book barber rate", name: "rating", suffix: "default", offerIndex: 1)
         let submit = app.buttons["submit-rating"]
@@ -962,10 +993,31 @@ final class RequestScreenshotTests: XCTestCase {
 
     /// P3.S7: choosing a live offer asks its provider to confirm. "Booked" appears only once the
     /// server says the provider confirmed. The in-app offer is chosen here, so its note shows.
+    /// The server refuses a guest's booking, so a guest is offered the sign-in page instead.
+    func testGuestIsAskedToSignInBeforeRequesting() throws {
+        let app = launch(largest: false)
+        enterGuest(app)
+        try submit(app, text: "book barber")
+        let details = app.buttons.matching(identifier: "offer-row").element(boundBy: 1)
+        XCTAssertTrue(details.waitForExistence(timeout: 20))
+        reveal(details, in: app)
+        details.tap()
+        let signIn = app.buttons["offer-sign-in"]
+        XCTAssertTrue(signIn.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["offer-choose"].exists)
+        capture("offer-guest")
+        signIn.tap()
+        app.buttons["Stay in guest account"].tap()
+        XCTAssertTrue(signIn.waitForExistence(timeout: 5))
+        signIn.tap()
+        app.buttons["Continue"].tap()
+        XCTAssertTrue(app.buttons["Continue as guest"].waitForExistence(timeout: 20))
+    }
+
     func testChoosingAnOfferWaitsForTheProviderThenConfirms() throws {
         for largest in [false, true] {
             let suffix = largest ? "largest" : "default"
-            let app = launch(largest: largest)
+            let app = launch(largest: largest, scout: true)
             enterGuest(app)
             try choose(app, text: "book barber", name: "confirm", suffix: suffix, offerIndex: 1)
             let confirmed = app.descendants(matching: .any)["booking-confirmed"].firstMatch
@@ -1058,7 +1110,7 @@ final class RequestScreenshotTests: XCTestCase {
     #endif
 
     func testBookingAccessibilityAudit() throws {
-        let app = launch(largest: false)
+        let app = launch(largest: false, scout: true)
         enterGuest(app)
         try choose(app, text: "book barber", name: "audit", suffix: "default", offerIndex: 1)
         let reference = app.descendants(matching: .any)["booking-ref"].firstMatch
@@ -1075,7 +1127,7 @@ final class RequestScreenshotTests: XCTestCase {
     func testReleasedReservationReturnsToTheOtherOffers() throws {
         for largest in [false, true] {
             let suffix = largest ? "largest" : "default"
-            let app = launch(largest: largest)
+            let app = launch(largest: largest, scout: true)
             enterGuest(app)
             try choose(app, text: "book barber release", name: "release", suffix: suffix)
             let recovery = app.descendants(matching: .any)["booking-recovery"].firstMatch
@@ -1090,7 +1142,7 @@ final class RequestScreenshotTests: XCTestCase {
     func testUnconfirmedReservationEndsWithNothingBooked() throws {
         for largest in [false, true] {
             let suffix = largest ? "largest" : "default"
-            let app = launch(largest: largest)
+            let app = launch(largest: largest, scout: true)
             enterGuest(app)
             try choose(app, text: "book barber timeout", name: "timeout", suffix: suffix)
             let ended = app.descendants(matching: .any)["booking-not-confirmed"].firstMatch
@@ -1102,7 +1154,7 @@ final class RequestScreenshotTests: XCTestCase {
 
     /// P3.S7: the booking persists in Activity across relaunch and detaching to Ask leaves it reachable.
     func testBookingSurvivesRelaunch() throws {
-        let app = launch(largest: false)
+        let app = launch(largest: false, scout: true)
         enterGuest(app)
         try choose(app, text: "book barber", name: "restore", suffix: "default", offerIndex: 1)
         let confirmed = app.descendants(matching: .any)["booking-confirmed"].firstMatch
@@ -1145,8 +1197,46 @@ final class RequestScreenshotTests: XCTestCase {
             NSPredicate(format: "label CONTAINS 'Price' AND label CONTAINS '$28'")).firstMatch.exists)
     }
 
+    /// A guest's finished search stays in Activity after Home clears it and after a relaunch.
+    func testGuestSearchesStayInActivity() throws {
+        for largest in [false, true] {
+            let suffix = largest ? "largest" : "default"
+            let app = launch(largest: largest)
+            enterGuest(app)
+            let activity = app.buttons["navigation-activity"]
+            activity.tap()
+            XCTAssertTrue(app.staticTexts["No current request"].waitForExistence(timeout: 20))
+            app.buttons["navigation-ask"].tap()
+            let question = "How long is the line at Walmart on Ben White, answered place"
+            try submit(app, text: question)
+            XCTAssertTrue(app.navigationBars["Your ask"].waitForExistence(timeout: 20))
+            activity.tap()
+            XCTAssertTrue(app.buttons["View request"].waitForExistence(timeout: 20))
+            XCTAssertFalse(app.buttons["activity-ask"].waitForExistence(timeout: 3), "The current ask must not be repeated")
+            app.terminate()
+            app.launchArguments.removeAll { $0 == "-plug-ui-test-reset" }
+            app.launch()
+            XCTAssertTrue(activity.waitForExistence(timeout: 20))
+            activity.tap()
+            let row = app.buttons["activity-ask"].firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 20))
+            XCTAssertTrue(app.staticTexts["Recent asks"].exists)
+            XCTAssertFalse(app.staticTexts["No current request"].exists)
+            XCTAssertTrue(row.label.contains(question), row.label)
+            capture("activity-recent-\(suffix)")
+            try audit(app, "activity-recent-\(suffix)")
+            reveal(row, in: app)
+            row.tap()
+            XCTAssertTrue(app.navigationBars["Your ask"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.descendants(matching: .any)["place-answer-sources"].firstMatch.waitForExistence(timeout: 20))
+            app.buttons["Close"].firstMatch.tap()
+            XCTAssertTrue(row.waitForExistence(timeout: 20))
+            app.terminate()
+        }
+    }
+
     func testHomeAndDetailsProtectConfirmedBooking() throws {
-        let app = launch(largest: false)
+        let app = launch(largest: false, scout: true)
         enterGuest(app)
         try choose(app, text: "book barber", name: "protect", suffix: "default", offerIndex: 1)
         let confirmed = app.descendants(matching: .any)["booking-confirmed"].firstMatch
@@ -1187,7 +1277,7 @@ final class RequestScreenshotTests: XCTestCase {
             NSPredicate(format: "label CONTAINS %@", rawRef)).firstMatch.exists,
                       "Expected details cancel alert to include booking ref \(rawRef)")
         confirm.tap()
-        let canceled = app.staticTexts["You canceled this request"]
+        let canceled = app.staticTexts["This request was canceled"]
         XCTAssertTrue(canceled.waitForExistence(timeout: 20))
         XCTAssertFalse(confirmed.exists)
         XCTAssertEqual(try cancelCount(for: requestID), 1)
@@ -1204,7 +1294,7 @@ final class RequestScreenshotTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Your requests"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["Checking bookings…"].waitForNonExistence(timeout: 20))
         XCTAssertFalse(app.buttons["activity-booking"].exists)
-        app.segmentedControls.buttons["Canceled"].tap()
+        app.buttons["Canceled"].tap()
         let history = app.buttons["activity-booking"].firstMatch
         XCTAssertTrue(history.waitForExistence(timeout: 15))
         history.tap()
@@ -1218,12 +1308,12 @@ final class RequestScreenshotTests: XCTestCase {
     func testCancelingAPendingReservation() throws {
         for largest in [false, true] {
             let suffix = largest ? "largest" : "default"
-            let app = launch(largest: largest)
+            let app = launch(largest: largest, scout: true)
             enterGuest(app)
             try choose(app, text: "book barber cancel", name: "cancel", suffix: suffix)
             let requestID = try latestRequestID()
             let cancel = app.buttons["request-cancel"]
-            let canceled = app.staticTexts["You canceled this request"]
+            let canceled = app.staticTexts["This request was canceled"]
             let pending = app.descendants(matching: .any)["booking-pending"].firstMatch
             reveal(cancel, in: app)
             XCTAssertEqual(cancel.label, "Withdraw request")
@@ -1250,7 +1340,7 @@ final class RequestScreenshotTests: XCTestCase {
     }
 
     func testProviderConfirmsWhileWithdrawingDoesNotCancel() throws {
-        let app = launch(largest: false)
+        let app = launch(largest: false, scout: true)
         enterGuest(app)
         try choose(app, text: "book barber cancel", name: "race", suffix: "default")
         let pending = app.descendants(matching: .any)["booking-pending"].firstMatch
@@ -1270,11 +1360,11 @@ final class RequestScreenshotTests: XCTestCase {
                       "Expected booking-changed protection message when provider confirmed mid-dialog")
         let confirmed = app.descendants(matching: .any)["booking-confirmed"].firstMatch
         XCTAssertTrue(confirmed.waitForExistence(timeout: 20))
-        XCTAssertFalse(app.staticTexts["You canceled this request"].exists)
+        XCTAssertFalse(app.staticTexts["This request was canceled"].exists)
     }
 
     func testProviderDisputesRatingAndSeesHold() throws {
-        let app = launch(largest: false, ratings: true)
+        let app = launch(largest: false, ratings: true, scout: true)
         enterGuest(app)
         becomeProvider(app, description: "Haircuts and fades, inbox test")
         app.buttons["navigation-inbox"].tap()
@@ -1318,7 +1408,7 @@ final class RequestScreenshotTests: XCTestCase {
     /// Figure A2, P3.S16: a matched request, the offer composer, the offer-sent state, and the
     /// confirmation the provider owes once the asker chose their offer.
     func testProviderInboxSendsAnOfferAndConfirmsABooking() throws {
-        let app = launch(largest: false)
+        let app = launch(largest: false, scout: true)
         enterGuest(app)
         becomeProvider(app, description: "Haircuts and fades, inbox test")
         app.buttons["navigation-inbox"].tap()
@@ -1337,7 +1427,7 @@ final class RequestScreenshotTests: XCTestCase {
     func testProviderInboxStatesEvidence() throws {
         for largest in [false, true] {
             let suffix = largest ? "largest" : "default"
-            let app = launch(largest: largest)
+            let app = launch(largest: largest, scout: true)
             enterGuest(app)
             becomeProvider(app, description: "Haircuts and fades, inbox states")
             app.buttons["navigation-inbox"].tap()
@@ -1542,7 +1632,7 @@ final class RequestScreenshotTests: XCTestCase {
 
     private func walk(largest: Bool) throws {
         let suffix = largest ? "largest" : "default"
-        let app = launch(largest: largest)
+        let app = launch(largest: largest, scout: true)
         enterGuest(app)
         capture("ask-\(suffix)")
 
@@ -1759,7 +1849,7 @@ final class RequestScreenshotTests: XCTestCase {
         return app
     }
     private func enterGuest(_ app: XCUIApplication) {
-        XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Continue as guest"].waitForExistence(timeout: 20))
         let guest = app.buttons["Continue as guest"]
         XCTAssertFalse(guest.isEnabled)
         confirmAdult(app)

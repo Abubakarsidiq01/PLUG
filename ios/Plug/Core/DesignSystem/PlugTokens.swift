@@ -17,8 +17,8 @@ enum AuthLayout {
     static let contentWidth = PlugTokens.Space.s12 * 9
 }
 
-/// Espresso editorial geometry (design/tokens.json): photos and panels nearly square, controls
-/// 8pt, sheets 16pt. Lines are 1pt hairlines; nothing has an outline, a shadow or an offset edge.
+/// Espresso editorial geometry (design/tokens.json): badges 4pt, controls 8pt, cards 16pt, sheets
+/// 24pt. Lines are 1pt hairlines; nothing has an outline, a shadow or an offset edge.
 enum PlugShape {
     static let tile = PlugTokens.Radius.card
     static let control = PlugTokens.Radius.control
@@ -28,11 +28,11 @@ enum PlugShape {
     static let focusRule: CGFloat = 1.5
     /// A large choice row: a little taller than a button, so the options read as a list to pick from.
     static let choiceHeight: CGFloat = 56
-    static let buttonHeight: CGFloat = 52
+    static let buttonHeight: CGFloat = 56
     /// Illustration tiles: softer than cards so the art reads as an object, not a panel.
     static let illustration: CGFloat = 12
-    /// Inner padding of cards and notices (20pt).
-    static let cardPadding = PlugTokens.Space.s4 + PlugTokens.Space.s1
+    /// Inner padding of cards and notices.
+    static let cardPadding = PlugTokens.Space.s4
 }
 
 // MARK: - Type
@@ -90,7 +90,8 @@ extension View {
     }
 }
 
-/// The type scale. Hero, display and titles are Newsreader; everything a person reads or taps
+/// Four sizes: headline 40 (`hero`, `display`: one per screen), title 24 (`title`, `title2`), body 17
+/// (`title3`, `action`, `body`) and note 15 (`bodySmall`, `label`, `caption`). Hero, display and titles are Newsreader; everything a person reads or taps
 /// (body, labels, buttons) is SF Pro so it reads like the rest of iOS. Every step scales with
 /// Dynamic Type.
 enum PlugTextStyle {
@@ -105,7 +106,7 @@ enum PlugTextStyle {
         case .body: return PlugTokens.TypeSize.bodyLg
         case .bodySmall: return PlugTokens.TypeSize.body
         case .label: return PlugTokens.TypeSize.label
-        case .caption: return PlugTokens.TypeSize.caption + 1
+        case .caption: return PlugTokens.TypeSize.caption
         }
     }
     /// The Newsreader weight, or nil for SF Pro text.
@@ -126,13 +127,9 @@ enum PlugTextStyle {
     var relativeTo: Font.TextStyle {
         switch self {
         case .hero, .display: return .largeTitle
-        case .title: return .title
-        case .title2: return .title2
-        case .title3: return .headline
-        case .body, .action: return .body
-        case .bodySmall: return .subheadline
-        case .label: return .footnote
-        case .caption: return .caption
+        case .title, .title2: return .title2
+        case .title3, .body, .action: return .body
+        case .bodySmall, .label, .caption: return .subheadline
         }
     }
 }
@@ -146,7 +143,7 @@ private struct PlugTextModifier: ViewModifier {
     }
     func body(content: Content) -> some View {
         if let weight = style.serifWeight {
-            let scaled = style.size >= 32 ? min(size, style.size * 1.5) : size
+            let scaled = min(size, style.size >= 32 ? 60 : 56)
             content.font(PlugFont.display(scaled, weight: weight))
                 .tracking(PlugFont.tracking(scaled))
         } else {
@@ -415,6 +412,9 @@ struct FlatToolbarButton: ViewModifier {
     var id: String? = nil
     var disabled = false
     var color: Color = PlugTokens.Color.ink900
+    /// Over a map the action sits on its own small glass plate.
+    var plate = false
+    var shown = true
     let action: () -> Void
     @ScaledMetric(relativeTo: .body) private var glyph: CGFloat = PlugTokens.TypeSize.title3
 
@@ -423,17 +423,19 @@ struct FlatToolbarButton: ViewModifier {
         #if compiler(>=6.2)
         if #available(iOS 26, *) {
             content.toolbar {
-                ToolbarItem(placement: placement) { button }
-                    .sharedBackgroundVisibility(.hidden)
+                if shown {
+                    ToolbarItem(placement: placement) { button }
+                        .sharedBackgroundVisibility(.hidden)
+                }
             }
         } else {
             content.toolbar {
-                ToolbarItem(placement: placement) { button }
+                if shown { ToolbarItem(placement: placement) { button } }
             }
         }
         #else
         content.toolbar {
-            ToolbarItem(placement: placement) { button }
+            if shown { ToolbarItem(placement: placement) { button } }
         }
         #endif
     }
@@ -445,12 +447,15 @@ struct FlatToolbarButton: ViewModifier {
                 // The bar proposes a narrow width; the label keeps its own so it never wraps.
                 .fixedSize()
                 .foregroundStyle(color.opacity(disabled ? 0.5 : 1))
+                .padding(.horizontal, plate ? PlugTokens.Space.s3 : 0)
                 .frame(minHeight: PlugTokens.minTouchTarget)
+                .background { if plate { Color.clear.plugGlass() } }
                 .contentShape(Rectangle())
             } else {
                 Image(systemName: systemImage ?? "").font(.system(size: min(glyph, PlugTokens.Layout.iconMax), weight: .regular))
                     .foregroundStyle(color.opacity(disabled ? 0.5 : 1))
                     .frame(width: PlugTokens.minTouchTarget, height: PlugTokens.minTouchTarget)
+                    .background { if plate { Color.clear.plugGlass() } }
                     .contentShape(Rectangle())
             }
         }
@@ -477,7 +482,7 @@ struct PlugTextField: View {
             TextField("", text: $text)
                 .plugText(.body)
                 .padding(.horizontal, PlugTokens.Space.s3)
-                .frame(minHeight: PlugTokens.minTouchTarget + 4)
+                .frame(minHeight: PlugTokens.Space.s12)
                 .background(PlugTokens.Color.card, in: RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous)
                     .strokeBorder(error != nil && !focused ? PlugTokens.Color.alert600
@@ -510,7 +515,7 @@ struct PlugChip: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: PlugTokens.Space.s1 + 2) {
+            HStack(spacing: PlugTokens.Space.s2) {
                 if selected {
                     DrawnCheck(size: checkGlyph)
                 }
@@ -609,18 +614,18 @@ struct TruthBadge: View {
     let label: ServiceOffer.TruthLabel
     var large = false
     var isOffer = false
-    @ScaledMetric(relativeTo: .footnote) private var glyph: CGFloat = 13
-    @ScaledMetric(relativeTo: .footnote) private var word: CGFloat = 13
+    @ScaledMetric(relativeTo: .subheadline) private var glyph: CGFloat = PlugTokens.TypeSize.label
+    @ScaledMetric(relativeTo: .subheadline) private var word: CGFloat = PlugTokens.TypeSize.label
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: PlugTokens.Radius.badge, style: .continuous)
         let dashed = label == .unknown || label == .notVerified
-        HStack(spacing: PlugTokens.Space.s1 + 1) {
-            TruthGlyph(label: label, size: large ? glyph * 1.2 : glyph)
-            Text(isOffer ? label.offerTitle : label.title).font(.system(size: large ? word * 15 / 13 : word, weight: .semibold))
+        HStack(spacing: PlugTokens.Space.s1) {
+            TruthGlyph(label: label, size: large ? glyph * 17 / 15 : glyph)
+            Text(isOffer ? label.offerTitle : label.title).font(.system(size: large ? word * 17 / 15 : word, weight: .semibold))
         }
         .padding(.horizontal, PlugTokens.Space.s2)
-        .padding(.vertical, large ? PlugTokens.Space.s1 + 2 : PlugTokens.Space.s1)
+        .padding(.vertical, large ? PlugTokens.Space.s2 : PlugTokens.Space.s1)
         .foregroundStyle(label.foreground)
         .background(label == .notVerified ? Color.clear : label.surface, in: shape)
         .overlay { if dashed { shape.strokeBorder(label.border, style: StrokeStyle(lineWidth: PlugShape.rule, dash: [3, 2])) } }
@@ -671,7 +676,7 @@ struct DetailsSheet<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlugTokens.Space.s6) {
-                Text(title).plugText(.display).foregroundStyle(PlugTokens.Color.ink900).accessibilityAddTraits(.isHeader)
+                Text(title).plugText(.title).foregroundStyle(PlugTokens.Color.ink900).accessibilityAddTraits(.isHeader)
                 content()
                 Button("Close") { dismiss() }.buttonStyle(PlugButtonStyle(kind: .secondary))
             }
@@ -899,8 +904,7 @@ struct PeopleProgress: View {
 
 // MARK: - Panels and layout
 
-/// A panel: the slightly lighter card surface with a 1pt hairline, nearly square corners and
-/// generous padding. No shadow and no edge.
+/// A panel: the lighter cream card surface with a 1pt hairline. No shadow.
 struct PlugCardModifier: ViewModifier {
     var fill: Color = PlugTokens.Color.card
 
@@ -931,7 +935,7 @@ struct SymbolTile: View {
             .symbolRenderingMode(.hierarchical)
             .foregroundStyle(PlugTokens.Color.brandGreen)
             .frame(width: size, height: size)
-            .background(PlugTokens.Color.sunk, in: RoundedRectangle(cornerRadius: size * 0.3))
+            .background(PlugTokens.Color.sunk, in: RoundedRectangle(cornerRadius: PlugShape.control + PlugTokens.Space.s1, style: .continuous))
             .accessibilityHidden(true)
     }
 }

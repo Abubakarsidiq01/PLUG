@@ -1,4 +1,4 @@
-# Deploy from backend/: fly deploy. Secrets only via `fly secrets set`; none belong in this file.
+# Deploy from the repository root: fly deploy . --config backend/fly.toml Secrets only via `fly secrets set`; none belong in this file.
 app = "plug-api-staging"   # placeholder: owner picks the real app name at `fly apps create`
 primary_region = "iad"
 
@@ -8,6 +8,22 @@ primary_region = "iad"
 [env]
   SPRING_PROFILES_ACTIVE = "staging"
   PLUG_BIND_ADDRESS = "0.0.0.0"
+  # Launch flags for private staging. Reasons: docs/runbooks/fly-neon-staging.md.
+  PLUG_REQUESTS_V2_ENABLED = "true"
+  PLUG_PROVIDER_INBOX_ENABLED = "true"
+  PLUG_LIVE_CHECKS_ENABLED = "true"
+  PLUG_RATINGS_ENABLED = "true"
+  PLUG_ACCOUNT_SAFETY_ENABLED = "true"
+  PLUG_REQUEST_RECOVERY_ENABLED = "false"
+  PLUG_NEIGHBORS_ENABLED = "false"
+  PLUG_SUPPLIER_MESSAGING_ENABLED = "false"
+  PLUG_SUPPLIER_MESSAGING_DELIVERY = "off"
+  PLUG_APNS_ENABLED = "false"
+  PLUG_IDENTITY_PHONE_DELIVERY = "none"
+  PLUG_STAFF_MAIL_DELIVERY = "none"
+  # Rate limits count the caller's address from this header. Whether Fly replaces a Fly-Client-IP that
+  # the caller sent is unverified: run the check in docs/runbooks/fly-neon-staging.md after the first deploy.
+  PLUG_CLIENT_ADDRESS_HEADER = "Fly-Client-IP"
 
 [http_service]
   internal_port = 8080

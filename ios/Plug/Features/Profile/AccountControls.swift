@@ -140,10 +140,12 @@ struct SafetyLink: View {
 
 // A blocked invitation leaves Inbox. Keep only its opaque reference and date so the
 // member can revisit the server decision on this device without storing profile data.
-private struct BlockHistory {
+struct BlockHistory {
     let user: String
     private let store = KeychainStore()
-    private var key: String { "interaction-blocks." + user }
+    private var key: String { Self.key(for: user) }
+
+    static func key(for user: String) -> String { "interaction-blocks." + user }
 
     func entries() throws -> [String: Date] {
         guard let data = try store.read(account: key) else { return [:] }
@@ -184,7 +186,7 @@ private struct LocalBlocks: View {
                     Button {
                         selected = Selection(id: ref)
                     } label: {
-                        HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
+                        HStack(alignment: .center, spacing: PlugTokens.Space.s4) {
                             VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
                                 Text(ref.hasPrefix("off_") ? "Provider" : "Requester")
                                     .plugText(.body).fontWeight(.medium)
@@ -320,7 +322,7 @@ private struct InteractionSafety: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(PlugTokens.Color.paper, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            .toolbar { Button("Done") { dismiss() }.disabled(busy) }
+            .modifier(FlatToolbarButton(label: "Done", showsTitle: true, disabled: busy) { dismiss() })
             .interactiveDismissDisabled(busy)
             .task { await refresh() }
             .onChange(of: detail) { reportKey = UUID().uuidString }

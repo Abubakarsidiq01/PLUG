@@ -52,8 +52,10 @@ public class RequestV2Configuration {
     }
     @Bean IntentAdapter intentAdapter(ObjectMapper mapper, RequestClock clock, IntentAdapter.Provider provider,
             @Value("${plug.requests-v2.intent-timeout:3s}") Duration timeout, SkillVocabulary vocabulary,
-            CustomSkills customSkills) {
-        return new IntentAdapter(mapper, clock.clock(), provider, timeout, vocabulary).withCustomSkills(customSkills);
+            CustomSkills customSkills, @Value("${plug.requests-v2.intent-daily-limit:2000}") int dailyLimit,
+            @Value("${plug.requests-v2.intent-daily-limit-per-network:200}") int networkDailyLimit) {
+        return new IntentAdapter(mapper, clock.clock(), provider, timeout, vocabulary).withCustomSkills(customSkills)
+                .withDailyLimits(dailyLimit, networkDailyLimit);
     }
     @Bean MatchService matchService(JdbcTemplate jdbc, RequestClock clock, ObjectMapper mapper,
             @Value("${plug.provider-inbox.enabled:false}") boolean providerInbox,

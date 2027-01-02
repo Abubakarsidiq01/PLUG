@@ -51,11 +51,16 @@ public final class FixedWindowLimiter {
     // and this key has no bucket yet. Refusing a new bucket is deliberate: under a flood of
     // unique keys, running out of memory would take the whole service down, and a refusal
     // only affects callers that are already indistinguishable from the flood.
-    public synchronized boolean tryConsume(String key, int maximum, Duration window) {
+    public boolean tryConsume(String key, int maximum, Duration window) {
         DataSource db = shared();
         if (db != null) {
             return sqlConsume(db, key, maximum, window);
         }
+        return memoryConsume(key, maximum, window);
+    }
+
+    // The locks guard only the in-memory table: database calls wait on each other in the pool, not here.
+    private synchronized boolean memoryConsume(String key, int maximum, Duration window) {
         long now = System.nanoTime();
         long windowNanos = window.toNanos();
         sweepExpired(now);
@@ -84,11 +89,15 @@ public final class FixedWindowLimiter {
     // Whole seconds (rounded up, at least 1) left in this key's live window, for Retry-After.
     // With no live bucket (none yet, expired, or refused because the table is full) a retry
     // can only be sure of a fresh window after the full length.
-    public synchronized long secondsUntilReset(String key, Duration window) {
+    public long secondsUntilReset(String key, Duration window) {
         DataSource db = shared();
         if (db != null) {
             return sqlSecondsUntilReset(db, key, window);
         }
+        return memorySecondsUntilReset(key, window);
+    }
+
+    private synchronized long memorySecondsUntilReset(String key, Duration window) {
         long now = System.nanoTime();
         Window current = windows.get(key);
         long left = current != null && now - current.started < current.windowNanos
@@ -98,13 +107,15 @@ public final class FixedWindowLimiter {
 
     // Called when the thing being limited is finished with — a verified code, for example —
     // so a legitimate caller does not carry a spent budget into their next attempt.
-    public synchronized void forget(String key) {
+    public void forget(String key) {
         DataSource db = shared();
         if (db != null) {
             sql(db, "DELETE FROM rate_windows WHERE key_hash = ?", key, null);
             return;
         }
-        windows.remove(key);
+        synchronized (this) {
+            windows.remove(key);
+        }
     }
 
     private DataSource shared() {

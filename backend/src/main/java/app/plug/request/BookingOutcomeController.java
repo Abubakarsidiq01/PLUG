@@ -59,10 +59,12 @@ public class BookingOutcomeController {
         if (response != null) requests.requireConsent(caller);
         var rows = jdbc.queryForList("""
                 SELECT r.user_id, r.status, v.id, v.provider_id, o.available_at, o.source,
-                       v.customer_outcome, v.provider_outcome, m.match_id
+                       v.customer_outcome, v.provider_outcome, m.match_id,
+                       """ + RequestService.ANSWERS_DUE + """
+                        AS answers_due
                 FROM requests r JOIN request_reservations v ON v.request_id=r.id
                 JOIN request_offers o ON o.id=v.offer_id AND o.request_id=r.id
-                LEFT JOIN request_matches m ON m.request_id=r.id AND m.provider_id=v.provider_id
+                LEFT JOIN request_matches m ON m.request_id=r.id AND v.provider_id IN (m.provider_id, m.supplier_id)
                 WHERE r.id=? AND r.status IN ('confirmed','completed') AND v.status='confirmed'
                   AND v.outcome_required AND o.source IN ('portal','sms')
                   AND (r.user_id=? OR (o.source='portal' AND v.provider_id=?))
@@ -78,7 +80,8 @@ public class BookingOutcomeController {
         var now = clock.clock().instant();
         boolean beforeStart = now.isBefore(((Timestamp) row.get("available_at")).toInstant());
         if (response != null && !response.equals(mine)) {
-            if (beforeStart || completed || (mine != null && !mine.equals("working"))) {
+            // A booking the worker closed still takes a first answer, so one that raced the worker is never lost.
+            if (beforeStart || (completed && response.equals("working")) || (mine != null && !mine.equals("working"))) {
                 throw requests.stateConflict("response", "outcome_closed", "Refresh the booking before responding.");
             }
             jdbc.update(customer
@@ -86,25 +89,22 @@ public class BookingOutcomeController {
                     : "UPDATE request_reservations SET provider_outcome=?,provider_outcome_at=? WHERE id=?",
                     response, Timestamp.from(now), row.get("id"));
             mine = response;
-            if (response.equals("completed") && (!both || "completed".equals(other))) {
+            if (response.equals("completed") && !completed && ("completed".equals(other)
+                    || (!both && !now.isAfter(((Timestamp) row.get("answers_due")).toInstant())))) {
                 requests.completeJob(id, (String) row.get("provider_id"));
                 completed = true;
             } else if (customer && concern(response)) {
                 String providerId = (String) row.get("provider_id");
                 String matchId = (String) row.get("match_id");
-                if ("no_show".equals(response) && both && providerId != null) {
-                    jdbc.update("UPDATE request_reservations SET no_show_penalized=true WHERE id=?", row.get("id"));
-                    requests.scores.recompute(providerId, "no_show_detected");
-                    requests.refreshReputation(providerId, "no_show_detected");
-                }
                 if (matchId != null) {
                     String caseId = "case_" + java.util.UUID.randomUUID();
                     jdbc.update("""
-                            INSERT INTO safety_reports(id,reporter,subject,reference_id,category,detail,submitted_at)
-                            VALUES(?,?,'interaction',?,'other',?,?)
+                            INSERT INTO safety_reports(id,reporter,subject,reference_id,category,detail,submitted_at,
+                                                       subject_user)
+                            VALUES(?,?,'interaction',?,'other',?,?,?)
                             """, caseId, caller.userId(), matchId,
                             "no_show".equals(response) ? "Customer reported provider no-show." : "Customer reported booking problem.",
-                            Timestamp.from(now));
+                            Timestamp.from(now), both ? providerId : null);
                 }
             }
         }

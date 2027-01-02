@@ -55,7 +55,7 @@ class NeighborPreferenceDatabaseTest {
     record Who(String token, String userId) {}
 
     Who account(String type) throws Exception {
-        var session = send(post("/v1/auth/guest").content("{\"consent_version\":\"2026-12-28\"}"), null, 201).body();
+        var session = send(post("/v1/auth/guest").content("{\"consent_version\":\"2026-12-29\"}"), null, 201).body();
         String id = session.at("/account/user_id").asText();
         if (!type.equals("guest")) db.update("UPDATE users SET account_type=? WHERE id=?", type, id);
         return new Who(session.get("access_token").asText(), id);
@@ -255,6 +255,11 @@ class NeighborPreferenceDatabaseTest {
         saved(stale, ON);
         saved(fresh, ON);
         db.update("UPDATE neighbor_preferences SET area_updated_at = now() - interval '15 days' WHERE user_id=?", stale.userId());
+        db.update("INSERT INTO account_holds(user_id,reference,placed_by) VALUES(?,'Case 1','owner')", stale.userId());
+        controller.purgeStale();
+        assertThat(db.queryForObject("SELECT area IS NOT NULL FROM neighbor_preferences WHERE user_id=?", Boolean.class, stale.userId()))
+                .as("a legal hold keeps the area").isTrue();
+        db.update("DELETE FROM account_holds WHERE user_id=?", stale.userId());
         controller.purgeStale();
         assertThat(db.queryForObject("SELECT area IS NULL AND area_updated_at IS NULL AND adult_confirmed_at IS NOT NULL FROM neighbor_preferences WHERE user_id=?",
                 Boolean.class, stale.userId())).isTrue();

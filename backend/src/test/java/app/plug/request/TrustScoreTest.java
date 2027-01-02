@@ -100,7 +100,7 @@ class TrustScoreTest {
     JsonNode guest() throws Exception {
         JsonNode session = mapper.readTree(mvc.perform(MockMvcRequestBuilders.post("/v1/auth/guest")
                 .with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
-                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-28\"}"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-29\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         users.add(session.at("/account/user_id").asText());
         jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", session.at("/account/user_id").asText());
@@ -595,6 +595,7 @@ class TrustScoreTest {
         asStaff(staff, MockMvcRequestBuilders.get(queue)).andExpect(status().isForbidden());
         var pending = json(asStaff(owner, MockMvcRequestBuilders.get(queue)).andExpect(status().isOk()), "SafetyReportQueue");
         assertThat(pending.toString()).contains(id, "private evidence").doesNotContain(offer, userId(open.asker()));
+        assertThat(pending.findValuesAsText("reported_user_id")).contains(userId(provider));
         String challenge = queue + "/" + id + "/challenge";
         String decision = queue + "/" + id + "/decision";
         String action = "{\"outcome\":\"dismissed\",\"revision\":1,\"reason\":\"Evidence reviewed\"}";

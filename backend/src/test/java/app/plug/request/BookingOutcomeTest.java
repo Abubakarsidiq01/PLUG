@@ -66,17 +66,24 @@ class BookingOutcomeTest {
     }
 
     @Autowired MockMvc mvc;
+    /// Outcomes file reports, so the staff route that decides them must exist without plug.account-safety.
+    @Autowired app.plug.admin.ReportModerationController reportReview;
     @Autowired ObjectMapper mapper;
     @Autowired JdbcTemplate jdbc;
     @Autowired RequestService service;
     @Autowired PlatformTransactionManager transactions;
     private final List<String> users = new ArrayList<>();
 
-    @BeforeEach void reset() { CLOCK.now = START; }
+    @BeforeEach void reset() {
+        CLOCK.now = START;
+        // Every call here comes from one address, so the tests would share its per-minute limit.
+        jdbc.update("DELETE FROM rate_windows");
+    }
 
     @AfterEach void cleanup() {
         new TransactionTemplate(transactions).executeWithoutResult(ignored -> {
             for (String user : users) {
+                jdbc.update("DELETE FROM safety_reports WHERE reporter=?", user);
                 jdbc.update("DELETE FROM request_reservations WHERE provider_id=?", user);
                 jdbc.update("DELETE FROM request_offers WHERE provider_id=?", user);
                 jdbc.update("DELETE FROM request_matches WHERE provider_id=?", user);
@@ -99,7 +106,7 @@ class BookingOutcomeTest {
 
     private Caller guest() throws Exception {
         var res = mvc.perform(post("/v1/auth/guest").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"consent_version\":\"2026-12-28\"}"))
+                        .content("{\"consent_version\":\"2026-12-29\"}"))
                 .andExpect(status().isCreated()).andReturn();
         JsonNode json = mapper.readTree(res.getResponse().getContentAsString());
         String id = json.path("account").path("user_id").asText();
@@ -248,5 +255,209 @@ class BookingOutcomeTest {
                 .isEqualTo("confirmed");
         assertThat(jdbc.queryForObject("SELECT coalesce(max(completed_jobs),0) FROM provider_scores WHERE user_id=?",
                 Integer.class, provider.id())).isZero();
+    }
+
+    // The slot is START + 1 h and the default length 60 minutes, so answers are due at START + 50 h.
+    private static final Instant DUE = START.plus(Duration.ofHours(50));
+
+    private List<String> listed(Caller customer, String scope) throws Exception {
+        var page = mapper.readTree(mvc.perform(get("/v1/bookings?scope=" + scope).header("Authorization", "Bearer " + customer.token()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        app.plug.foundation.ContractSchemas.validate("BookingList", page);
+        return java.util.stream.StreamSupport.stream(page.path("items").spliterator(), false)
+                .map(item -> item.at("/request/status").asText()).toList();
+    }
+
+    private int jobs(Caller provider) {
+        return jdbc.queryForObject("SELECT coalesce(max(completed_jobs),0) FROM provider_scores WHERE user_id=?", Integer.class, provider.id());
+    }
+
+    private int reports(Caller customer) {
+        return jdbc.queryForObject("SELECT count(*) FROM safety_reports WHERE reporter=? AND status='received'", Integer.class, customer.id());
+    }
+
+    @Test
+    void silentCustomerWithProviderCompletedClosesAsCompletedAndStillTakesALateReport() throws Exception {
+        Caller customer = guest();
+        Caller provider = guest();
+        Booked booked = confirmedPortalBooking(customer, provider);
+        CLOCK.now = START.plus(Duration.ofHours(3));
+        submitOutcome(provider, booked.requestId(), "completed");
+        CLOCK.now = DUE.minusSeconds(1);
+        service.workOnce();
+        assertThat(listed(customer, "active")).containsExactly("confirmed");
+        CLOCK.now = DUE;
+        service.workOnce();
+        assertThat(listed(customer, "active")).isEmpty();
+        assertThat(listed(customer, "past")).containsExactly("completed");
+        assertThat(jobs(provider)).isEqualTo(1);
+        // The worker won the race: the customer's answer is still kept, and changes no score.
+        JsonNode late = submitOutcome(customer, booked.requestId(), "no_show");
+        assertThat(late.path("state").asText()).isEqualTo("completed");
+        assertThat(late.path("response").asText()).isEqualTo("no_show");
+        assertThat(reports(customer)).isEqualTo(1);
+        assertThat(jobs(provider)).isEqualTo(1);
+    }
+
+    @Test
+    void nobodyAnsweringClosesAsNotVerifiedUntilBothSayCompleted() throws Exception {
+        Caller customer = guest();
+        Caller provider = guest();
+        Booked booked = confirmedPortalBooking(customer, provider);
+        String scores = "SELECT count(*) FROM score_history WHERE provider_id=?";
+        int before = jdbc.queryForObject(scores, Integer.class, provider.id());
+        CLOCK.now = DUE.minusSeconds(1);
+        assertThat(listed(customer, "active")).containsExactly("confirmed");
+        assertThat(listed(customer, "past")).isEmpty();
+        CLOCK.now = DUE;
+        service.workOnce();
+        assertThat(listed(customer, "active")).isEmpty();
+        assertThat(listed(customer, "past")).containsExactly("confirmed");
+        assertThat(listed(customer, "all")).containsExactly("confirmed");
+        assertThat(readOutcome(customer, booked.requestId()).path("state").asText()).isEqualTo("awaiting");
+        mvc.perform(post("/v1/requests/" + booked.requestId() + "/messages").header("Authorization", "Bearer " + customer.token())
+                .header("Idempotency-Key", "late-" + UUID.randomUUID()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"kind\":\"text\",\"body\":\"Hello\"}")).andExpect(status().isConflict());
+        // A provider's claim after the deadline earns nothing on its own.
+        CLOCK.now = DUE.plusSeconds(1);
+        submitOutcome(provider, booked.requestId(), "completed");
+        CLOCK.now = DUE.plus(Duration.ofDays(30));
+        service.workOnce();
+        assertThat(listed(customer, "past")).containsExactly("confirmed");
+        assertThat(jdbc.queryForObject(scores, Integer.class, provider.id())).isEqualTo(before);
+        assertThat(submitOutcome(customer, booked.requestId(), "completed").path("state").asText()).isEqualTo("completed");
+        assertThat(jobs(provider)).isEqualTo(1);
+    }
+
+    @Test
+    void aConcernOrProviderNonCompletedAnswerClosesWithoutCompleting() throws Exception {
+        for (String[] answer : new String[][] {{"customer", "no_show"}, {"customer", "problem"}, {"provider", "no_show"},
+            {"provider", "problem"}, {"provider", "working"}}) {
+            CLOCK.now = START;
+            Caller customer = guest();
+            Caller provider = guest();
+            Booked booked = confirmedPortalBooking(customer, provider);
+            CLOCK.now = START.plus(Duration.ofHours(3));
+            boolean byCustomer = answer[0].equals("customer");
+            submitOutcome(byCustomer ? customer : provider, booked.requestId(), answer[1]);
+            if (byCustomer) submitOutcome(provider, booked.requestId(), "completed");
+            CLOCK.now = DUE;
+            service.workOnce();
+            assertThat(listed(customer, "active")).as(answer[1]).isEmpty();
+            assertThat(listed(customer, "past")).as(answer[1]).containsExactly("confirmed");
+            assertThat(reports(customer)).as(answer[1]).isEqualTo(byCustomer ? 1 : 0);
+            assertThat(jobs(provider)).as(answer[1]).isZero();
+        }
+    }
+
+    @Test
+    void anAnswerHoldingTheLockBeatsTheWorker() throws Exception {
+        Caller customer = guest();
+        Caller provider = guest();
+        Booked booked = confirmedPortalBooking(customer, provider);
+        CLOCK.now = START.plus(Duration.ofHours(3));
+        submitOutcome(provider, booked.requestId(), "completed");
+        CLOCK.now = DUE;
+        new TransactionTemplate(transactions).executeWithoutResult(held -> {
+            jdbc.queryForList("SELECT id FROM requests WHERE id=? FOR UPDATE", booked.requestId());
+            jdbc.update("UPDATE request_reservations SET customer_outcome='no_show',customer_outcome_at=? WHERE request_id=?",
+                    Timestamp.from(DUE), booked.requestId());
+            java.util.concurrent.CompletableFuture.runAsync(service::workOnce).orTimeout(10, java.util.concurrent.TimeUnit.SECONDS).join();
+        });
+        service.workOnce();
+        assertThat(listed(customer, "past")).containsExactly("confirmed");
+        assertThat(jobs(provider)).isZero();
+    }
+
+    @Test
+    void aCustomerCompletedAloneCompletesOnlyWhenSentByTheDeadline() throws Exception {
+        for (boolean late : new boolean[] {false, true}) {
+            CLOCK.now = START;
+            Caller customer = guest();
+            Caller provider = guest();
+            Booked booked = confirmedPortalBooking(customer, provider);
+            CLOCK.now = late ? DUE.plusMillis(1) : DUE;
+            submitOutcome(customer, booked.requestId(), "completed");
+            assertThat(listed(customer, late ? "past" : "active")).as("late " + late).containsExactly("confirmed");
+            CLOCK.now = DUE.plus(Duration.ofDays(30));
+            service.workOnce();
+            assertThat(listed(customer, "past")).as("late " + late).containsExactly(late ? "confirmed" : "completed");
+            assertThat(jobs(provider)).as("late " + late).isEqualTo(late ? 0 : 1);
+        }
+    }
+
+    /// Turns a portal booking into a text booking directly in the database, so nothing is texted.
+    private String asTextBooking(Booked booked) {
+        String supplier = "sup_" + UUID.randomUUID();
+        jdbc.update("INSERT INTO suppliers(id,business_name,phone_hash,phone_ciphertext,phone_last2,verification_status,"
+                + "consent_state,consent_version,consent_changed_at,created_at,updated_at)"
+                + " VALUES(?,'Text Shop',?,'\\x00'::bytea,'00','verified','granted','sms-2026-10-09',now(),now(),now())", supplier, supplier);
+        jdbc.update("INSERT INTO places(id,name,address,category,location,is_seed) VALUES(?,'Text Shop','1 Main St','barber',"
+                + "ST_SetSRID(ST_MakePoint(-92.714,32.528),4326)::geography,FALSE)", supplier.replace("sup_", "plc_"));
+        jdbc.update("UPDATE request_matches SET channel='sms',provider_id=NULL,supplier_id=? WHERE match_id=?", supplier, booked.matchId());
+        jdbc.update("UPDATE request_offers SET source='sms',provider_id=NULL,supplier_id=?,place_id=? WHERE id=?", supplier,
+                supplier.replace("sup_", "plc_"), booked.offerId());
+        jdbc.update("UPDATE request_reservations SET provider_id=? WHERE request_id=?", supplier, booked.requestId());
+        return supplier;
+    }
+
+    @Test
+    void aTextBookingFilesTheNoShowReportAndALateCompletedDoesNotCompleteIt() throws Exception {
+        List<String> suppliers = new ArrayList<>();
+        try {
+            Caller customer = guest();
+            Booked noShow = confirmedPortalBooking(customer, guest());
+            suppliers.add(asTextBooking(noShow));
+            CLOCK.now = START.plus(Duration.ofHours(3));
+            assertThat(submitOutcome(customer, noShow.requestId(), "no_show").path("state").asText()).isEqualTo("disputed");
+            var report = jdbc.queryForMap("SELECT reference_id,subject_user FROM safety_reports WHERE reporter=?", customer.id());
+            assertThat(report.get("reference_id")).isEqualTo(noShow.matchId());
+            assertThat(report.get("subject_user")).isNull();
+
+            for (boolean late : new boolean[] {false, true}) {
+                CLOCK.now = START;
+                Caller other = guest();
+                Booked booked = confirmedPortalBooking(other, guest());
+                suppliers.add(asTextBooking(booked));
+                CLOCK.now = late ? DUE.plusMillis(1) : DUE;
+                submitOutcome(other, booked.requestId(), "completed");
+                service.workOnce();
+                assertThat(listed(other, "past")).containsExactly(late ? "confirmed" : "completed");
+            }
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM sms_outbox WHERE supplier_id = ANY(?)", Integer.class,
+                    (Object) suppliers.toArray(String[]::new))).isZero();
+        } finally {
+            for (String supplier : suppliers) {
+                jdbc.update("DELETE FROM requests WHERE id IN (SELECT request_id FROM request_matches WHERE supplier_id=?)", supplier);
+                jdbc.update("DELETE FROM suppliers WHERE id=?", supplier);
+                jdbc.update("DELETE FROM places WHERE id=?", supplier.replace("sup_", "plc_"));
+            }
+        }
+    }
+
+    private JsonNode inboxItem(Caller provider) throws Exception {
+        var inbox = mapper.readTree(mvc.perform(get("/v1/providers/me/inbox").header("Authorization", "Bearer " + provider.token()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        app.plug.foundation.ContractSchemas.validate("ProviderInbox", inbox);
+        assertThat(inbox.path("items")).hasSize(1);
+        return inbox.path("items").get(0);
+    }
+
+    @Test
+    void theProvidersInboxSaysNotVerifiedOnlyOnceTheBookingClosed() throws Exception {
+        for (boolean claimed : new boolean[] {false, true}) {
+            CLOCK.now = START;
+            Caller provider = guest();
+            Booked booked = confirmedPortalBooking(guest(), provider);
+            CLOCK.now = DUE.minusSeconds(1);
+            if (claimed) submitOutcome(provider, booked.requestId(), "completed");
+            assertThat(inboxItem(provider).has("not_verified")).isFalse();
+            // A claim made in time is about to complete the job, so it is never shown as not verified.
+            CLOCK.now = DUE;
+            assertThat(inboxItem(provider).path("not_verified").asBoolean()).isEqualTo(!claimed);
+            service.workOnce();
+            assertThat(inboxItem(provider).path("not_verified").asBoolean()).isEqualTo(!claimed);
+            assertThat(inboxItem(provider).path("status").asText()).isEqualTo("confirmed");
+        }
     }
 }

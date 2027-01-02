@@ -26,6 +26,8 @@
 	<string>PLUG listens only while Voice is on, to write your ask. You can type instead.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>PLUG turns what you say into the text of your ask. You can type instead.</string>
+	<key>PlugAPIURL</key>
+	<string>$(PLUG_RELEASE_API_URL)</string>
 	<key>PlugAppleSignInEnabled</key>
 	<string>$(PLUG_APPLE_SIGN_IN_ENABLED)</string>
 	<key>PlugPhoneSignInEnabled</key>

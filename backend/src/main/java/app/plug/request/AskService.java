@@ -7,7 +7,9 @@ import app.plug.livecheck.PlaceWebFeed;
 import app.plug.foundation.ApiException;
 import app.plug.request.RequestPayloads.Answer;
 import app.plug.request.RequestPayloads.AskBody;
+import app.plug.request.RequestPayloads.AskList;
 import app.plug.request.RequestPayloads.AskResult;
+import app.plug.request.RequestPayloads.AskSummary;
 import app.plug.request.RequestPayloads.Clarification;
 import app.plug.request.RequestPayloads.Create;
 import app.plug.request.RequestPayloads.PlaceProgress;
@@ -17,6 +19,8 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -27,6 +31,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class AskService {
     /// How long a place question stays open before it is Unknown.
     static final Duration PLACE_WINDOW = Duration.ofMinutes(10);
+    /// How long an ask waits for its ask-type answer, counted from created_at.
+    private static final Duration ANSWER_WINDOW = Duration.ofMinutes(30);
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
@@ -85,25 +91,97 @@ public class AskService {
         return transaction.execute(ignored -> { lockOwned(caller, id); return read(caller, id); });
     }
 
+    /// The caller's asks as GET /v1/asks/{id} would settle them now, whether or not the worker has run.
+    /// It writes nothing. A place question is open until its window ends, and an unclassified ask until
+    /// ANSWER_WINDOW ends.
+    private static final String OWN_ASKS = """
+            SELECT id,ask_type,text,place_question_id,created_at,state FROM (
+                SELECT a.id, a.ask_type, a.text, a.place_question_id, a.created_at, s.state,
+                       CASE WHEN a.place_question_id IS NOT NULL THEN CASE WHEN p.expires_at>? THEN 'active' ELSE 'past' END
+                            WHEN s.state IN ('completed','expired') THEN 'past'
+                            WHEN s.state='canceled' THEN 'canceled'
+                            ELSE 'active' END AS scope
+                FROM asks a
+                LEFT JOIN place_questions p ON p.id=a.place_question_id
+                LEFT JOIN requests r ON r.id=a.request_id
+                LEFT JOIN\s""" + RequestService.LATEST_RESERVATION + """
+                LEFT JOIN request_offers o ON o.id=v.offer_id AND o.request_id=r.id
+                CROSS JOIN LATERAL (SELECT EXISTS (
+                    SELECT 1 FROM request_offers live WHERE live.request_id=r.id AND\s""" + RequestService.choosable("live") + """
+                      AND (r.status<>'user_selected' OR live.id IS DISTINCT FROM v.offer_id)) AS live) offers
+                CROSS JOIN LATERAL (SELECT CASE
+                    WHEN p.id IS NOT NULL THEN p.status
+                    WHEN r.id IS NULL THEN CASE WHEN a.created_at<=? THEN 'expired' ELSE 'draft' END
+                    WHEN r.status='user_selected' AND v.status='pending' AND v.confirm_by<=?
+                        THEN CASE WHEN offers.live AND r.expires_at>? THEN 'ranked' ELSE 'expired' END
+                    WHEN r.status='confirmed' AND v.status='confirmed' AND NOT v.outcome_required
+                        AND o.available_at + interval '3 hours'<=? THEN 'completed'
+                    WHEN r.status='ranked' AND NOT offers.live THEN 'expired'
+                    WHEN r.status IN ('draft','submitted','routed','awaiting_responses','ranked') AND r.expires_at<=? THEN 'expired'
+                    ELSE r.status END AS state) s
+                WHERE a.user_id=? AND NOT coalesce(o.source<>'seed' AND\s""" + RequestService.LISTED_BOOKING + """
+            ,false)) own WHERE scope=?""";
+
+    public AskList list(PlugPrincipal caller, String rawScope, String rawLimit, String cursor) {
+        requests.requireCaller(caller);
+        requests.limit(requests.limiter, "asks:" + caller.userId(), 60);
+        String scope = rawScope == null ? "active" : rawScope;
+        if (!List.of("active", "past", "canceled").contains(scope)) {
+            throw ApiException.validation("scope", "invalid", "Use active, past or canceled.");
+        }
+        int pageSize = RequestService.pageSize(rawLimit);
+        Instant instant = clock.instant();
+        Timestamp now = time(instant);
+        List<Object> params = new ArrayList<>(List.of(now, now, time(instant.minus(ANSWER_WINDOW)), now, now, now, now,
+                caller.userId(), now, now, scope));
+        return transaction.execute(ignored -> {
+            requests.lockAccount(caller);
+            String seek = "";
+            if (cursor != null) {
+                if (!cursor.matches("ask_[A-Za-z0-9-]{1,60}")) throw invalidCursor();
+                // The boundary is the ask's own time, so a state change between pages cannot move it.
+                params.add(jdbc.queryForList("SELECT created_at FROM asks WHERE id=? AND user_id=?", Timestamp.class,
+                        cursor, caller.userId()).stream().findFirst().orElseThrow(AskService::invalidCursor));
+                params.add(cursor);
+                seek = " AND (created_at,id) < (?,?)";
+            }
+            params.add(pageSize + 1);
+            // shortcut: up to two small reads per place question on the page, batch them if a page gets slow.
+            // A sparse scope reads all of that person's asks to fill a page, store the state if someone has thousands.
+            List<AskSummary> items = new ArrayList<>(jdbc.query(OWN_ASKS + seek + " ORDER BY created_at DESC,id DESC LIMIT ?",
+                    (rs, n) -> new AskSummary(rs.getString("id"), rs.getString("ask_type"), rs.getString("text"),
+                            rs.getString("place_question_id") == null ? rs.getString("state")
+                                    : place(rs.getString("place_question_id"), false).status(),
+                            rs.getTimestamp("created_at").toInstant()), params.toArray()));
+            boolean more = items.size() > pageSize;
+            if (more) items.removeLast();
+            return new AskList(items, more ? items.getLast().askId() : null);
+        });
+    }
+
+    private static ApiException invalidCursor() {
+        return ApiException.validation("cursor", "invalid", "Refresh your asks to start again.");
+    }
+
     public AskResult clarify(PlugPrincipal caller, String id, String key, Answer answer) {
-        if (IntentAdapter.PLACE_OPTION.value().equals(answer.value())) {
+        boolean place = IntentAdapter.PLACE_OPTION.value().equals(answer.value());
+        if (place) {
             requests.requireCaller(caller);
             jdbc.queryForList("SELECT text FROM asks WHERE id=? AND user_id=?", String.class, id, caller.userId())
                     .forEach(text -> refusePrivatePlace(caller, text));
         }
-        var plan = transaction.execute(ignored -> {
-            var current = lockAnswer(caller, id, key, answer);
-            if (current.completed() != null || !IntentAdapter.PLACE_OPTION.value().equals(answer.value())) return current;
-            // Place answers are local. Resolve them in this transaction as before.
-            String text = current.input().text();
-            var place = new IntentAdapter.Result(IntentAdapter.AskType.PLACE_QUESTION, null, null, null,
-                    IntentAdapter.placeName(text));
-            return new AnswerPlan(finishAnswer(caller, id, key, answer, text, place), null);
-        });
+        var plan = transaction.execute(ignored -> lockAnswer(caller, id, key, answer));
         if (plan.completed() != null) return plan.completed();
+        requests.limitCaller(caller, "clarify:" + caller.userId(), 10, 4);
 
         // The model can take seconds. Release both row locks and the connection while it runs.
-        var extracted = intent.extract(plan.input());
+        IntentAdapter.Result extracted;
+        try {
+            extracted = place ? intent.placeAnswer(plan.input()) : intent.extract(plan.input());
+        } catch (IntentAdapter.Refused refused) {
+            requests.refuse(caller, refused.rule());
+            throw refused;
+        }
         return transaction.execute(ignored -> {
             var current = lockAnswer(caller, id, key, answer);
             if (current.completed() != null) return current.completed();
@@ -120,9 +198,12 @@ public class AskService {
         lockOwned(caller, id);
         AskResult replay = requests.replay(caller, "ask-clarify:" + id, key, answer, AskResult.class);
         if (replay != null) return new AnswerPlan(replay, null);
-        var row = jdbc.queryForMap("SELECT text,latitude,longitude,location_precision,time_zone,clarification_id,"
+        var row = jdbc.queryForMap("SELECT text,latitude,longitude,location_precision,time_zone,created_at,clarification_id,"
                 + " clarification_options::text AS options FROM asks WHERE id=?", id);
         if (!answer.clarificationId().equals(row.get("clarification_id"))) throw staleAnswer();
+        if (!clock.instant().isBefore(((Timestamp) row.get("created_at")).toInstant().plus(ANSWER_WINDOW))) {
+            throw requests.stateConflict("clarification_id", "not_awaiting_clarification", "This ask expired. Ask again.");
+        }
         if (requests.decodeOptions((String) row.get("options")).stream().noneMatch(o -> o.value().equals(answer.value()))) {
             throw ApiException.validation("value", "not_an_option", "Choose one of the offered options.");
         }
@@ -181,13 +262,14 @@ public class AskService {
         if ("service_request".equals(type)) {
             return new AskResult(id, type, requests.get(caller, (String) row.get("request_id")), null, null, created);
         }
-        if ("place_question".equals(type)) return new AskResult(id, type, null, place((String) row.get("place_question_id")), null, created);
+        if ("place_question".equals(type)) return new AskResult(id, type, null, place((String) row.get("place_question_id"), true), null, created);
         Clarification question = new Clarification((String) row.get("clarification_id"), "ask",
                 "What would you like PLUG to do?", requests.decodeOptions((String) row.get("options")));
         return new AskResult(id, null, null, null, question, created);
     }
 
-    private PlaceQuestion place(String id) {
+    /// Lists pass allowWeb false: only an opened question may cost a web lookup.
+    private PlaceQuestion place(String id, boolean allowWeb) {
         return jdbc.queryForObject("SELECT text,place_name,status,notified,opened,answered,created_at,expires_at"
                 + " FROM place_questions WHERE id=?", (rs, n) -> {
             String text = rs.getString("text");
@@ -201,7 +283,7 @@ public class AskService {
                 var selected = context.places().getFirst();
                 name = selected.name();
                 var evidence = livePlaces.evidence(selected.placeId(), context.topic(), now,
-                        !deadline.isAfter(now) && rs.getInt("answered") == 0 && "unknown".equals(rs.getString("status")));
+                        allowWeb && !deadline.isAfter(now) && rs.getInt("answered") == 0 && "unknown".equals(rs.getString("status")));
                 answer = evidence.answer();
                 web = evidence.webAnswer();
             }

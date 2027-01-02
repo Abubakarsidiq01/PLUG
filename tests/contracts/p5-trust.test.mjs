@@ -182,7 +182,7 @@ test('Safety reports and receipts cannot use account IDs as interaction referenc
   assert(!pattern.test('usr_other') && !pattern.test('mat_../other'));
 });
 
-test('Safety queue exposes only pending reports and omits structured participant references', () => {
+test('Safety queue exposes only pending reports and names only the reported account', () => {
   const path = '/v1/admin/reports';
   assert.deepEqual(contract.paths[path].get.security, [{ plugSession: [] }]);
   assert.equal(responseSchema(path, 'get', 200), 'SafetyReportQueue');
@@ -193,7 +193,7 @@ test('Safety queue exposes only pending reports and omits structured participant
   }
   validateSchema('SafetyReportQueue', []);
   validateSchema('SafetyReportQueue', [{ ...row, status: 'reviewing' }]);
-  for (const patch of [{ status: 'resolved' }, { reporter: 'usr_demo' }, { reference_id: 'off_demo' },
+  for (const patch of [{ status: 'resolved' }, { reporter: 'usr_demo' }, { reported_user_id: 'off_demo' }, { reference_id: 'off_demo' },
     { target_id: 'usr_other' }, { revision: 0 }, { detail: ' ' }]) {
     assert.throws(() => validateSchema('SafetyReportQueue', [{ ...row, ...patch }]));
   }

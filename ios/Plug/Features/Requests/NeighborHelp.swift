@@ -272,6 +272,7 @@ struct NeighborThreadView: View {
                         .accessibilityIdentifier("neighbor-message-close")
                 }
             }
+            .foregroundStyle(PlugTokens.Color.ink900)
             .frame(maxWidth: .infinity, alignment: .leading).padding(PlugTokens.Space.s6)
         }
         .defaultScrollAnchor(.bottom)
@@ -282,7 +283,7 @@ struct NeighborThreadView: View {
             if loaded && !closed && !unavailable {
                 composer
                     .padding(.horizontal, PlugTokens.Space.s6)
-                    .padding(.vertical, PlugTokens.Space.s3)
+                    .padding(.vertical, PlugTokens.Space.s4)
                     .frame(maxWidth: .infinity)
                     .background(PlugTokens.Color.paper)
             }
@@ -311,7 +312,7 @@ struct NeighborThreadView: View {
             Text("Message").plugText(.label).foregroundStyle(PlugTokens.Color.ink600)
             TextField("", text: $draft, axis: .vertical)
                 .plugText(.body).lineLimit(2...4)
-                .padding(PlugTokens.Space.s3)
+                .padding(PlugTokens.Space.s4)
                 .frame(minHeight: PlugTokens.minTouchTarget)
                 .background(PlugTokens.Color.card, in: RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous)
@@ -352,7 +353,7 @@ struct NeighborThreadView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Text(moment(message.createdAt)).plugText(.caption).foregroundStyle(PlugTokens.Color.ink600)
             }
-            .padding(PlugTokens.Space.s3)
+            .padding(PlugTokens.Space.s4)
             .background(mine ? PlugTokens.Color.sunk : PlugTokens.Color.card,
                         in: RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous)
@@ -455,6 +456,7 @@ struct NeighborAsksView: View {
                     }
                 }
             }
+            .foregroundStyle(PlugTokens.Color.ink900)
             .frame(maxWidth: .infinity, alignment: .leading).padding(PlugTokens.Space.s6)
         }
         .background(PlugTokens.Color.paper)
@@ -549,6 +551,7 @@ struct NeighborReplyView: View {
                     .disabled(!canSend)
                     .accessibilityIdentifier("neighbor-reply-send")
             }
+            .foregroundStyle(PlugTokens.Color.ink900)
             .frame(maxWidth: .infinity, alignment: .leading).padding(PlugTokens.Space.s6)
         }
         .background(PlugTokens.Color.paper)
@@ -613,7 +616,7 @@ struct NeighborRepliesSection: View {
 
     var body: some View {
         // The outer stack stays in the layout while hidden, so the polling task still runs.
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
             if !hidden {
                 Text("Neighbors").plugText(.title2).accessibilityAddTraits(.isHeader)
                 NeighborSafetyBanner()
@@ -670,7 +673,7 @@ struct NeighborRepliesSection: View {
                     .accessibilityIdentifier("neighbor-accept")
             }
         }
-        .padding(.vertical, PlugTokens.Space.s3)
+        .padding(.vertical, PlugTokens.Space.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("neighbor-reply-row")

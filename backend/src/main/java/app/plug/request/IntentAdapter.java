@@ -3,13 +3,16 @@ package app.plug.request;
 import app.plug.livecheck.LivePlaceReader;
 
 import app.plug.foundation.ExternalCall;
+import app.plug.foundation.FixedWindowLimiter;
 import io.micrometer.observation.ObservationRegistry;
 import org.springframework.beans.factory.annotation.Autowired;
 import app.plug.foundation.ApiException;
+import app.plug.identity.CallerAddress;
 import app.plug.request.RequestPayloads.Constraints;
 import app.plug.request.RequestPayloads.Create;
 import app.plug.request.RequestPayloads.Location;
 import app.plug.request.RequestPayloads.Option;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.text.Normalizer;
@@ -28,18 +31,23 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 /// Classifies an ask and extracts its structure (manual v4 §12A, §19A.1, P2.S11/S12).
 /// The model only classifies, points at vocabulary tags and reads numbers; it never sets
 /// a fact. Precedence: explicit client fields, then unambiguous rule-based parses of money,
 /// time and distance, then the model. Skill tags exist only if contracts/skills.yaml has
-/// them. Any provider failure falls back to the rules, never a 500.
+/// them. A missing key, a failed connection or a provider 5xx falls back to the rules, never a 500. An
+/// ask the model did not judge for any other reason (a daily limit, too many calls running, a rejected
+/// call, a late or unusable answer) gets 429 instead, because the rules miss harm in new words.
 public class IntentAdapter implements AutoCloseable {
     @Autowired private ObservationRegistry observations = ObservationRegistry.NOOP;
 
     private io.micrometer.core.instrument.MeterRegistry meters;
     @Autowired(required = false) void setMeters(io.micrometer.core.instrument.MeterRegistry meters) { this.meters = meters; }
-    /// plug.intent.fallback{reason}: the rules answered because the model was skipped or abandoned.
+    /// plug.intent.fallback{reason}: the model was skipped or abandoned. The rules answered for
+    /// breaker_open and error; for every other reason an ask got 429.
     private void fellBack(String reason) {
         if (meters != null) meters.counter("plug.intent.fallback", "reason", reason).increment();
     }
@@ -54,8 +62,13 @@ public class IntentAdapter implements AutoCloseable {
             task -> { Thread thread = new Thread(task, "intent-provider"); thread.setDaemon(true); return thread; });
     @Override public void close() { providerPool.shutdownNow(); }
 
+    /// Thrown by a provider whose call was rejected (4xx) or timed out: not an outage.
+    static final class HeldBack extends RuntimeException {
+        HeldBack() { super(null, null, false, false); }
+    }
+
     @FunctionalInterface public interface Provider {
-        /** The provider's raw JSON, or null when none is configured or it declined. */
+        /** The provider's raw JSON, or null when none is configured. A refusal to read the text is restricted=true. */
         String extract(String text, Instant now, ZoneId zone, Duration deadline) throws Exception;
     }
     /** The model's untrusted output. Every field is validated before use. */
@@ -120,6 +133,10 @@ public class IntentAdapter implements AutoCloseable {
     private final SkillVocabulary vocabulary;
     /// Provider-described skills (ADR-011); null where no database is wired, as in unit tests.
     private CustomSkills customSkills;
+    private static final Duration DAY = Duration.ofDays(1);
+    private final FixedWindowLimiter spending = new FixedWindowLimiter(4096);
+    private int dailyLimit = 2000;
+    private int networkDailyLimit = 200;
 
     public IntentAdapter(ObjectMapper mapper, Clock clock, Provider provider) {
         this(mapper, clock, provider, Duration.ofSeconds(3), SkillVocabulary.load());
@@ -135,15 +152,58 @@ public class IntentAdapter implements AutoCloseable {
 
     public SkillVocabulary vocabulary() { return vocabulary; }
 
+    IntentAdapter withDailyLimits(int dailyLimit, int networkDailyLimit) {
+        this.dailyLimit = dailyLimit;
+        this.networkDailyLimit = networkDailyLimit;
+        return this;
+    }
+
+    // The spending cap: every paid model call of the whole service, after each network's own share, so
+    // one network cannot use up everyone's. A call is counted before it is made and never given back,
+    // because a failed call may still be charged. If a count cannot be read, nothing is spent.
+    // Returns 0 when the call may be made, otherwise the seconds to wait.
+    // shortcut: the day is 24 hours from its first call, not a UTC date, as for sign-in texts.
+    private long spendCall() {
+        try {
+            String network = "intent:network:" + callerNetwork();
+            if (!spending.tryConsume(network, networkDailyLimit, DAY)) {
+                fellBack("network_cap");
+                return spending.secondsUntilReset(network, DAY);
+            }
+            if (spending.tryConsume("intent:day", dailyLimit, DAY)) return 0;
+            fellBack("daily_cap");
+            return spending.secondsUntilReset("intent:day", DAY);
+        } catch (RuntimeException unreadable) {
+            fellBack("daily_cap");
+            return 60;
+        }
+    }
+
+    // The same /24 or /48 the guest limit counts. Every caller is an HTTP request on its own thread;
+    // anything else shares one bucket.
+    private static String callerNetwork() {
+        return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes current
+                ? CallerAddress.prefixOf(current.getRequest()) : "unknown";
+    }
+
     public IntentAdapter withCustomSkills(CustomSkills customSkills) {
         this.customSkills = customSkills;
         return this;
     }
 
-    /// The clarification answer only: a service request by definition. With a category set, this skips
-    /// the model's restricted refusal, because the ask was judged when it was made. New asks must pass
-    /// the requester id instead.
+    /// The clarification answer only: a service request by definition, for the category chosen. A model
+    /// refusal applies here too: the model may not have been reachable when the ask was made.
     public Result extract(Create input) { return classify(input, true, null); }
+
+    /// The answer to a draft request's question. Its details were read when it was made, so only the
+    /// model's refusal and the daily limits apply.
+    public void check(String text) { provided(text, ZoneOffset.UTC, true); }
+
+    /// The clarification answered with PLACE_OPTION. Only the model's refusal is needed from it.
+    public Result placeAnswer(Create input) {
+        provided(input.text(), zone(input.timeZone()), true);
+        return new Result(AskType.PLACE_QUESTION, null, null, null, placeName(input.text()));
+    }
 
     /// POST /v1/requests: a service request by definition. A missing skill is the one question. A model
     /// refusal always applies. Also matches skills providers described themselves, never the caller's own.
@@ -174,11 +234,7 @@ public class IntentAdapter implements AutoCloseable {
         ZoneId zone = zone(input.timeZone());
         checkTime(input.neededBy());
         String text = normalize(input.text());
-        Extracted model = provided(input.text(), zone);
-        // Only the clarification answer (no requester id) was judged when its ask was made; a client-set category was not.
-        if (model != null && Boolean.TRUE.equals(model.restricted()) && (input.category() == null || requesterId != null)) {
-            throw new Refused("model_flagged");
-        }
+        Extracted model = provided(input.text(), zone, true);
 
         boolean explicitPlace = CUSTOM_PLACE.matcher(input.text().strip()).matches()
                 || KNOW_BEFORE.matcher(input.text().strip()).matches();
@@ -256,7 +312,7 @@ public class IntentAdapter implements AutoCloseable {
 
     /// The model's reading of a provider's own description, as vocabulary tags only.
     public List<SkillVocabulary.Skill> proposedSkills(String description) {
-        Extracted model = provided(description, ZoneOffset.UTC);
+        Extracted model = provided(description, ZoneOffset.UTC, false);
         return model == null ? List.of() : vocabulary.resolve(model.skillTags());
     }
 
@@ -283,29 +339,79 @@ public class IntentAdapter implements AutoCloseable {
 
     static final Provider DISABLED = (text, now, zone, deadline) -> null;
 
-    private Extracted provided(String text, ZoneId zone) {
+    /// The model's reading, or null when the rules must answer. An ask (never a skill proposal, which
+    /// contacts nobody) is refused when the model flags it and gets 429 when PLUG held the call back.
+    private Extracted provided(String text, ZoneId zone, boolean ask) {
         if (provider == DISABLED) return null;
         if (clock.millis() < breakerOpenUntilMillis) { fellBack("breaker_open"); return null; }
+        // Half a character pair cannot be sent as JSON, and the provider's 400 must not be the caller's to cause.
+        String sent = text.replaceAll("\\p{Cs}", " ");
+        long soon = Math.max(1, deadline.toSeconds());
+        // The thread is taken first and waits, so a call turned away by a full pool is never counted.
+        var paid = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.Future<String> result;
+        try {
+            result = providerPool.submit(() -> {
+                paid.await();
+                return provider.extract(sent, clock.instant(), zone, deadline);
+            });
+        } catch (java.util.concurrent.RejectedExecutionException busy) {
+            fellBack("busy");
+            return heldBack(ask, soon);
+        }
+        long wait = spendCall();
+        if (wait > 0) {
+            result.cancel(true);
+            return heldBack(ask, wait);
+        }
+        String unusable = "invalid_output";
         try (var call = ExternalCall.start(observations, ExternalCall.Operation.INTENT)) {
-            var result = providerPool.submit(() -> provider.extract(text, clock.instant(), zone, deadline));
+            paid.countDown();
             String raw;
             try { raw = result.get(deadline.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS); }
             finally { result.cancel(true); }
             consecutiveFailures.set(0);
-            if (raw == null || raw.length() > 8192) { fellBack("empty_or_oversized"); return null; }
-            Extracted candidate = mapper.readValue(raw, Extracted.class);
-            if (!valid(candidate)) { fellBack("invalid_output"); return null; }
-            call.success();
-            return candidate;
-        } catch (Exception ignored) {
-            fellBack(ignored instanceof java.util.concurrent.TimeoutException ? "timeout" : "error");
-            if (consecutiveFailures.incrementAndGet() >= BREAKER_THRESHOLD) {
-                breakerOpenUntilMillis = clock.millis() + BREAKER_OPEN_MILLIS;
-                consecutiveFailures.set(0);
-            }
+            if (raw == null) { fellBack("empty_or_oversized"); return null; }
+            Extracted candidate = read(raw, ask);
+            if (candidate != null) { call.success(); return candidate; }
+        } catch (Refused refused) {
+            throw refused;
+        } catch (java.util.concurrent.TimeoutException late) {
+            unusable = "timeout";
+        } catch (Exception failure) {
             // Provider content, reasoning and exceptions never reach logs or users.
+            if (!(failure.getCause() instanceof HeldBack)) {
+                fellBack("error");
+                if (consecutiveFailures.incrementAndGet() >= BREAKER_THRESHOLD) {
+                    breakerOpenUntilMillis = clock.millis() + BREAKER_OPEN_MILLIS;
+                    consecutiveFailures.set(0);
+                }
+                return null;
+            }
+            unusable = "rejected";
+        }
+        // A caller's own text can cause any of these, so they neither open the pause nor skip the safety check.
+        fellBack(unusable);
+        return heldBack(ask, soon);
+    }
+
+    /// The model's answer, or null when it cannot be used: cut off, empty, too long or out of range.
+    private Extracted read(String raw, boolean ask) {
+        if (raw.length() > 8192) return null;
+        try {
+            JsonNode answer = mapper.readTree(raw);
+            // Before any other field is read: one bad field must not throw a refusal away.
+            if (ask && answer.path("restricted").asBoolean()) throw new Refused("model_flagged");
+            Extracted candidate = mapper.treeToValue(answer, Extracted.class);
+            return valid(candidate) ? candidate : null;
+        } catch (com.fasterxml.jackson.core.JsonProcessingException unreadable) {
             return null;
         }
+    }
+
+    private static Extracted heldBack(boolean ask, long seconds) {
+        if (ask) throw ApiException.rateLimited((int) seconds);
+        return null;
     }
 
     private boolean valid(Extracted value) {

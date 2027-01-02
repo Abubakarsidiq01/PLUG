@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const { color, iosDark } = JSON.parse(readFileSync(new URL("../../design/tokens.json", import.meta.url), "utf8"));
+const { color, iosDark, ios } = JSON.parse(readFileSync(new URL("../../design/tokens.json", import.meta.url), "utf8"));
 const get = (path, palette = color) => path.split(".").reduce((node, key) => node[key], palette);
 
 function luminance(hex) {
@@ -23,7 +23,7 @@ const TEXT = [
   ["ink.600", "sunk"], ["card", "ink.900"], ["card", "ink.950"],
   ["alert.600", "alert.50"], ["alert.600", "card"], ["alert.600", "paper"],
   // Espresso: forest green links on cream, cream text on green actions.
-  ["brand.green", "paper"], ["brand.green", "card"], ["card", "brand.green"], ["card", "brand.greenPressed"],
+  ["brand.green", "paper"], ["brand.green", "card"], ["card", "brand.green"], ["paper", "brand.green"], ["card", "brand.greenPressed"],
   ...["confirmed", "recent", "estimated", "unknown"].flatMap((t) => [
     [`truth.${t}`, `truthSurface.${t}`], [`truth.${t}`, "card"], [`truth.${t}`, "paper"],
   ]),
@@ -33,7 +33,9 @@ const NON_TEXT = [
   ["ink.400", "paper"], ["ink.400", "card"], ["brand.brass", "paper"],
 ];
 
-for (const [name, palette] of [["light", color], ["iOS dark", iosDark]]) {
+// iOS replaces a few light values (ios.color); its green actions carry paper-coloured words.
+const iosLight = { ...color, ...ios.color, rule: { ...color.rule, ...ios.color.rule } };
+for (const [name, palette] of [["light", color], ["iOS light", iosLight], ["iOS dark", iosDark]]) {
   for (const [pairs, minimum] of [[TEXT, 4.5], [NON_TEXT, 3]]) {
     for (const [fg, bg] of pairs) {
       test(`${name} ${fg} on ${bg} is at least ${minimum}:1`, () => {

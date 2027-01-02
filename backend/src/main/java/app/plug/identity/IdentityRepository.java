@@ -34,6 +34,13 @@ class IdentityRepository {
                 .stream().findFirst();
     }
 
+    // The account lock every session change takes first (lock order: users, then everything else). A refresh
+    // and a revocation of the same person then happen one after the other. Read nothing you rely on before it.
+    Optional<UserRow> lockUser(String userId) {
+        return jdbc.query("SELECT id, account_type, status, created_at FROM users WHERE id = ? FOR NO KEY UPDATE",
+                USER, userId).stream().findFirst();
+    }
+
     // The account a proven identity belongs to, if any. Only a live account counts: a
     // deleted one must not be resurrected by signing in with the same Apple ID.
     Optional<UserRow> findUserByIdentity(String provider, String subjectHash) {
@@ -50,6 +57,14 @@ class IdentityRepository {
         try {
             jdbc.update("INSERT INTO identities (id, user_id, provider, subject_hash) VALUES (?, ?, ?, ?)",
                     Secrets.identifier("idn_"), userId, provider, subjectHash);
+            // A person who comes back after a serious report keeps the blocks between them and other people.
+            jdbc.update("""
+                    INSERT INTO live_blocks(blocker,blocked)
+                    SELECT CASE WHEN b.blocker=k.user_id THEN ? ELSE b.blocker END, CASE WHEN b.blocked=k.user_id THEN ? ELSE b.blocked END
+                    FROM retained_sign_ins k JOIN live_blocks b ON k.user_id IN (b.blocker,b.blocked)
+                    WHERE k.provider=? AND k.subject_hash=? AND (k.expires_at IS NULL OR k.expires_at>now())
+                    ON CONFLICT DO NOTHING
+                    """, userId, userId, provider, subjectHash);
             return true;
         } catch (DuplicateKeyException alreadyAttached) {
             return false;
@@ -73,19 +88,32 @@ class IdentityRepository {
         return user;
     }
 
-    void markDeleted(String userId) {
-        jdbc.update("UPDATE users SET status = 'deleted', deleted_at = now(), updated_at = now()"
-                + " WHERE id = ? AND status = 'active'", userId);
+    /// A refresh rotates the session but keeps its chain, so the chain's first session is the sign-in itself.
+    boolean signedInWithin(String sessionId, java.time.Duration age) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT min(c.created_at) > clock_timestamp() - make_interval(secs => ?)
+                FROM sessions c WHERE c.chain_id=(SELECT chain_id FROM sessions WHERE id=?)
+                """, Boolean.class, age.toSeconds(), sessionId));
+    }
+
+    void markDeleted(String userId, java.time.Instant deletedAt, java.time.Duration lock) {
+        jdbc.update("""
+                UPDATE users SET status = 'deleted', deleted_at = d.at, updated_at = now(), erase_after = d.at + make_interval(secs => ?)
+                FROM (SELECT LEAST(COALESCE(CAST(? AS timestamptz), now()), now()) AS at) d WHERE id = ? AND status = 'active'
+                """, lock.toSeconds(), deletedAt == null ? null : java.sql.Timestamp.from(deletedAt), userId);
     }
 
     void clearLiveAccountData(String userId) {
+        jdbc.update("DELETE FROM phone_challenges WHERE phone_hash IN"
+                + " (SELECT subject_hash FROM identities WHERE provider='phone' AND user_id=?)", userId);
         jdbc.update("DELETE FROM identities WHERE user_id=?", userId);
+        jdbc.update("DELETE FROM sessions WHERE user_id=?", userId);
+        jdbc.update("DELETE FROM provider_push_devices WHERE user_id=?", userId);
         jdbc.update("DELETE FROM account_settings WHERE user_id=?", userId);
         jdbc.update("DELETE FROM request_idempotency WHERE user_id=?", userId);
         jdbc.update("DELETE FROM scout_presence WHERE user_id=?", userId);
         jdbc.update("DELETE FROM scout_preferences WHERE user_id=?", userId);
         jdbc.update("DELETE FROM neighbor_preferences WHERE user_id=?", userId);
-        jdbc.update("DELETE FROM neighbor_asks WHERE helper_id=? OR asker_id=?", userId, userId);
         jdbc.update("UPDATE live_checks SET stopped=true WHERE requester=? AND NOT stopped", userId);
         jdbc.update("""
                 UPDATE scout_tasks SET canceled=true WHERE reply IS NULL AND
@@ -96,6 +124,7 @@ class IdentityRepository {
         jdbc.update("""
                 UPDATE provider_profiles SET accepting=false,business='{}'::jsonb,licence_ref=NULL,
                 base_location=NULL,location_precision=NULL,time_zone=NULL,travel_radius_m=NULL,
+                licence_verified_at=NULL,licence_verified_by=NULL,
                 retired_at=now(),updated_at=now() WHERE user_id=?
                 """, userId);
         jdbc.update("DELETE FROM provider_availability WHERE user_id=?", userId);

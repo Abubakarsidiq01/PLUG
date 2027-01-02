@@ -14,6 +14,11 @@ final class InboxModel: ObservableObject {
     @Published private(set) var errorMessage: String?
     /// Inline composer errors from the server's 400 details.
     @Published private(set) var fieldErrors: [OfferDraft.Field: String] = [:]
+    /// Bookings this screen showed as confirmed until the server said otherwise.
+    @Published private(set) var endedBookings: Set<String> = []
+    /// The inbox says confirmed for completed jobs too, so only the outcome tells a closed booking apart.
+    @Published private(set) var outcomes: [String: BookingOutcome.State] = [:]
+    private var outcomesRead: Set<String> = []
     let service: RequestServing
     /// One key per offer: a retry of the same offer after a lost response replays it.
     private var offerAttempt: (matchId: String, body: ProviderOfferCreate, key: String)?
@@ -29,6 +34,35 @@ final class InboxModel: ObservableObject {
         isWorking = true
         defer { isWorking = false }
         await reload()
+        await readClosedOutcomes()
+    }
+
+    func isNotVerified(_ item: InboxItem) -> Bool {
+        item.status == .confirmed && item.offer?.answersClosed() == true
+            && outcomes[item.requestId].map { $0 != .completed } ?? false
+    }
+
+    func note(_ outcome: BookingOutcome, for requestId: String) {
+        if outcomes[requestId] != outcome.state { outcomes[requestId] = outcome.state }
+    }
+
+    /// Once for each closed booking; the open booking's own card reports later changes.
+    private func readClosedOutcomes() async {
+        guard let live = service as? RequestService, errorMessage == nil else { return }
+        for item in items where item.status == .confirmed && item.offer?.answersClosed() == true
+            && !outcomesRead.contains(item.requestId) {
+            do {
+                if let outcome = try await live.outcome(item.requestId) { note(outcome, for: item.requestId) }
+                outcomesRead.insert(item.requestId)
+            } catch { return }
+        }
+    }
+
+    /// Never interrupts the composer or a confirmation action.
+    func follows(_ openMatch: String?, accepting: Bool) -> Bool {
+        let moving: [InboxItem.Status] = [.offered, .confirmed]
+        if let openMatch { return item(openMatch).map { moving.contains($0.status) } ?? false }
+        return accepting || items.contains { moving.contains($0.status) }
     }
 
     // Stop on failure so a timed refresh cannot erase the retry message or hammer a rate limit.
@@ -45,6 +79,10 @@ final class InboxModel: ObservableObject {
             let snapshot = try await service.inbox()
             guard !Task.isCancelled else { return }
             let nextItems = snapshot?.items ?? []
+            let ended = items.filter { old in
+                old.status == .confirmed && nextItems.contains { $0.matchId == old.matchId && $0.status != .confirmed }
+            }
+            if !ended.isEmpty { endedBookings.formUnion(ended.map(\.matchId)) }
             let nextAvailability: Availability = snapshot == nil ? .unavailable : .available
             if items != nextItems { items = nextItems }
             if notificationsPerHour != snapshot?.notificationsPerHour {
@@ -85,7 +123,7 @@ final class InboxModel: ObservableObject {
             offerAttempt = nil
             switch api.fieldCode {
             case "over_budget": fieldErrors[.price] = "Your price is above what this request allows."
-            case "outside_window": fieldErrors[.start] = "Choose a time from now until they need it, within 7 days."
+            case "outside_window": fieldErrors[.start] = OfferDraft.windowError
             case "contact_in_note": fieldErrors[.note] = "Leave out phone numbers, emails, and links. Contact happens after the booking is confirmed."
             default: errorMessage = "Check the price, time, and note, then send again. Nothing was sent."
             }
@@ -111,10 +149,10 @@ final class InboxModel: ObservableObject {
     }
 
     func answer(_ item: InboxItem, _ answer: ReservationAnswer) async {
-        await change(item) { try await self.service.answerReservation(item.matchId, answer) }
+        await change(item, confirming: answer == .confirm) { try await self.service.answerReservation(item.matchId, answer) }
     }
 
-    private func change(_ item: InboxItem, _ call: () async throws -> InboxItem) async {
+    private func change(_ item: InboxItem, confirming: Bool = false, _ call: () async throws -> InboxItem) async {
         guard !isWorking else { return }
         isWorking = true
         errorMessage = nil
@@ -124,7 +162,10 @@ final class InboxModel: ObservableObject {
             if let index = items.firstIndex(where: { $0.matchId == updated.matchId }) { items[index] = updated }
         } catch let api as APIError where api.code == "conflict" {
             await reload()
-            errorMessage = api.fieldCode == "reservation_closed" || api.fieldCode == "no_reservation"
+            // Still waiting for an answer after the reload, so the time was refused, not the booking.
+            errorMessage = confirming && api.fieldCode == "reservation_closed" && self.item(item.matchId)?.status == .selected
+                ? "Couldn’t confirm. It may overlap another booking, or the start time has passed. If you can’t go, tap Can’t make it."
+                : api.fieldCode == "reservation_closed" || api.fieldCode == "no_reservation"
                 ? "This booking can no longer be answered. This is where it stands now."
                 : "This request has closed. This is where it stands now."
         } catch {
@@ -190,9 +231,7 @@ struct InboxView: View {
 
     private var followsChanges: Bool {
         guard active, !editing, inbox.availability == .available, inbox.errorMessage == nil else { return false }
-        // Never interrupt the composer or a confirmation action.
-        if let match = path.last { return inbox.item(match)?.status == .offered }
-        return profile.accepting || inbox.items.contains { $0.status == .offered }
+        return inbox.follows(path.last, accepting: profile.accepting)
     }
 
     var body: some View {
@@ -299,7 +338,7 @@ struct InboxView: View {
     private var emptyLine: String {
         let cap = inbox.notificationsPerHour.map { " " + capLine($0) } ?? ""
         if !profile.accepting { return "Turn on matching in your service settings to get new work." }
-        return "Requests from people nearby show up here.\(cap)"
+        return "PLUG can’t always alert you in time. Open Inbox often. Each request has a short reply deadline.\(cap)"
     }
 
     private func emptyState(title: String, line: String) -> some View {
@@ -325,10 +364,10 @@ struct InboxView: View {
 
     private func section(_ title: String, _ items: [InboxItem]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).plugText(.title2).accessibilityAddTraits(.isHeader).padding(.bottom, PlugTokens.Space.s3)
+            Text(title).plugText(.title2).accessibilityAddTraits(.isHeader).padding(.bottom, PlugTokens.Space.s4)
             PlugDivider()
             ForEach(items) { item in
-                NavigationLink(value: item.matchId) { InboxRow(item: item) }
+                NavigationLink(value: item.matchId) { InboxRow(item: item, notVerified: inbox.isNotVerified(item)) }
                     .buttonStyle(PlugPressStyle())
                     .accessibilityIdentifier("inbox-item-\(item.status.rawValue)")
                 PlugDivider()
@@ -337,7 +376,7 @@ struct InboxView: View {
     }
 
     private var profileCard: some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
             BusinessIdentity(name: profile.business?.name ?? "Your business", business: profile.business, score: profile.score)
             if let about = profile.business?.about { Text(about).plugText(.bodySmall).foregroundStyle(PlugTokens.Color.ink600) }
             if let links = profile.business?.links { BusinessLinks(links: links) }

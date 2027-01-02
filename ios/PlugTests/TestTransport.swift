@@ -15,6 +15,13 @@ final class TestTransport: URLProtocol {
         do {
             let handler = try XCTUnwrap(Self.handler)
             let (response, data) = try handler(request)
+            if (300..<400).contains(response.statusCode),
+               let target = response.value(forHTTPHeaderField: "Location").flatMap(URL.init(string:)) {
+                var next = request
+                next.url = target
+                client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
+                return
+            }
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)

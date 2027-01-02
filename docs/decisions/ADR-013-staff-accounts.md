@@ -47,6 +47,14 @@ chose B with an emailed code, rejecting authenticator-app QR codes.
 - Audit: bootstrap, invite, join, code sent, code failed, sign-in, disable and every staff
   list read (`admin.read`).
 
+### Sign-in hardening, 2026-12-28 (contract 0.17.0)
+
+- Step one stores, mails and records the attempt after it has answered, so neither time nor a mail
+  failure shows that a password was right. Step two gives one refusal for a wrong, used or expired
+  code and for a challenge that was never stored, for the same reason.
+- A staff session ends at most 12 hours after the code was entered. Refreshing never extends it.
+- Sign-in, refresh, logout and disabling take the account row lock first, so none can outrun another.
+
 ## Consequences
 
 - The inspection API and the coming web inspector are usable by real staff.

@@ -96,7 +96,7 @@ async function http(name, path, { method = 'GET', token, body, raw, idempotency,
   return data;
 }
 async function guest(name) {
-  const data = await http(name, '/v1/auth/guest', { method: 'POST', body: { consent_version: process.env.PHASE2_CONSENT_VERSION || '2026-12-28' }, expected: 201 });
+  const data = await http(name, '/v1/auth/guest', { method: 'POST', body: { consent_version: process.env.PHASE2_CONSENT_VERSION || '2026-12-29' }, expected: 201 });
   check(`${name}: session`, () => validateSchema('Session', data));
   sessions.push(data.access_token);
   return data.access_token;
@@ -113,7 +113,7 @@ async function member(name) {
   if (!code) throw new Error(`Check failed: ${name}: dev phone code recorded`);
   const data = await http(name, '/v1/auth/phone/verify', {
     method: 'POST',
-    body: { challenge_id: start.challenge_id, code, consent_version: process.env.PHASE2_CONSENT_VERSION || '2026-12-28' },
+    body: { challenge_id: start.challenge_id, code, consent_version: process.env.PHASE2_CONSENT_VERSION || '2026-12-29' },
     expected: 201,
   });
   check(`${name}: member session`, () => validateSchema('Session', data));
@@ -365,7 +365,7 @@ async function asks() {
   await http('guest staff disable', `/v1/admin/staff/usr_${randomUUID()}/disable`, { method: 'POST', token: other, expected: 403, error: 'forbidden' });
   await http('staff login without mail', '/v1/staff/login', { method: 'POST', body: { email: 'nobody@example.com', password: 'not a real password' }, expected: 503, error: 'dependency_unavailable' });
   await http('staff login malformed', '/v1/staff/login', { method: 'POST', body: {}, expected: 400, error: 'validation_failed' });
-  await http('staff unknown challenge', '/v1/staff/login/verify', { method: 'POST', body: { challenge_id: `slc_${randomUUID()}`, code: '123456' }, expected: 400, error: 'validation_failed', detail: 'expired' });
+  await http('staff unknown challenge', '/v1/staff/login/verify', { method: 'POST', body: { challenge_id: `slc_${randomUUID()}`, code: '123456' }, expected: 400, error: 'validation_failed', detail: 'invalid' });
   await http('staff unknown invitation', '/v1/staff/invites/accept', { method: 'POST', body: { invite_token: 'sti_not-a-real-invitation', password: 'a long and unusual phrase' }, expected: 400, error: 'validation_failed', detail: 'expired' });
   // Skills in the provider's own words (ADR-011), found by an ask's keywords; listed skills always win.
   const ownWords = { ...setup, skill_tags: [], custom_skills: ['chimney sweeping'] };

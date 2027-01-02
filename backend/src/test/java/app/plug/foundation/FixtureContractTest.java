@@ -36,6 +36,7 @@ class FixtureContractTest {
             Map.entry("requests.offers", "OfferList"),
             Map.entry("asks.create", "AskResult"),
             Map.entry("asks.get", "AskResult"),
+            Map.entry("asks.list", "AskList"),
             Map.entry("asks.clarify", "AskResult"),
             Map.entry("providers.propose", "SkillProposal"),
             Map.entry("providers.skills", "ProviderProfile"),
@@ -61,6 +62,7 @@ class FixtureContractTest {
             Map.entry("account.Preferences", "NotificationPreferences"),
             Map.entry("account.Privacy", "ProviderPrivacy"),
             Map.entry("me.get", "Me"),
+            Map.entry("me.delete", "Error"),
             Map.entry("me.consent", "Consent"),
             Map.entry("me.sessions", "SessionList"),
             // Phase 3, contract 0.7.0 (proposed).

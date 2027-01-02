@@ -23,7 +23,7 @@ num() { echo "+1555${RUN}$1"; }
 API=${PLUG_API_URL:-http://127.0.0.1:8080}
 # Written by DevelopmentPhoneCodeSender; local only, never a log, never staging.
 CODES=${PLUG_DEV_CODES:-backend/build/development-phone-codes.txt}
-CONSENT=2026-12-28
+CONSENT=2026-12-29
 pass=0; fail=0
 
 check() { # name expected actual
@@ -83,6 +83,8 @@ check "POST /v1/auth/refresh" 200 "$(status -X POST "$API"/v1/auth/refresh -H 'C
 ROT_AT=$(python3 -c "import json;print(json.load(open('$WORK/body.json'))['access_token'])")
 ROT_RT=$(python3 -c "import json;print(json.load(open('$WORK/body.json'))['refresh_token'])")
 check "rotated access token differs" "different" "$([ "$ROT_AT" != "$MEM_AT" ] && echo different || echo same)"
+# Until the new session is used, repeating the old token counts as a lost reply (contract 0.17.0).
+check "rotated token works" 200 "$(status "$API"/v1/me -H "Authorization: Bearer $ROT_AT")"
 check "replaying the spent refresh token" 401 "$(status -X POST "$API"/v1/auth/refresh -H 'Content-Type: application/json' -d "{\"refresh_token\":\"$MEM_RT\"}")"
 check "  chain revoked: rotated token also dead" 401 "$(status "$API"/v1/me -H "Authorization: Bearer $ROT_AT")"
 check "  chain revoked: rotated refresh also dead" 401 "$(status -X POST "$API"/v1/auth/refresh -H 'Content-Type: application/json' -d "{\"refresh_token\":\"$ROT_RT\"}")"

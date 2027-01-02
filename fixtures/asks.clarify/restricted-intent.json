@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "restricted_intent",
+    "message": "PLUG can't help with this request.",
+    "request_id": "req_7c0e2f4b-93a5-4d18-b6e1-5a9d3c8f7012"
+  }
+}

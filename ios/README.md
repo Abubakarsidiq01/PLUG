@@ -39,10 +39,15 @@ the Keychain refuses every call, and `KeychainStoreTests` can only skip.
 |---|---|
 | `PLUG_API_URL` | The backend. Release builds require `https` and will not fall back. |
 
+A Release build reads its server from the `PLUG_RELEASE_API_URL` build setting, empty until a server
+is deployed. It stops with an error while that address or a Google client id is missing or invalid.
+
 Tokens live in the Keychain and nowhere else — not `UserDefaults`, not a file, not a log
 line, not an analytics property, not a crash breadcrumb. `SessionStore` is the only type
-that touches them, and signing out calls the server's revoke endpoint before it clears the
-device, because clearing only the device leaves a working session behind.
+that touches session tokens. Signing out clears the phone at once, then calls the server's
+revoke endpoint. If that fails, the ended session waits in its own Keychain item and is retried at
+launch, on return to the app and after a sign-in, because clearing only the device leaves a working
+session behind. The first launch after a reinstall clears what the earlier install left there.
 
 ## Boundaries
 

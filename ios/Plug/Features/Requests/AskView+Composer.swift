@@ -8,13 +8,19 @@ extension AskView {
     /// Keep the action and location disclosure together when composing an ask.
     var composer: some View {
         let shape = RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous)
-        return VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-            HStack(alignment: .center, spacing: PlugTokens.Space.s1) {
-                Image(systemName: "magnifyingglass")
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(textFocused ? PlugTokens.Color.brandGreen : PlugTokens.Color.ink600)
-                    .padding(.trailing, PlugTokens.Space.s1)
-                    .accessibilityHidden(true)
+        let large = typeSize.isAccessibilitySize
+        // At accessibility sizes the words take the full width and the controls sit below them.
+        let field = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: PlugTokens.Space.s1))
+        return VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
+            field {
+                if !large {
+                    Image(systemName: "magnifyingglass")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(textFocused ? PlugTokens.Color.brandGreen : PlugTokens.Color.ink600)
+                        .padding(.trailing, PlugTokens.Space.s1)
+                        .accessibilityHidden(true)
+                }
                 ZStack(alignment: .topLeading) {
                     // This placeholder wraps at large sizes and meets the contrast floor.
                     if model.text.isEmpty {
@@ -68,14 +74,14 @@ extension AskView {
                             VStack(alignment: .leading, spacing: 0) {
                                 ForEach(Array(matches.prefix(3).enumerated()), id: \.element.id) { index, match in
                                     let item = match.place
-                                    if index > 0 { PlugDivider().padding(.horizontal, PlugTokens.Space.s3) }
+                                    if index > 0 { PlugDivider().padding(.horizontal, PlugTokens.Space.s2) }
                                     Button {
                                         voice.stop()
                                         textFocused = false
                                         liveSelection = match
                                     } label: {
-                                        HStack(spacing: PlugTokens.Space.s3) {
-                                            SymbolTile(name: PlaceKind.resolve(item.name).rawValue, size: 38)
+                                        HStack(spacing: PlugTokens.Space.s2) {
+                                            SymbolTile(name: PlaceKind.resolve(item.name).rawValue, size: 40)
                                             Text(match.topic.map { item.name + ", " + $0.label } ?? item.name)
                                                 .plugText(.body).fontWeight(.medium)
                                                 .foregroundStyle(PlugTokens.Color.ink900)
@@ -85,7 +91,7 @@ extension AskView {
                                                 .foregroundStyle(PlugTokens.Color.brandGreen)
                                                 .accessibilityHidden(true)
                                         }
-                                        .padding(.horizontal, PlugTokens.Space.s3)
+                                        .padding(.horizontal, PlugTokens.Space.s2)
                                         .padding(.vertical, PlugTokens.Space.s2)
                                         .frame(minHeight: PlugTokens.minTouchTarget)
                                         .contentShape(Rectangle())
@@ -113,7 +119,7 @@ extension AskView {
                     }
                     .animation(.plugSheet(reduceMotion: reduceMotion), value: sending)
                 }
-                    .buttonStyle(PlugButtonStyle(kind: .primary, fullWidth: !typeSize.isAccessibilitySize))
+                    .buttonStyle(PlugButtonStyle(kind: .primary))
                     .accessibilityIdentifier("ask-submit")
                     .accessibilityLabel(sending ? "Sending" : "Ask people nearby")
                     .disabled(model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -121,8 +127,11 @@ extension AskView {
                     .allowsHitTesting(!sending)
                     .sensoryFeedback(.impact(weight: .medium), trigger: sending) { _, now in now }
                 // With nothing typed, the Near you section states a location error instead.
-                if composing || (location.errorMessage != nil && !showsPlaces) {
-                    if let note = voice.message { caption(note) }
+                if let note = voice.message {
+                    caption(note)
+                    if voice.needsPermission { settingsButton }
+                }
+                if showsComposerNotes {
                     if showValidation, let error = model.textError { fieldError(error) }
                     locationNote
                 } else if location.isWorking && !showsPlaces { ProgressView() }
@@ -132,6 +141,8 @@ extension AskView {
 
     /// The composer shows its own location note, errors included.
     var composing: Bool { !model.text.isEmpty || textFocused || sending }
+
+    var showsComposerNotes: Bool { composing || (location.errorMessage != nil && !showsPlaces) }
 
     /// The examples and places while nothing is being asked.
     var discovery: some View {
@@ -144,14 +155,23 @@ extension AskView {
                                       ("Repairs", "wrench.and.screwdriver.fill", Example.homeHelp, "ask-example-home"),
                                       ("Cleaning", "sparkles", ["House cleaning on Saturday morning", "Clean my apartment today"], "ask-example-cleaning"),
                                       ("Tech", "laptopcomputer", Example.tech, "ask-example-tech")]
-                    // Four across, two at accessibility sizes. Not a lazy grid: a lazy one drops tiles
-                    // out of view, and the tests find them by id.
-                    let columns = typeSize.isAccessibilitySize ? 2 : 4
-                    Grid(alignment: .topLeading, horizontalSpacing: PlugTokens.Space.s3, verticalSpacing: PlugTokens.Space.s4) {
-                        ForEach(0..<(categories.count / columns), id: \.self) { row in
-                            GridRow {
-                                ForEach(0..<columns, id: \.self) { column in categoryTile(categories[row * columns + column]) }
+                    // Not lazy: a lazy grid drops tiles out of view, and the tests find them by id.
+                    if typeSize.isAccessibilitySize {
+                        VStack(spacing: 0) {
+                            ForEach(categories, id: \.3) { category in
+                                PlugDivider()
+                                PlugRow(title: category.0, showsChevron: true, action: { openExamples(category) }) {
+                                    SymbolTile(name: category.1, size: 48)
+                                }
+                                .disabled(model.isWorking)
+                                .accessibilityHint(Self.examplesHint)
+                                .accessibilityIdentifier(category.3)
                             }
+                            PlugDivider()
+                        }
+                    } else {
+                        HStack(alignment: .top, spacing: PlugTokens.Space.s2) {
+                            ForEach(categories, id: \.3) { categoryTile($0) }
                         }
                     }
                 }
@@ -178,14 +198,18 @@ extension AskView {
     /// True when the Places tab exists, so See all has somewhere to go.
     var showsPlaces: Bool { (service as? RequestService)?.client.environment.liveChecksEnabled == true }
 
+    static let examplesHint = "Opens example asks. Nothing is sent until you ask."
+
     /// Each shortcut opens a sheet for review before sending.
+    func openExamples(_ category: (String, String, [String], String)) {
+        guard !model.isWorking else { return }
+        tileTaps += 1
+        voice.stop()
+        sheet = .examples(title: category.0, asks: category.2)
+    }
+
     func categoryTile(_ category: (String, String, [String], String)) -> some View {
-        let open = {
-            guard !model.isWorking else { return }
-            tileTaps += 1
-            voice.stop()
-            sheet = .examples(title: category.0, asks: category.2)
-        }
+        let open = { openExamples(category) }
         // The label sits outside the button and repeats its name, so the accessibility audit
         // reads the text against the cream, not against the art above it.
         return VStack(spacing: PlugTokens.Space.s2) {
@@ -199,7 +223,7 @@ extension AskView {
             .disabled(model.isWorking)
             .accessibilityLabel(category.0)
             .accessibilityIdentifier(category.3)
-            .accessibilityHint("Opens example asks. Nothing is sent until you ask.")
+            .accessibilityHint(Self.examplesHint)
             Text(category.0).plugText(.bodySmall).fontWeight(.medium)
                 .foregroundStyle(PlugTokens.Color.ink900)
                 .multilineTextAlignment(.center)
@@ -238,7 +262,7 @@ extension AskView {
         VStack(spacing: 0) {
             PlugDivider()
             PlugRow(title: "Your ask is running", subtitle: model.askedText, showsChevron: true, action: { path = [.answer] })
-                .lineLimit(1)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                 .accessibilityIdentifier("ask-resume")
             PlugDivider()
         }
@@ -282,7 +306,7 @@ extension AskView {
         }
         if let reference = request.reservation?.bookingRef { summary += "\n" + reference }
         let effect = request.status == .confirmed
-            ? "This cancels your appointment with the provider."
+            ? "This cancels your appointment with the provider. Canceling 3 bookings in 30 days pauses new bookings."
             : "This closes your request before the provider confirms."
         return summary + "\n\n" + effect
     }
@@ -299,11 +323,19 @@ extension AskView {
         }
     }
 
+    private var settingsButton: some View {
+        Button("Open Settings") {
+            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+        }
+        .buttonStyle(PlugButtonStyle(kind: .tertiary, fullWidth: false))
+    }
+
     var voiceButton: some View {
         Button { voice.toggle() } label: {
             Image(systemName: voice.isListening ? "mic.fill" : "mic")
                 .font(.body)
-                .frame(width: PlugTokens.minTouchTarget, height: PlugTokens.minTouchTarget)
+                .padding(.vertical, PlugTokens.Space.s2)
+                .frame(minWidth: PlugTokens.minTouchTarget, minHeight: PlugTokens.minTouchTarget)
                 .contentShape(Rectangle())
                 .symbolEffect(.pulse, isActive: voice.isListening && !reduceMotion)
         }
@@ -356,7 +388,7 @@ extension AskView {
             .accessibilityHint("Opens the search area")
             .accessibilityIdentifier("request-location-ready")
         } else if location.errorMessage != nil {
-            VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+            VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
                 if let error = location.errorMessage { fieldError(error) }
                 AddressAutocompleteField(title: "Street address and city",
                                          location: location,
@@ -393,6 +425,7 @@ struct HomeNearby: View {
     @State private var loaded: RequestLocation?
     /// Set by a tap on the button, so VoiceOver hears how that tap ended and nothing else.
     @State private var announces = false
+    @Environment(\.openURL) private var openURL
     private static let failedText = "Nearby places are unavailable. Use See all to search by name."
     private static let emptyText = "No places found nearby."
 
@@ -486,7 +519,12 @@ struct HomeNearby: View {
                 caption("To browse nearby places, share your approximate location with Apple Maps.")
             }
             // With access off the tap could do nothing.
-            if !location.accessOff {
+            if location.accessOff {
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+                .buttonStyle(PlugButtonStyle(kind: .secondary, fullWidth: false))
+            } else {
                 Button("Show places near me") {
                     announces = true
                     location.useDeviceLocation()

@@ -46,7 +46,7 @@ class NeighborFlagOffDatabaseTest {
     String token(String type) throws Exception {
         var session = mapper.readTree(mvc.perform(post("/v1/auth/guest").contentType("application/json")
                 .with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
-                .content("{\"consent_version\":\"2026-12-28\"}")).andExpect(status().isCreated()).andReturn().getResponse().getContentAsByteArray());
+                .content("{\"consent_version\":\"2026-12-29\"}")).andExpect(status().isCreated()).andReturn().getResponse().getContentAsByteArray());
         if (!type.equals("guest")) db.update("UPDATE users SET account_type=? WHERE id=?", type, session.at("/account/user_id").asText());
         return session.get("access_token").asText();
     }

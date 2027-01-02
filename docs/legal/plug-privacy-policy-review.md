@@ -4,7 +4,7 @@
 
 ### Review status
 
-Revised September 28, 2026. This is a review draft for the current private-testing service, not an effective public-launch policy. The retention schedule and deletion procedures require the work listed in the implementation appendix. The age text was updated on December 28, 2026, and the current app consent version is 2026-12-28.
+Revised September 28, 2026. This is a review draft for the current private-testing service, not an effective public-launch policy. The retention schedule and deletion procedures require the work listed in the implementation appendix. The age text was updated on December 28, 2026, and the current app consent version is 2026-12-29. Account deletion now works as [the starter Privacy Policy](plug-privacy-starter.md) section 5 describes; older deletion statements below are superseded by it.
 
 ### 1. Who is responsible
 

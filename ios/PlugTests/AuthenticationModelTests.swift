@@ -1,3 +1,5 @@
+import CryptoKit
+import GoogleSignIn
 import XCTest
 @testable import Plug
 
@@ -164,22 +166,7 @@ final class AuthenticationModelTests: XCTestCase {
     func testGoogleRequestsCarryTheSelectedIntent() async throws {
         for creating: Bool? in [nil, true, false] {
             TestTransport.handler = { request in
-                let data: Data
-                if let body = request.httpBody { data = body }
-                else {
-                    let stream = try XCTUnwrap(request.httpBodyStream)
-                    stream.open()
-                    defer { stream.close() }
-                    var bytes = Data()
-                    var buffer = [UInt8](repeating: 0, count: 1024)
-                    while stream.hasBytesAvailable {
-                        let count = stream.read(&buffer, maxLength: buffer.count)
-                        if count <= 0 { break }
-                        bytes.append(buffer, count: count)
-                    }
-                    data = bytes
-                }
-                let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: String])
+                let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.body(of: request)) as? [String: String])
                 XCTAssertEqual(payload["intent"], creating.map { $0 ? "sign_up" : "sign_in" })
                 let response = try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 201,
                     httpVersion: nil, headerFields: ["Content-Type": "application/json"]))
@@ -190,6 +177,21 @@ final class AuthenticationModelTests: XCTestCase {
             await model.signInWithGoogle(identityToken: "synthetic", nonce: "synthetic-nonce-for-test", creatingAccount: creating)
             guard case .signedIn = model.state else { return XCTFail("Expected verified session") }
         }
+    }
+
+    private nonisolated static func body(of request: URLRequest) throws -> Data {
+        if let body = request.httpBody { return body }
+        let stream = try XCTUnwrap(request.httpBodyStream)
+        stream.open()
+        defer { stream.close() }
+        var bytes = Data()
+        var buffer = [UInt8](repeating: 0, count: 1024)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count <= 0 { break }
+            bytes.append(buffer, count: count)
+        }
+        return bytes
     }
 
     func testUnknownAccountSignInOffersSignup() async {
@@ -207,6 +209,38 @@ final class AuthenticationModelTests: XCTestCase {
         return AuthenticationModel(client: client,
                                    sessions: SessionStore(client: client, credentials: credentials),
                                    defaults: defaults)
+    }
+
+    // MARK: Refusals reported by the signed-in screens
+
+    func testARefusalOnAnyScreenIsCheckedWithTheServerBeforeTheScreenChanges() async throws {
+        let session = TestSessions.make(accessExpiresIn: 900, refreshExpiresIn: 86_400)
+        let refused = Data(#"{"error":{"code":"unauthenticated","message":"Sign in again."}}"#.utf8)
+        let terms = Data(#"{"error":{"code":"forbidden","message":"Accept.","details":[{"field":"consent","code":"consent_required"}]}}"#.utf8)
+
+        // Lost for real: signed out, with nothing left on the phone.
+        let lost = try await signedInGuest(defaults: emptyDefaults())
+        respond(with: refused, status: 401)
+        AuthenticationModel.report(APIError(status: 401, body: refused, requestID: nil))
+        await settle(lost) { $0 == .signedOut }
+        XCTAssertTrue(credentials.isEmpty)
+
+        // The server still accepts it, or cannot be reached: nobody is signed out.
+        let kept = try await signedInGuest(defaults: emptyDefaults())
+        TestTransport.handler = { _ in throw URLError(.notConnectedToInternet) }
+        await kept.recheckSession()
+        XCTAssertEqual(kept.state, .signedIn(session))
+
+        // Newer terms: the consent step.
+        let behind = TestSessions.make(accessExpiresIn: 900, refreshExpiresIn: 86_400, acceptedVersion: nil)
+        respond(with: try TestSessions.encoded(behind), status: 200)
+        AuthenticationModel.report(APIError(status: 403, body: terms, requestID: nil))
+        await settle(kept) { if case .consentRequired = $0 { true } else { false } }
+    }
+
+    private func settle(_ model: AuthenticationModel, until done: (AuthenticationState) -> Bool) async {
+        for _ in 0..<200 where !done(model.state) { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(done(model.state), "Stayed at \(model.state)")
     }
 
     // MARK: Saved addresses
@@ -227,6 +261,42 @@ final class AuthenticationModelTests: XCTestCase {
             if deleting { try await model.deleteAccount() } else { await model.signOut() }
             XCTAssertEqual(savedNames(for: "usr_test", in: defaults), [], "deleting: \(deleting)")
         }
+    }
+
+    func testAccountDeletionErasesOnlyThatAccountsBlocksAndAlertRecords() async throws {
+        let defaults = try emptyDefaults()
+        let model = try await signedInGuest(defaults: defaults)
+        let alerts = UserDefaultsAlertStateStore(defaults: defaults)
+        for user in ["usr_test", "usr_other"] {
+            try credentials.save(Data("{}".utf8), account: "interaction-blocks." + user)
+            alerts.saveSeenMatchIds(["mat_1"], for: user)
+            alerts.saveAlertTimestamps([Date()], for: user)
+            defaults.set(true, forKey: LocalMatchAlertCoordinator.muteKey(for: user))
+        }
+        respond(with: Data(), status: 204)
+        try await model.deleteAccount()
+        for (user, kept) in [("usr_test", false), ("usr_other", true)] {
+            XCTAssertEqual(try credentials.read(account: "interaction-blocks." + user) != nil, kept)
+            XCTAssertEqual(!alerts.seenMatchIds(for: user).isEmpty, kept)
+            XCTAssertEqual(!alerts.alertTimestamps(for: user).isEmpty, kept)
+            XCTAssertEqual(defaults.bool(forKey: LocalMatchAlertCoordinator.muteKey(for: user)), kept)
+        }
+    }
+
+    func testAccountDeletionForgetsOnlyThatAccountsRunningLiveCheck() async throws {
+        let defaults = try emptyDefaults()
+        let model = try await signedInGuest(defaults: defaults)
+        let mine = LiveCheckRecovery.key(for: "usr_test", in: .local)
+        let other = LiveCheckRecovery.key(for: "usr_other", in: .local)
+        defaults.set("chk_mine", forKey: mine)
+        defaults.set("chk_other", forKey: other)
+        respond(with: Data(), status: 204)
+        try await model.deleteAccount()
+        XCTAssertNil(defaults.string(forKey: mine))
+        XCTAssertEqual(defaults.string(forKey: other), "chk_other")
+        XCTAssertTrue(model.accountDeleted)
+        model.dismissAccountDeleted()
+        XCTAssertFalse(model.accountDeleted)
     }
 
     func testGuestUpgradeKeepsSavedAddressesAndSwitchingAccountsErasesThem() async throws {
@@ -382,6 +452,41 @@ final class AuthenticationModelTests: XCTestCase {
         XCTAssertEqual(model.state, .signedIn(saved))
     }
 
+    /// The interleaving: Sign out is tapped while the consent request is out. The late answer,
+    /// accepted or refused, must leave the signed-out screen alone.
+    func testSigningOutDuringTheConsentRequestStaysSignedOut() async throws {
+        for status in [200, 401] {
+            let session = TestSessions.make(accessExpiresIn: 900, refreshExpiresIn: 86_400, acceptedVersion: "2020-01-01")
+            respond(with: try TestSessions.encoded(session), status: 201)
+            let model = makeModel()
+            await model.continueAsGuest()
+            let started = expectation(description: "Consent request sent")
+            let release = DispatchSemaphore(value: 0)
+            let body = status == 200 ? try PlugJSON.encoder.encode(session.consent)
+                : Data(#"{"error":{"code":"unauthenticated","message":"Sign in again."}}"#.utf8)
+            TestTransport.handler = { request in
+                // The logout fails at once; only the consent answer is held back.
+                guard request.url?.path == "/v1/me/consent" else { throw URLError(.notConnectedToInternet) }
+                started.fulfill()
+                guard release.wait(timeout: .now() + 5) == .success else { throw URLError(.timedOut) }
+                return (try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: status,
+                    httpVersion: nil, headerFields: ["Content-Type": "application/json"])), body)
+            }
+            let consent = Task { await model.acceptConsent() }
+            await fulfillment(of: [started], timeout: 5)
+            // Signing out waits for the network, which this test holds, so it runs beside the release.
+            let signOut = Task { await model.signOut() }
+            while model.state != .signedOut { await Task.yield() }
+            while await model.sessions.current() != nil { await Task.yield() }
+            release.signal()
+            await consent.value
+            XCTAssertEqual(model.state, .signedOut, "status: \(status)")
+            await signOut.value
+            XCTAssertEqual(model.state, .signedOut)
+            try credentials.deleteAll()
+        }
+    }
+
     func testExpiredTunnelShowsServerErrorInsteadOfClaimingUserIsOffline() async {
         TestTransport.handler = { _ in throw URLError(.cannotFindHost) }
         let model = makeModel()
@@ -389,6 +494,67 @@ final class AuthenticationModelTests: XCTestCase {
         guard case .failed(let message, let canRetry) = model.state else { return XCTFail("Expected server guidance") }
         XCTAssertTrue(message.contains("server address"))
         XCTAssertTrue(canRetry)
+    }
+
+    // MARK: Google
+
+    func testGoogleGetsTheHashedNoncePlugGetsTheRawOneAndGoogleIsForgottenFirst() async throws {
+        var hashed = ""
+        var forgotten = false
+        let sent = LockedValue("")
+        let order = LockedValue(false)
+        TestTransport.handler = { request in
+            let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.body(of: request)) as? [String: String])
+            sent.value = payload["nonce"] ?? ""
+            XCTAssertTrue(order.value, "Google's tokens must be gone before PLUG is called.")
+            throw URLError(.notConnectedToInternet)
+        }
+        let model = makeModel()
+        await model.continueWithGoogle(identityToken: { hashed = $0; return "synthetic" },
+                                       forgetGoogle: { forgotten = true; order.value = true })
+        XCTAssertTrue(forgotten)
+        XCTAssertEqual(model.state, .offline(retryPreserved: false))
+        XCTAssertGreaterThanOrEqual(sent.value.count, 16)
+        XCTAssertEqual(hashed, SHA256.hash(data: Data(sent.value.utf8)).map { String(format: "%02x", $0) }.joined())
+    }
+
+    func testOnlyGooglesOwnCancelIsSilentAndADroppedNetworkIsShown() async {
+        TestTransport.handler = { _ in XCTFail("PLUG must not be called"); throw URLError(.badURL) }
+        let failed = AuthenticationState.failed(message: "Google sign-in could not finish. Please try again.", canRetry: true)
+        let appAuth = "org.openid.appauth.general"
+        let cases: [(NSError, AuthenticationState)] = [
+            (NSError(domain: kGIDSignInErrorDomain, code: -5), .signedOut),
+            (NSError(domain: appAuth, code: -5, userInfo: [NSUnderlyingErrorKey: URLError(.notConnectedToInternet)]),
+             .offline(retryPreserved: false)),
+            (NSError(domain: appAuth, code: -5), failed)
+        ]
+        for (error, expected) in cases {
+            let model = makeModel()
+            var forgotten = false
+            await model.continueWithGoogle(identityToken: { _ in throw error }, forgetGoogle: { forgotten = true })
+            XCTAssertEqual(model.state, expected)
+            XCTAssertTrue(forgotten)
+        }
+    }
+
+    func testUsingAnExistingAccountEndsTheReplacedGuestSessionOnTheServer() async throws {
+        let model = try await signedInGuest(defaults: try emptyDefaults())
+        let member = TestSessions.make(accessToken: "pat_member", refreshToken: "prt_member", accessExpiresIn: 900,
+                                       refreshExpiresIn: 86_400, accountType: .google, userId: "usr_member")
+        let ended = LockedValue([String]())
+        TestTransport.handler = { request in
+            let url = try XCTUnwrap(request.url)
+            if url.path == "/v1/auth/logout" {
+                ended.value.append(request.value(forHTTPHeaderField: "Authorization") ?? "")
+                return (try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 204, httpVersion: nil, headerFields: nil)), Data())
+            }
+            return (try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 201, httpVersion: nil,
+                headerFields: ["Content-Type": "application/json"])), try TestSessions.encoded(member))
+        }
+        await model.signInWithGoogle(identityToken: "synthetic", nonce: "synthetic-nonce-for-test", creatingAccount: false)
+        XCTAssertEqual(model.state, .signedIn(member))
+        XCTAssertEqual(ended.value, ["Bearer pat_test"])
+        XCTAssertNil(try credentials.read(account: SessionStore.endedAccount))
     }
 
     private func respond(with body: Data, status: Int) {
@@ -400,5 +566,16 @@ final class AuthenticationModelTests: XCTestCase {
                 httpVersion: nil, headerFields: headers))
             return (response, body)
         }
+    }
+}
+
+/// A value the stubbed network and the test both reach.
+final class LockedValue<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Value
+    init(_ value: Value) { stored = value }
+    var value: Value {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
     }
 }

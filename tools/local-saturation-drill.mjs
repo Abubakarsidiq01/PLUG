@@ -8,7 +8,7 @@ execFileSync('./backend/dev', ['bootJar'], { stdio: 'inherit' });
 try {
   const id = await database();
   const origin = await start(id);
-  const { access_token: token } = await api('auth/guest', null, { consent_version: '2026-12-28' });
+  const { access_token: token } = await api('auth/guest', null, { consent_version: '2026-12-29' });
   const sql = query => docker('exec', id, 'psql', '-U', 'plug', '-Atc', query).toString().trim();
   const before = sql("SELECT deadlocks FROM pg_stat_database WHERE datname='plug'");
   // Block only the synthetic sessions table. PostgreSQL releases this lock automatically.

@@ -89,12 +89,13 @@ public final class RequestPayloads {
         @Override public String toString() { return "Reservation[redacted]"; }
     }
     public record Selection(String offerId) {}
-    /// Contract 0.7.1 InboxItem: budget_cents and needed_by are always present, null when unset.
+    /// Contract 0.7.1 InboxItem: budget_cents and needed_by are always present, null when unset. not_verified is true or absent.
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record InboxItem(String matchId, String requestId, String status, String serviceName, List<String> skillTags,
             Integer budgetCents, String currency, Instant neededBy, int distanceM, Instant respondBy, Instant notifiedAt,
             @JsonInclude(JsonInclude.Include.NON_NULL) Offer offer,
-            @JsonInclude(JsonInclude.Include.NON_NULL) Reservation reservation) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) Reservation reservation,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean notVerified) {
         @Override public String toString() { return "InboxItem[redacted]"; }
     }
     public record ProviderInbox(List<InboxItem> items, int notificationsPerHour) {
@@ -145,4 +146,10 @@ public final class RequestPayloads {
             PlaceQuestion placeQuestion, Clarification clarification, Instant createdAt) {
         @Override public String toString() { return "AskResult[redacted]"; }
     }
+    /// Contract 0.16.0 AskSummary: enough to show a row and reopen it through GET /v1/asks/{id}.
+    public record AskSummary(String askId, @JsonInclude(JsonInclude.Include.ALWAYS) String askType, String text,
+            String state, Instant createdAt) {
+        @Override public String toString() { return "AskSummary[redacted]"; }
+    }
+    public record AskList(List<AskSummary> items, @JsonInclude(JsonInclude.Include.NON_NULL) String nextCursor) {}
 }

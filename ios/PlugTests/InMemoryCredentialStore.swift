@@ -8,6 +8,7 @@ final class InMemoryCredentialStore: CredentialStore, @unchecked Sendable {
     private let lock = NSLock()
     private var items: [String: Data] = [:]
     var failSave = false
+    var failRead = false
 
     func save(_ data: Data, account: String) throws {
         lock.lock(); defer { lock.unlock() }
@@ -17,12 +18,18 @@ final class InMemoryCredentialStore: CredentialStore, @unchecked Sendable {
 
     func read(account: String) throws -> Data? {
         lock.lock(); defer { lock.unlock() }
+        if failRead { throw KeychainError.unableToRead(-1) }
         return items[account]
     }
 
     func delete(account: String) throws {
         lock.lock(); defer { lock.unlock() }
         items[account] = nil
+    }
+
+    func deleteAll() throws {
+        lock.lock(); defer { lock.unlock() }
+        items = [:]
     }
 
     var isEmpty: Bool {

@@ -158,7 +158,8 @@ public class NeighborPreferenceController {
     // A stale area (no refresh in 14 days) is dropped but the opt-in stays on, so the app can send a fresh area.
     @Scheduled(fixedDelay = 3_600_000)
     public void purgeStale() {
-        db.update("UPDATE neighbor_preferences SET area=NULL, area_updated_at=NULL WHERE area IS NOT NULL AND area_updated_at<?",
+        db.update("UPDATE neighbor_preferences SET area=NULL, area_updated_at=NULL WHERE area IS NOT NULL AND area_updated_at<?"
+                + " AND user_id NOT IN (SELECT user_id FROM held_accounts)",
                 Timestamp.from(clock.instant().minus(STALE_AFTER)));
     }
 }

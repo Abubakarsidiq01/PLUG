@@ -4,11 +4,7 @@ import app.plug.foundation.ApiException;
 import app.plug.foundation.ExternalCall;
 import app.plug.foundation.SecurityConfiguration;
 import io.micrometer.observation.ObservationRegistry;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
-import java.util.HexFormat;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -88,9 +84,10 @@ class AppleIdentityVerifier {
     // only part kept, and it is hashed before it reaches a table.
     record AppleIdentity(String subject, Instant expiresAt) {}
 
+    // Commits the use before the caller decides anything, so a sign-in refused later has still spent its token.
     AppleIdentity verify(String identityToken, String rawNonce) {
         AppleIdentity verified = verifyToken(identityToken, rawNonce);
-        claimSingleUse(identityToken, verified.expiresAt());
+        claimSingleUse(verified.subject(), rawNonce, verified.expiresAt());
         return verified;
     }
 
@@ -106,7 +103,7 @@ class AppleIdentityVerifier {
             throw refused();
         }
         String presented = token.getClaimAsString("nonce");
-        if (presented == null || !Secrets.matches(presented, sha256Hex(rawNonce))) {
+        if (presented == null || !Secrets.matches(presented, Secrets.sha256Hex(rawNonce))) {
             log.warn("apple_token_rejected reason=nonce_mismatch");
             throw refused();
         }
@@ -118,28 +115,18 @@ class AppleIdentityVerifier {
         return new AppleIdentity(subject, expiresAt);
     }
 
+    // Keyed by what was verified, never by the token's text: one signature can be spelled several ways.
     // The second presentation of a token collides on the primary key and is refused. The
     // row is kept only until the token would have expired anyway, so the table stays the
     // size of one expiry window rather than growing for ever.
-    void claimSingleUse(String identityToken, Instant expiresAt) {
+    private void claimSingleUse(String subject, String rawNonce, Instant expiresAt) {
         jdbc.update("DELETE FROM apple_token_uses WHERE ctid IN (SELECT ctid FROM apple_token_uses WHERE expires_at < now() LIMIT 100)");
         try {
             jdbc.update("INSERT INTO apple_token_uses (token_hash, expires_at) VALUES (?, ?)",
-                    Secrets.hashToken(identityToken), java.sql.Timestamp.from(expiresAt));
+                    Secrets.hashToken(subject + ":" + rawNonce), java.sql.Timestamp.from(expiresAt));
         } catch (DuplicateKeyException replayed) {
             log.warn("apple_token_rejected reason=replayed");
             throw refused();
-        }
-    }
-
-    // Apple is given the SHA-256 of the nonce, in lower-case hexadecimal, and returns that
-    // same value in the token. The raw nonce never leaves the device until this call.
-    private static String sha256Hex(String rawNonce) {
-        try {
-            return HexFormat.of().formatHex(
-                    MessageDigest.getInstance("SHA-256").digest(rawNonce.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException("SHA-256 is required and is part of the platform.");
         }
     }
 

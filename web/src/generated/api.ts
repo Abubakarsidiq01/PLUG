@@ -38,6 +38,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/bookings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's bookings with their pinned offer snapshots
+         * @description Returns up to `limit` (default 20, range 1–20) most recent non-seed bookings owned by the caller, ordered by reservation `created_at` descending then reservation id descending. `scope` selects `active` (default: `user_selected` before `confirm_by` and `confirmed` where `outcome_required` is true or `offer.available_at + 3 hours` is still in the future, and not closed as not verified), `past` (`completed` with `confirmed` reservation, `expired` with `released`/`timed_out`, or, from 0.18.0, `confirmed` with `confirmed` reservation: a booking closed as not verified, see `POST /v1/requests/{request_id}/outcome`), `canceled` (`canceled` with `canceled`/`released`/`timed_out`), or `all` (union of all three). Only the latest reservation per request is included. Each item pairs the canonical `RequestResource` with the offer snapshot pinned at selection, even after the offer leaves the open-offers list. Example (`seed`) offers and orphaned reservations (`offer_id IS NULL`) are excluded.
+         *
+         *     Gated by the `requests_v2` flag. Caller must hold the `guest` or `member` scope. Rate limit: 60 reads per minute per account. Responses are never cached (`Cache-Control: no-store`).
+         */
+        get: operations["listBookings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/requests": {
         parameters: {
             query?: never;
@@ -49,13 +71,13 @@ export interface paths {
         put?: never;
         /**
          * Create a service request from the person's own words
-         * @description Phase 2 (manual.docx §18.3, §27.3). `text` is required; every structured field is optional. A structured value the client sends is authoritative and is validated exactly like any other input. A value the client omits is extracted from `text` by the intent adapter, whose output is untrusted and is schema-validated and range-checked before it is persisted (§19.5). Anything still missing takes the safe default named on RequestConstraints. A model timeout or invalid model output never produces an error: the server falls back to deterministic extraction.
+         * @description Phase 2 (manual.docx §18.3, §27.3). `text` is required; every structured field is optional. A structured value the client sends is authoritative and is validated exactly like any other input. A value the client omits is extracted from `text` by the intent adapter, whose output is untrusted and is schema-validated and range-checked before it is persisted (§19.5). Anything still missing takes the safe default named on RequestConstraints. When the model is switched off or unreachable, the server falls back to deterministic extraction.
          *
          *     Any lawful service is accepted (ADR-009): shoe repair, plumbing, tutoring, a barber. Only a missing service blocks execution, so it is the only thing PLUG ever asks about, and it asks at most once per request (§27.3 ClarificationPolicy). When it must ask, the 201 response has status `draft`, next_action `answer_clarification` and a `clarification`. Location is never asked: the client sends it, from the device or from an address the person typed, so the permission-denied path still works.
          *
          *     A service no participating provider covers is not an error: the request ends expired with no_result_reason no_coverage, an honest no-result (manual v4 §2.1). Nobody who has not opted in is ever shown. A prohibited request is refused with 422 restricted_intent; it creates no outreach, writes an audit event, and the response names no rule and carries no created request resource identifier. error.request_id is still the correlation ID required by the shared error envelope.
          *
-         *     Caller must hold the guest or member scope and have accepted the current consent version, otherwise 403 forbidden with `details[0].code` = consent_required. Rate limits: 10 creations per minute per account and 30 per minute per caller address. Bodies over 16 KB are 413 before parsing.
+         *     Caller must hold the guest or member scope and have accepted the current consent version, otherwise 403 forbidden with `details[0].code` = consent_required. Rate limits: 10 creations per minute per account and 30 per minute per caller address. Bodies over 16 KB are 413 before parsing. From 0.17.0, 429 rate_limited also means the AI safety check could not run, and nothing is created: the service or the caller's network has used its model calls for the day (retry_after_seconds can be up to 86400), that count cannot be read, too many model calls are running, or the model rejected the call or answered late or unusably.
          */
         post: operations["createRequest"];
         delete?: never;
@@ -112,6 +134,8 @@ export interface paths {
          * @description Accepted only while the request is `draft` with next_action `answer_clarification`, and only for the clarification_id the server issued. `value` must be one of that clarification's option values. A successful answer moves the request to `submitted`; no second question is ever asked.
          *
          *     A retry with the same Idempotency-Key and body returns the original response. Any other answer once the request has left `draft` (answered, canceled or expired) is 409 conflict with `details[0]` = { field: clarification_id, code: not_awaiting_clarification }. A value outside the options is 400 with code not_an_option. Someone else's request is 404.
+         *
+         *     From 0.17.0, the answer gets the same restricted-intent check as POST /v1/asks: a refused answer is 422 restricted_intent with an audit event, and the request stays `draft`. From 0.17.0, 429 rate_limited also means the AI safety check could not run, and the request stays `draft`: the service or the caller's network has used its model calls for the day (retry_after_seconds can be up to 86400), that count cannot be read, too many model calls are running, or the model rejected the call or answered late or unusably.
          */
         post: operations["answerClarification"];
         delete?: never;
@@ -135,7 +159,7 @@ export interface paths {
         };
         /**
          * Validated offers for the caller's own request, ranked by the server
-         * @description Only structured, validated offers are returned. Price, availability and the truth label are set by the server; the client renders them and never computes, re-labels or re-sorts them. An offer whose expires_at has passed is not returned.
+         * @description Only structured, validated offers are returned. Price, availability and the truth label are set by the server; the client renders them and never computes, re-labels or re-sorts them. An offer whose expires_at has passed is not returned. From 0.17.0, an in-app or sms offer that starts within 10 minutes is not returned, counted in progress.offers_ready or selectable, so its provider always has 10 minutes to confirm.
          *
          *     A request that has no offers yet — including one still in `draft` or `awaiting_responses` — returns 200 with an empty list; the client follows next_action on GET /v1/requests/{request_id}, not the length of this list. At most 20 offers; there is no pagination, because fan-out is bounded. Someone else's request is 404.
          */
@@ -145,9 +169,73 @@ export interface paths {
          * A matched provider sends one offer, with a price and a time
          * @description P3.S11, the in-app path. The caller is a provider matched to this request (the request_id comes from their inbox), not its owner. Produces exactly the same validated Offer as an SMS reply: the same price range, the same time rules and the same expiry. One offer per provider per request, enforced by the database.
          *
-         *     The budget is a target. Providers may quote above it. The customer chooses the actual offer price. Validation (400, details[0].code): `outside_window` when available_at is in the past, more than 7 days ahead, or after the request's needed_by; `contact_in_note` when the note carries a phone number, email address or link. Conflicts (409): `already_offered` (a second, different offer; the same Idempotency-Key and body replay the first), `request_closed` (the request was selected, canceled or expired, or the match was declined). A request the caller was never matched to is 404, exactly like one that does not exist, and so is the asker sending an offer on their own request.
+         *     The budget is a target. Providers may quote above it. The customer chooses the actual offer price. Validation (400, details[0].code): `outside_window` when available_at is in the past, within the next 10 minutes by the server clock (0.17.0, sms offers too), more than 7 days ahead, or after the request's needed_by; `contact_in_note` when the note carries a phone number, email address or link. Conflicts (409): `already_offered` (a second, different offer; the same Idempotency-Key and body replay the first), `request_closed` (the request was selected, canceled or expired, or the match was declined). A request the caller was never matched to is 404, exactly like one that does not exist, and so is the asker sending an offer on their own request.
          */
         post: operations["sendProviderOffer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/requests/{request_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description Opaque. Logged as the route template, never as the value. A well-formed identifier the caller does not own is 404; a malformed one is also 404, so the two cannot be told apart. */
+                request_id: components["parameters"]["RequestIdPath"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read booking coordination messages while a booking is confirmed
+         * @description Available only to the customer or confirmed in-app provider of a confirmed booking. Returns coordination messages in chronological order (Cache-Control no-store). From 0.18.0, a longer thread returns its newest 100 messages, still oldest first. From 0.17.0, 404 for both people while either has blocked the other.
+         */
+        get: operations["listBookingMessages"];
+        put?: never;
+        /**
+         * Send a booking coordination message, arrival update, or shared address
+         * @description Unlocked only while the request is `confirmed` (never before confirmation, preserving pre-booking anti-circumvention). Participants may send plain text, arrival status chips, or an explicit meeting/service address. Requires Idempotency-Key. From 0.17.0, a block either way is 409 messages_closed for both. From 0.18.0, so is a message to a person whose account was deleted, or on a booking closed as not verified.
+         */
+        post: operations["sendBookingMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/requests/{request_id}/outcome": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description Opaque. Logged as the route template, never as the value. A well-formed identifier the caller does not own is 404; a malformed one is also 404, so the two cannot be told apart. */
+                request_id: components["parameters"]["RequestIdPath"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read the verified outcome status for an enrolled confirmed booking
+         * @description Returns the caller's own response (never the other party's raw choice) and the aggregate outcome state (`scheduled`, `awaiting`, `working`, `disputed`, `completed`). Only participants of an enrolled (`outcome_required`) non-seed booking may read it.
+         */
+        get: operations["getBookingOutcome"];
+        put?: never;
+        /**
+         * Record a participant's outcome for an enrolled confirmed booking
+         * @description Portal bookings require both participants to report `completed` before the job transitions to `completed` and updates reputation. SMS bookings require the customer. Reporting `no_show` or `problem` moves the state to `disputed` without penalizing reputation automatically.
+         *
+         *     From 0.18.0, answers are due 48 hours after the booking's start plus estimated duration. When one side reports `completed` by that deadline and the other reports nothing, the job completes: 48 hours after the report if it was the customer's, or at the deadline if it was the provider's. At the deadline every other uncompleted booking closes as not verified: it keeps status `confirmed`, moves to the `past` scope of `GET /v1/bookings` and changes no score.
+         *
+         *     A participant who has not given a final answer may still give one after either close, but one side's `completed` after the deadline never completes the job or changes a score on its own. Both sides' `completed` completes a portal booking at any time. A late `no_show` or `problem` files the same safety report and changes neither the booking's status nor a score. A final answer cannot be changed: 409 conflict, `outcome_closed`.
+         */
+        post: operations["submitBookingOutcome"];
         delete?: never;
         options?: never;
         head?: never;
@@ -173,7 +261,9 @@ export interface paths {
          * Cancel the caller's own request, at any point, idempotently
          * @description Always available while the request is live, including mid-flight (§11.5). The transition takes a row lock, so a cancel racing a worker either lands first or sees the worker's result; it never leaves a half-applied state, and no outreach starts after a cancel commits.
          *
-         *     Cancelling a request that is already `canceled` returns 200 with the same body, so a retry after a dropped connection is safe without an Idempotency-Key. Cancelling one that is `expired`, `completed` or `blocked` is 409 conflict with `details[0]` = { field: request_id, code: not_cancelable }. Someone else's request is 404.
+         *     Cancelling a request that is already `canceled` returns 200 with the same body, so a retry after a dropped connection is safe without an Idempotency-Key. Cancelling one that is `expired`, `completed` or `blocked` is 409 conflict with `details[0]` = { field: request_id, code: not_cancelable }. Someone else's request is 404. From 0.17.0, so is a `confirmed` booking once its start plus estimated duration has passed; reporting a no-show or a problem stays available after the start.
+         *
+         *     If `If-Booking-State` is provided, the server validates it after checking ownership under the request row lock (so another user's or unknown request still returns 404; an invalid value on an owned request returns 400 `validation_failed` with `details[0]` = { field: If-Booking-State, code: invalid } for any value other than `none`, `pending`, or `confirmed`) and compares it against the current state (`user_selected` -> `pending`, `confirmed` -> `confirmed`, other cancelable states -> `none`). A mismatch returns 409 conflict with `details[0]` = { field: request_id, code: booking_changed }. Omitting the header remains backward-compatible, and an already-canceled request still returns 200 idempotently when the header is absent or valid.
          */
         post: operations["cancelRequest"];
         delete?: never;
@@ -189,11 +279,21 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * The caller's own asks, so a past search can be found and reopened
+         * @description 0.16.0. Up to `limit` asks (default 20, range 1-20) created by the caller through POST /v1/asks, ordered by `created_at` descending then ask id descending. Guests and members are treated the same, and a guest who creates a new account keeps the same list. Reopen an item with GET /v1/asks/{ask_id}. No location or account identifier is returned.
+         *
+         *     Bookings are not repeated. An ask that GET /v1/bookings lists for the caller under any scope is left out here, whatever scope is asked for. Every other ask is in exactly one scope. This includes an ask whose provider released it while other offers remain (`ranked`), an ask with only an example (`seed`) offer selected, and a booking whose `confirm_by` or completion time has passed and is not settled yet.
+         *
+         *     `active` (default) is a service request that is still open (`draft`, `submitted`, `routed`, `awaiting_responses`, `ranked`, `user_selected`, `confirmed`), an ask still awaiting its ask-type clarification (`ask_type` null, state `draft`) for the first 30 minutes after `created_at`, and a place question before its `expires_at`. `past` is a service request that is `completed` or `expired`, an ask whose ask-type clarification was still unanswered 30 minutes after `created_at` (`ask_type` null, state `expired`), and a place question from its `expires_at` on. `canceled` is a service request the caller canceled. Deadlines are applied when the list is read, so an elapsed request is `expired` even before the server's worker records it.
+         *
+         *     Gated by the `requests_v2` flag. Caller must hold the `guest` or `member` scope. Rate limit: 60 reads per minute per account. Responses are never cached (`Cache-Control: no-store`).
+         */
+        get: operations["listAsks"];
         put?: never;
         /**
          * The single entry point for both kinds of ask
-         * @description Manual v4 §12A, P2.S10. The restricted-intent policy runs first, before any extraction: a refused ask never reaches the model or a provider and is answered 422 restricted_intent with an audit event. Then the server classifies the ask as service_request (creating a Request exactly as POST /v1/requests does, with skill tags from contracts/skills.yaml) or place_question (Phase 2 records it and answers honestly with status unknown; the nearby pipeline is Phase 4). An ask that cannot be classified safely gets one clarification with field ask; it is never guessed. Same auth, consent, idempotency, size and rate limits as POST /v1/requests.
+         * @description Manual v4 §12A, P2.S10. The restricted-intent policy runs first, before any extraction: a refused ask never reaches the model or a provider and is answered 422 restricted_intent with an audit event. Then the server classifies the ask as service_request (creating a Request exactly as POST /v1/requests does, with skill tags from contracts/skills.yaml) or place_question (Phase 2 records it and answers honestly with status unknown; the nearby pipeline is Phase 4). An ask that cannot be classified safely gets one clarification with field ask; it is never guessed. Same auth, consent, idempotency, size and rate limits as POST /v1/requests. From 0.17.0, 429 rate_limited also means the AI safety check could not run, and nothing is created: the service or the caller's network has used its model calls for the day (retry_after_seconds can be up to 86400), that count cannot be read, too many model calls are running, or the model rejected the call or answered late or unusably.
          */
         post: operations["createAsk"];
         delete?: never;
@@ -242,7 +342,7 @@ export interface paths {
         put?: never;
         /**
          * Answer the one ask-type question
-         * @description value is a skill tag (creating the service request with that skill) or place_question. Same idempotency and conflict rules as request clarifications.
+         * @description value is a skill tag (creating the service request with that skill) or place_question. Same idempotency and conflict rules as request clarifications. From 0.16.0, an ask still unanswered 30 minutes after its `created_at` has expired: the answer is refused with 409 `conflict` / `not_awaiting_clarification` and nothing is created. A retry of an answer that succeeded earlier still replays. GET /v1/asks/{ask_id} keeps returning the clarification of an expired ask. From 0.17.0, the answer gets the same restricted-intent check as POST /v1/asks: a refused answer is 422 restricted_intent with an audit event, and the ask is left unanswered. From 0.17.0, 429 rate_limited also means the AI safety check could not run, and the ask is left unanswered: the service or the caller's network has used its model calls for the day (retry_after_seconds can be up to 86400), that count cannot be read, too many model calls are running, or the model rejected the call or answered late or unusably.
          */
         post: operations["answerAskClarification"];
         delete?: never;
@@ -282,7 +382,7 @@ export interface paths {
         put?: never;
         /**
          * Add provider capability to the caller's existing account
-         * @description Manual v4 §2.3, P2.S15. Creates or replaces the caller's provider profile on the same user_id. Requires the member or guest scope and current consent. Skill tags must be vocabulary tags (unknown_skill); a requires_licence tag needs licence_ref (licence_required). Repeating the same body is idempotent by construction.
+         * @description Manual v4 §2.3, P2.S15. Creates or replaces the caller's provider profile on the same user_id. Requires the member scope and current consent. Skill tags must be vocabulary tags (unknown_skill); a requires_licence tag needs licence_ref (licence_required). Repeating the same body is idempotent by construction.
          */
         post: operations["setProviderSkills"];
         delete?: never;
@@ -319,7 +419,7 @@ export interface paths {
         put?: never;
         /**
          * Exchange an Apple identity token for a PLUG session
-         * @description The client sends the identity token Sign in with Apple returned on the device. The server verifies the signature against Apple's published keys and checks the issuer, audience, expiry and nonce before it trusts anything in the token. A token that has already been exchanged is refused, so a captured token cannot be replayed.
+         * @description The client sends the identity token Sign in with Apple returned on the device. The server verifies the signature against Apple's published keys and checks the issuer, audience, expiry and nonce before it trusts anything in the token. A token that has already been exchanged is refused, so a captured token cannot be replayed. 0.17.0: a verified token is spent even when the answer is 409, so the client gets a new token with a new nonce before it tries again.
          *     Sending a guest access token in the Authorization header upgrades that guest account in place: the user_id does not change, so a request the guest started stays attached to the same person after signing in.
          */
         post: operations["signInWithApple"];
@@ -340,7 +440,7 @@ export interface paths {
         put?: never;
         /**
          * Exchange an Google identity token for a PLUG session
-         * @description The client sends the identity token Sign in with Google returned on the device. The server verifies the signature against Google's published keys and checks the issuer, audience, expiry and nonce before it trusts anything in the token. A token that has already been exchanged is refused, so a captured token cannot be replayed.
+         * @description The client sends the identity token Sign in with Google returned on the device. The server verifies the signature against Google's published keys and checks the issuer, audience, expiry and nonce before it trusts anything in the token. A token that has already been exchanged is refused, so a captured token cannot be replayed. 0.17.0: a verified token is spent even when the answer is 409, so the client gets a new token with a new nonce before it tries again.
          *     Sending a guest access token in the Authorization header upgrades that guest account in place: the user_id does not change, so a request the guest started stays attached to the same person after signing in.
          */
         post: operations["signInWithGoogle"];
@@ -425,6 +525,7 @@ export interface paths {
         /**
          * Rotate a refresh token and issue a new access token
          * @description Every refresh rotates: the token sent here is spent and a new one comes back. Presenting a token that was already rotated means the material leaked, so the whole chain is revoked and the caller must sign in again.
+         *     0.17.0: one exception covers a reply that never arrived. A guest or member may send the same token again within 60 seconds of its first use, as long as nothing has used the session that refresh issued. That session is revoked and a new one comes back. Refreshing a staff session never extends it: refresh_token_expires_at stays the same.
          */
         post: operations["refreshSession"];
         delete?: never;
@@ -464,7 +565,11 @@ export interface paths {
         get: operations["getMe"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete the calling member account and end all its sessions
+         * @description 0.18.0. Open requests and bookings of the account end in the same transaction and the other person sees them canceled. The sign-in must be at most 10 minutes old, counted from the first session of the caller's chain (a refresh does not renew it); otherwise 403 forbidden with `details[0]` = { field: session, code: recent_sign_in_required } and nothing changes. A guest or staff session is 403 without details.
+         */
+        delete: operations["deleteMe"];
         options?: never;
         head?: never;
         patch?: never;
@@ -630,7 +735,7 @@ export interface paths {
         put?: never;
         /**
          * Staff sign-in, step one; emails a six-digit code
-         * @description ADR-013. The response is the same 202 whether the email is unknown, the password is wrong, or both are right; only the last stores a challenge and emails a code, so this route cannot be used to discover who is staff. Limited per email, per caller address and, on verification, per challenge. 503 dependency_unavailable when staff email is not configured.
+         * @description ADR-013. The response is the same 202 whether the email is unknown, the password is wrong, or both are right; only the last stores a challenge and emails a code, so this route cannot be used to discover who is staff. Limited per email, per caller address and, on verification, per challenge. 503 dependency_unavailable when staff email is not configured or the server is too busy to send any, whatever the credentials. 0.17.0: the email is sent after this answer, so a delivery failure is not reported here. A person who receives no code signs in again.
          */
         post: operations["startStaffLogin"];
         delete?: never;
@@ -650,7 +755,7 @@ export interface paths {
         put?: never;
         /**
          * Staff sign-in, step two; the emailed code buys a staff session
-         * @description ADR-013. A wrong code is validation_failed with details[0].code "invalid"; an unknown, used or expired challenge, including the one returned for wrong credentials, is "expired". Five wrong codes are rate_limited. The session issued has account type staff, scope admin and a completed second factor; its refresh window is at most 12 hours. Sign out with POST /v1/auth/logout.
+         * @description ADR-013. 0.17.0: every refusal is the same validation_failed on code with details[0].code "invalid", whether the code is wrong, used or expired or the challenge is unknown, including the one returned for wrong credentials. So this route does not show whether the password was right. The sixth try on one challenge is rate_limited, real challenge or not. The session issued has account type staff, scope admin and a completed second factor. It ends at most 12 hours after this call and refreshing does not extend it (0.17.0). Sign out with POST /v1/auth/logout.
          */
         post: operations["verifyStaffLogin"];
         delete?: never;
@@ -868,7 +973,7 @@ export interface paths {
         };
         /**
          * Read the oldest fifty unresolved safety reports as owner
-         * @description Only owners with MFA may read this queue. Audit every read. Order by submission time and case ID. Return only unresolved reports. Treat details as private untrusted text. Exclude participant and interaction IDs.
+         * @description Only owners with MFA may read this queue. Audit every read. Order by submission time and case ID. Return only unresolved reports. Treat details as private untrusted text. From 0.18.0, `reported_user_id` names the reported account when it is known. Exclude the reporter and interaction IDs.
          */
         get: operations["getSafetyReportQueue"];
         put?: never;
@@ -1028,7 +1133,7 @@ export interface paths {
          * Choose one live offer on the caller's own request, which asks its provider to confirm
          * @description P3.S6. Legal only while the request is `ranked`. Under a row lock the request moves to `user_selected`, `next_action` becomes `await_supplier_confirmation` and `reservation` appears with status `pending`. Nothing is booked yet: the request reaches `confirmed` only when the provider confirms (by SMS CONFIRM or from their inbox), never from a timer, an admin or this client (§19.6).
          *
-         *     Selection races. Two selections of the same request (double tap, two devices) are serialised by the lock: the same offer again with the same Idempotency-Key replays the first response; the same Idempotency-Key with a different body is 409 with `details[0].code` = `idempotency_key_reused`; a new key on a request that is already `user_selected`, `confirmed` or `completed` is 409 with `details[0].code` = `already_selected`. An offer whose `expires_at` has passed, or that is not one of this request's live offers, is 409 `offer_unavailable`; the client reloads the offers. Someone else's request is 404.
+         *     Selection races. Two selections of the same request (double tap, two devices) are serialised by the lock: the same offer again with the same Idempotency-Key replays the first response; the same Idempotency-Key with a different body is 409 with `details[0].code` = `idempotency_key_reused`; a new key on a request that is already `user_selected`, `confirmed` or `completed` is 409 with `details[0].code` = `already_selected`. A non-seed appointment that starts within 10 minutes (0.17.0) or has started, an expired offer, or one outside this request’s live offers, is 409 `offer_unavailable`; the client reloads the offers. Someone else's request is 404.
          *
          *     0.7.1: gated by the `provider_inbox` flag, like the inbox routes, although it also serves seed and sms offers. With the flag off the route returns 404.
          *
@@ -1050,7 +1155,7 @@ export interface paths {
         };
         /**
          * Requests matched to the caller as a provider, newest first
-         * @description P3.S10. Only requests this provider was matched and notified for (inside their own skills, radius, availability and the per-hour notification cap). Each item carries what a provider needs to decide and nothing about the asker: no text, no coordinates, no identity. Open items first, then the last seven days. At most 50 items; there is no paging because notification is capped. A caller with no provider profile is 404.
+         * @description P3.S10. Only requests this provider was matched and notified for (inside their own skills, radius, availability and the per-hour notification cap). Each item carries what a provider needs to decide and nothing about the asker: no text, no coordinates, no identity. Open items first, then the last seven days. At most 50 items; there is no paging because notification is capped. From 0.18.0, this provider's pending and confirmed bookings come right after the open items and stay until seven days after the job's `available_at`, however long ago they were notified; completed jobs stay as long and come after the other bookings. A caller with no provider profile is 404.
          */
         get: operations["getProviderInbox"];
         put?: never;
@@ -1392,6 +1497,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/providers/{user_id}/licence": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark a provider's submitted licence reference as verified or unverified (owner only) */
+        post: operations["verifyProviderLicence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/now": {
         parameters: {
             query?: never;
@@ -1553,6 +1680,154 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/neighbors/me/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read whether the caller helps neighbors (0.14.0, approved)
+         * @description Behind `plug.neighbors.enabled` (default off): every neighbor route, including both `/v1/requests/{request_id}/neighbor-replies*` routes, is 404 while off. Only a coarse area is stored (latitude and longitude rounded to 2 decimals, about 1 km, by the server). An area older than 14 days is ignored by fan-out.
+         */
+        get: operations["getNeighborPreference"];
+        /**
+         * Turn helping neighbors on or off and refresh the coarse area
+         * @description Opt-in persists until turned off. The app sends the area on open while on. A guest account is 403. While `plug.neighbors.enabled` is off this route is 404, whatever the caller sends. Turning on needs `adult_confirmed: true` (an 18+ attestation, stored with a timestamp server-side); without it the answer is 400 validation_failed, field `adult_confirmed`. Latitude must be -90..90 and longitude -180..180; the point 0,0 is rejected with 400 validation_failed, field `latitude`. The area may change at most once per 24 hours and never jump more than 50 km from the stored area; otherwise 429 rate_limited with `details[0].code` = `area_change_limited` (the existing 429 shape). Turning help off deletes the stored area.
+         */
+        put: operations["setNeighborPreference"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/neighbors/me/asks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Asks nearby that the caller may answer (0.14.0, approved)
+         * @description At most 20 items: unexpired asks nearest first, then (0.15.0) the caller's accepted asks while their message thread is readable, even after expires_at, each with `accepted: true` and the `reply_id` that opens the thread. A helper sees only service_name, category, a distance and expires_at: no free text, coordinates or name. `distance_m` is the true distance plus a fixed per-(ask, helper) random offset of up to 250 m, then rounded up to the next 500 m; minimum 500. A guest account is 403. While `plug.neighbors.enabled` is off this route is 404, whatever the caller sends. Exclusions and caps: guests cannot ask neighbors or help; licence-required and restricted-intent asks are never sent; each helper gets at most 3 neighbor asks per hour and 10 per day; each asker causes at most 3 neighbor fan-outs per day (cancel and re-ask still counts); a block in either direction is skipped silently.
+         */
+        get: operations["listNeighborAsks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/neighbors/me/asks/{ask_id}/reply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say "I can help", free or with your own price (0.14.0, approved)
+         * @description A neighbor reply is not an Offer: never ranked, never booked, never a truth label. One reply per helper per ask. The same key and body replay the original 201; the same key with a different body is 409 conflict with details[0].code `idempotency_key_reused`. 409 details[0].code is request_closed (the ask expired, was canceled or its request closed; an expired or closed ask is 409, never 404) or already_replied. An ask that is not this caller's or is malformed is 404. Validation failures are 400 validation_failed, as on every route: `price_cents` over 500000 (USD 5,000) is field `price_cents`; a `note` containing phone numbers, links or handles is field `note`. A guest account is 403. While `plug.neighbors.enabled` is off this route is 404, whatever the caller sends.
+         */
+        post: operations["replyNeighborAsk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/requests/{request_id}/neighbor-replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Neighbor replies to the caller's request (0.14.0, approved)
+         * @description Asker only; anyone else, or a request without a fan-out, is 404. Separate from offers. While `plug.neighbors.enabled` is off this route is 404. `initials` is absent on a reply until the asker accepts it.
+         */
+        get: operations["listNeighborReplies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/requests/{request_id}/neighbor-replies/{reply_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept one neighbor reply (0.14.0, approved)
+         * @description One accepted reply per request. Accepting never changes the request status or any booking. After accept the two parties may message through `/v1/neighbors/replies/{reply_id}/messages` (0.15.0); address sharing is not in this contract. 409 details[0].code is already_accepted or request_closed. Accepting the reply that is already accepted replays 200. The accepted reply now carries `initials`. While `plug.neighbors.enabled` is off this route is 404.
+         */
+        post: operations["acceptNeighborReply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/neighbors/replies/{reply_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the message thread of an accepted neighbor reply (0.15.0, approved)
+         * @description Only the asker and the helper of an accepted reply may read. A uniform 404 covers the flag off, a malformed id, a caller who is not one of the two parties, a reply that is not accepted, and a block in either direction. A guest account is 403. While `plug.neighbors.enabled` is off this route is 404, whatever the caller sends. Returns at most 100 messages, oldest first, after the message `after` when given; an `after` id that is not in this thread is 400 validation_failed, field `after`, code `invalid`. Reading stays allowed after the thread closes, until the ask is purged 30 days after it was created (messages are deleted with it). Polling: clients poll this route every 10 s with `after` = the last message id, only while the thread screen is open. 60 reads per minute per caller, then 429 rate_limited with Retry-After. Messages are never sent to the model, never logged and never pushed.
+         */
+        get: operations["listNeighborMessages"];
+        put?: never;
+        /**
+         * Send a message to the other party of an accepted neighbor reply (0.15.0, approved)
+         * @description Only the asker and the helper of an accepted reply may send. A uniform 404 covers the flag off, a malformed id, a caller who is not one of the two parties, a reply that is not accepted, and a block in either direction. A guest account or a suspended sender is 403. While `plug.neighbors.enabled` is off this route is 404, whatever the caller sends. The same key and body replay the original 201; the same key with a different body is 409 conflict with details[0].code `idempotency_key_reused`. After either party closes the thread, or 7 days after the reply was accepted, or if the helper turns helping off or either party is suspended after accept, the thread counts as closed (`closed: true`) and sending is 409 conflict with details[0].code `messages_closed` (the booking token); reading stays allowed until the purge, not 404. Validation failures are 400 validation_failed, field `body`: code `invalid` for length or control characters, code `contact_details` for phone numbers, links or handles (the same filter as reply notes). Limits: 10 sends per minute per caller and 50 per sender per thread per rolling 24 hours, then 429 rate_limited with Retry-After. Messages are never sent to the model, never logged and never pushed.
+         */
+        post: operations["sendNeighborMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/neighbors/replies/{reply_id}/messages/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close the message thread of an accepted neighbor reply (0.15.0, approved)
+         * @description Either party may close. Closing an already closed thread is 204 again. After close neither party can send (409 `messages_closed`); reading stays allowed until the purge. The thread also counts as closed if the helper turns helping off or either party is suspended after accept. A uniform 404 covers the flag off, a malformed id, a caller who is not one of the two parties, a reply that is not accepted, and a block in either direction. A guest account is 403. While `plug.neighbors.enabled` is off this route is 404, whatever the caller sends.
+         */
+        post: operations["closeNeighborMessages"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/notifications": {
         parameters: {
             query?: never;
@@ -1651,6 +1926,83 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description 0.14.0 approved. Coordinates are the stored coarse area (2 decimals), absent when off. */
+        NeighborPreference: {
+            help_requests: boolean;
+            latitude?: number;
+            longitude?: number;
+            /** Format: date-time */
+            readonly area_updated_at: string | null;
+        };
+        /** @description Adult confirmation, latitude and longitude are required to turn on, and the area is rounded by the server. */
+        NeighborPreferenceUpdate: {
+            help_requests: boolean;
+            /** @description 18+ attestation; must be true to turn on. Stored with a timestamp server-side. */
+            adult_confirmed?: boolean;
+            /** @description The point 0 */
+            latitude?: number;
+            longitude?: number;
+        };
+        NeighborAsk: {
+            ask_id: string;
+            /** @description Untrusted display text. Render as plain text. */
+            service_name: string;
+            category: components["schemas"]["Category"];
+            /** @description Server adds a fixed per-(ask, helper) random offset of up to 250 m, then rounds up to the next 500 m; minimum 500. */
+            distance_m: number;
+            /** Format: date-time */
+            expires_at: string;
+            replied: boolean;
+            /** @description 0.15.0. The caller's own reply, present once the caller replied; opens the message thread after accept. */
+            reply_id?: string;
+            /** @description 0.15.0. True when the asker accepted the caller's reply. Absent or false otherwise. */
+            accepted?: boolean;
+        };
+        NeighborAskList: {
+            items: components["schemas"]["NeighborAsk"][];
+        };
+        NeighborReplyCreate: {
+            /** @description Null means free. At most 500000 (USD 5,000) for neighbor replies. Typed by the helper; the server never suggests or changes it. */
+            price_cents: number | null;
+            /** @description Untrusted. Rejected with 400 validation_failed, field `note`, when it contains phone numbers, links or handles. Render as plain text. */
+            note?: string;
+        };
+        NeighborReply: {
+            reply_id: string;
+            /** @description Absent from the asker's view until the asker accepts the reply. The helper's own reply response may include the helper's own initials. Once accepted they are the helper's Scout initials and may be absent. */
+            initials?: string;
+            /** @description Same fuzzing as NeighborAsk.distance_m. */
+            distance_m: number;
+            price_cents: number | null;
+            /** @constant */
+            currency: "USD";
+            note?: string;
+            /** Format: date-time */
+            replied_at: string;
+            accepted: boolean;
+        };
+        NeighborReplyList: {
+            items: components["schemas"]["NeighborReply"][];
+        };
+        /** @description 0.15.0. Untrusted text. Never sent to the model, never logged, never pushed. */
+        NeighborMessageCreate: {
+            /** @description Must contain a non-space character. Control characters are 400 validation_failed, field `body`, code `invalid`; phone numbers, links or handles are field `body`, code `contact_details` (the same filter as reply notes). */
+            body: string;
+        };
+        /** @description 0.15.0. Render the body as plain text. */
+        NeighborMessage: {
+            message_id: string;
+            /** @enum {string} */
+            sender_role: "asker" | "helper";
+            body: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description 0.15.0. Oldest first. `closed` is true after either party closed the thread or 7 days after accept. */
+        NeighborMessageList: {
+            items: components["schemas"]["NeighborMessage"][];
+            closed: boolean;
+        };
         NotificationPreferences: {
             request_updates: boolean;
             provider_matches: boolean;
@@ -1740,6 +2092,8 @@ export interface components {
             case_id: string;
             /** @enum {unknown} */
             subject: "interaction" | "profile" | "review" | "scout_task";
+            /** @description 0.18.0. The reported account, owner only. Omitted when none is recorded. */
+            reported_user_id?: string;
             /** @enum {unknown} */
             category: "unsafe" | "harassment" | "fraud" | "privacy" | "other";
             detail?: string;
@@ -2085,7 +2439,7 @@ export interface components {
             offers_ready: number;
         };
         /**
-         * @description Server-owned state (manual.docx §19.6). Legal transitions, enforced under a row lock: draft -> submitted | expired | canceled; submitted -> routed | blocked | canceled; routed -> awaiting_responses | expired | canceled; awaiting_responses -> ranked | expired | canceled; ranked -> user_selected | expired | canceled; user_selected -> confirmed | ranked | expired | canceled; confirmed -> completed | canceled; completed, expired, canceled and blocked are terminal. confirmed is reachable only from a supplier event — never a timer, an admin or a client. user_selected -> ranked (0.7.0) happens only when the provider releases the reservation or confirm_by passes while other live offers remain; with none left the request expires with no_result_reason not_confirmed (0.7.1, decided: user_selected -> expired happens only this way, never from the request's own expires_at). 0.7.6: when a release or a timeout returns the request to ranked after its own expires_at has passed, it then expires under the normal deadline rule with no_result_reason no_offers (no_coverage if nobody was contacted); not_confirmed applies only when no live offer is left at the release or timeout. confirmed -> completed is made by the server 3 hours after the reserved slot starts unless the request was canceled; Phase 5 adds disputes and ratings on top of it. A blocked request is refused with 422 at creation and is never returned to a client.
+         * @description Server-owned state (manual.docx §19.6). Legal transitions, enforced under a row lock: draft -> submitted | expired | canceled; submitted -> routed | blocked | canceled; routed -> awaiting_responses | expired | canceled; awaiting_responses -> ranked | expired | canceled; ranked -> user_selected | expired | canceled; user_selected -> confirmed | ranked | expired | canceled; confirmed -> completed | canceled; completed, expired, canceled and blocked are terminal. confirmed is reachable only from a supplier event — never a timer, an admin or a client. user_selected -> ranked (0.7.0) happens only when the provider releases the reservation or confirm_by passes while other live offers remain; with none left the request expires with no_result_reason not_confirmed (0.7.1, decided: user_selected -> expired happens only this way, never from the request's own expires_at). 0.7.6: when a release or a timeout returns the request to ranked after its own expires_at has passed, it then expires under the normal deadline rule with no_result_reason no_offers (no_coverage if nobody was contacted); not_confirmed applies only when no live offer is left at the release or timeout. confirmed -> completed is made by the server 3 hours after the reserved slot starts unless the request was canceled, or, where an outcome is required, by the rules of `POST /v1/requests/{request_id}/outcome`; Phase 5 adds disputes and ratings on top of it. A blocked request is refused with 422 at creation and is never returned to a client.
          * @enum {string}
          */
         RequestStatus: "draft" | "submitted" | "routed" | "awaiting_responses" | "ranked" | "user_selected" | "confirmed" | "completed" | "expired" | "canceled" | "blocked";
@@ -2117,6 +2471,27 @@ export interface components {
         ClarificationAnswer: {
             clarification_id: string;
             value: string;
+        };
+        /** @description A non-seed customer booking paired with the offer snapshot pinned at selection. */
+        CustomerBooking: {
+            request: components["schemas"]["RequestResource"];
+            offer: components["schemas"]["Offer"];
+        };
+        /** @description Bookings matching the requested scope for the authenticated caller, newest selection first. */
+        BookingList: {
+            /** @description Last returned reservation ID. Omitted if there is no next page. */
+            next_cursor?: string;
+            items: components["schemas"]["CustomerBooking"][];
+        };
+        BookingOutcome: {
+            /** @enum {string} */
+            state: "scheduled" | "awaiting" | "working" | "disputed" | "completed";
+            response?: ("completed" | "working" | "no_show" | "problem") | null;
+            both_required: boolean;
+        };
+        BookingOutcomeSubmit: {
+            /** @enum {string} */
+            response: "completed" | "working" | "no_show" | "problem";
         };
         OfferList: {
             request_id: string;
@@ -2154,6 +2529,7 @@ export interface components {
             source: components["schemas"]["OfferSource"];
             provider_score: components["schemas"]["ProviderScore"];
             business?: components["schemas"]["BusinessProfile"];
+            estimated_duration_m?: number;
         };
         Place: {
             place_id: string;
@@ -2198,6 +2574,24 @@ export interface components {
             request?: components["schemas"]["RequestResource"];
             place_question?: components["schemas"]["PlaceQuestion"];
             clarification?: components["schemas"]["Clarification"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description The caller's own asks in the requested scope, newest first (0.16.0). */
+        AskList: {
+            /** @description Last returned ask ID. Omitted if there is no next page. */
+            next_cursor?: string;
+            items: components["schemas"]["AskSummary"][];
+        };
+        /** @description Enough to show one ask as a row and reopen it. The full answer is GET /v1/asks/{ask_id}. */
+        AskSummary: {
+            ask_id: string;
+            /** @description Null while the ask-type clarification is unanswered. */
+            ask_type: components["schemas"]["AskType"] | null;
+            /** @description The person's own words, returned only to the owner. */
+            text: string;
+            /** @description Set by the server. For a service_request, its RequestStatus with elapsed deadlines applied. For a place_question, the PlaceQuestion status on current evidence. While ask_type is null, `draft` until 30 minutes after created_at, then `expired`. */
+            state: components["schemas"]["RequestStatus"] | ("asking" | "answered" | "unknown");
             /** Format: date-time */
             created_at: string;
         };
@@ -2407,6 +2801,8 @@ export interface components {
             business?: components["schemas"]["BusinessProfile"];
             /** @description True when a licence reference was supplied. The reference itself is never returned. */
             licence_on_file: boolean;
+            /** @description True only after staff verification of the licence on file. */
+            licence_verified?: boolean;
             score: components["schemas"]["ProviderScore"];
             /** @description 0.7.0. The provider's own components, in plain numbers. Never shown to askers. */
             score_breakdown?: components["schemas"]["ProviderScoreBreakdown"];
@@ -2426,7 +2822,7 @@ export interface components {
         GoogleSignIn: {
             /** @description The identity token from GIDSignInResult.user.idToken. Never logged. */
             identity_token: string;
-            /** @description The raw nonce sent to the Google SDK. It must match the signed token nonce exactly. */
+            /** @description The raw nonce, new for every attempt. 0.17.0: the client gives the Google SDK the SHA-256 of this value in lower-case hexadecimal, as it does for Apple, and sends the raw value here. The server hashes it and compares it to the token's nonce claim. A token that carries the raw nonce is refused. */
             nonce: string;
             consent_version: components["schemas"]["ConsentVersion"];
             intent?: components["schemas"]["AuthIntent"];
@@ -2576,6 +2972,8 @@ export interface components {
             offer?: components["schemas"]["Offer"];
             /** @description Present once the asker selected this provider's offer. */
             reservation?: components["schemas"]["Reservation"];
+            /** @description 0.18.0. Present and true only when this provider's confirmed booking closed as not verified (see POST /v1/requests/{request_id}/outcome); omitted otherwise. `status` stays `confirmed`. It disappears if the job completes later. Set by the server; the client never works it out from times. */
+            not_verified?: boolean;
         };
         /**
          * @description open — waiting for this provider; offered — their offer is live; declined — they said no (a reply, never a penalty); expired — respond_by passed with no reply (silence); selected — the asker chose their offer and is waiting for confirmation; confirmed — they confirmed; not_chosen — the asker chose someone else or their offer expired; closed — the request was canceled or expired before they answered (not silence). 0.7.1, decided by the owner on 2026-11-17: when this provider's reservation times out the match is not_chosen; when the asker cancels it the match is closed, and the item still carries the canceled reservation.
@@ -2604,6 +3002,26 @@ export interface components {
             available_at: string;
             /** @description Optional, shown to the asker as plain text. No phone numbers, email addresses or links (400 contact_in_note): contact happens after confirmation. */
             note?: string;
+            /** @description Optional estimated appointment duration in minutes (defaults by skill). */
+            estimated_duration_m?: number;
+        };
+        /** @enum {string} */
+        BookingMessageKind: "text" | "arrival_status" | "address_share";
+        BookingMessageCreate: {
+            kind: components["schemas"]["BookingMessageKind"];
+            body: string;
+        };
+        BookingMessage: {
+            message_id: string;
+            /** @enum {string} */
+            sender_role: "customer" | "provider";
+            kind: components["schemas"]["BookingMessageKind"];
+            body: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        BookingMessageList: {
+            messages: components["schemas"]["BookingMessage"][];
         };
         /** @description The APNs payload for a provider match (P3.S10), documented here because both lanes own part of it: Person One sends it, Person Two owns the wording (template provider_match in contracts/messages). Never the asker's words, location or identity. Sent only inside the per-provider hourly cap; a match over the cap is not made, so the request goes to the next provider rather than waiting. */
         ProviderMatchNotification: {
@@ -2662,6 +3080,10 @@ export interface components {
             standing: components["schemas"]["ProviderStanding"];
             reason: string;
         };
+        ProviderLicenceDecision: {
+            verified: boolean;
+            reason: string;
+        };
         AdminProvider: {
             user_id: string;
             /** @description The business name if the provider set one. */
@@ -2671,6 +3093,7 @@ export interface components {
             travel_radius_m: number;
             accepting: boolean;
             licence_on_file?: boolean;
+            licence_verified?: boolean;
             standing: components["schemas"]["ProviderStanding"];
             score: components["schemas"]["ProviderScore"];
             score_breakdown: components["schemas"]["ProviderScoreBreakdown"];
@@ -2988,7 +3411,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description conflict. The request is not in a state that allows this action, or the Idempotency-Key was reused. details[0].code is one of not_awaiting_clarification, not_cancelable, idempotency_key_reused, request_in_progress. The client reloads GET /v1/requests/{request_id} and follows its next_action. */
+        /** @description conflict. The request is not in a state that allows this action, the booking state changed relative to `If-Booking-State`, or the Idempotency-Key was reused. details[0].code is one of not_awaiting_clarification, not_cancelable, booking_changed, messages_closed, outcome_closed (before the booking's start, or after the caller's final answer), idempotency_key_reused, request_in_progress. The client reloads GET /v1/requests/{request_id} (and GET /v1/bookings if applicable) to inspect the current state before deciding and follows next_action. */
         RequestStateConflict: {
             headers: {
                 [name: string]: unknown;
@@ -3033,7 +3456,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description conflict. details[0].code is one of already_offered, request_closed, no_reservation, reservation_closed, idempotency_key_reused or request_in_progress. The provider app reloads the inbox. */
+        /** @description conflict. details[0].code is one of already_offered, request_closed, no_reservation, reservation_closed, slot_conflict (the offer overlaps the provider's own confirmed booking), idempotency_key_reused or request_in_progress. The provider app reloads the inbox. */
         MatchStateConflict: {
             headers: {
                 [name: string]: unknown;
@@ -3092,6 +3515,10 @@ export interface components {
         AskIdPath: string;
         /** @description Opaque. Logged as the route template, never as the value. A well-formed identifier the caller does not own is 404; a malformed one is also 404, so the two cannot be told apart. */
         RequestIdPath: string;
+        /** @description Opaque. Not the caller's or malformed is 404. An expired or closed ask that was sent to the caller is 409 request_closed on reply (0.15.0 wording fix). */
+        NeighborAskIdPath: string;
+        /** @description Opaque. A malformed id, or a reply the caller may not see, is 404. On the accept and list routes that means a reply to a request the caller does not own; on the message routes (0.15.0) it means the caller is not one of the two parties. */
+        NeighborReplyIdPath: string;
         /** @description Opaque. A match that is not the caller's, or a malformed id, is 404. */
         MatchIdPath: string;
         SupplierIdPath: string;
@@ -3152,6 +3579,44 @@ export interface operations {
                     "application/json": components["schemas"]["ReadinessResponse"];
                 };
             };
+        };
+    };
+    listBookings: {
+        parameters: {
+            query?: {
+                /** @description Filter bookings by lifecycle bucket (defaults to `active`). */
+                scope?: "active" | "past" | "canceled" | "all";
+                /** @description Continue after the previous page's next_cursor using the same scope. The server resolves the reservation timestamp for this caller, even if its state has changed. Missing, foreign or malformed reservation IDs return 400 invalid. Omit to restart. */
+                cursor?: string;
+                /** @description Maximum number of bookings to return (1–20, defaults to 20). */
+                limit?: number;
+            };
+            header?: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bookings matching the requested scope, newest selection first. Never cached (Cache-Control no-store). */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestIdResponseHeader"];
+                    /** @description Always `no-store`. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingList"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
         };
     };
     createRequest: {
@@ -3264,6 +3729,7 @@ export interface operations {
             409: components["responses"]["RequestStateConflict"];
             413: components["responses"]["ValidationFailed"];
             415: components["responses"]["ValidationFailed"];
+            422: components["responses"]["RestrictedIntent"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -3343,12 +3809,162 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    listBookingMessages: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description Opaque. Logged as the route template, never as the value. A well-formed identifier the caller does not own is 404; a malformed one is also 404, so the two cannot be told apart. */
+                request_id: components["parameters"]["RequestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Coordination thread messages. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestIdResponseHeader"];
+                    /** @description Always `no-store`. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingMessageList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    sendBookingMessage: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+                /** @description Client-generated, stable across every retry of the same logical action (a UUID works). Stored per account with a hash of the body: the same key and body return the original response unchanged; the same key with a different body is 409 conflict with details[0].code = idempotency_key_reused; a duplicate arriving while the first is still running is 409 with request_in_progress. Missing or malformed is 400 with details[0].field = Idempotency-Key. Keys are kept for 24 hours (manual.docx §19.2). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                /** @description Opaque. Logged as the route template, never as the value. A well-formed identifier the caller does not own is 404; a malformed one is also 404, so the two cannot be told apart. */
+                request_id: components["parameters"]["RequestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BookingMessageCreate"];
+            };
+        };
+        responses: {
+            /** @description Message recorded. */
+            201: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestIdResponseHeader"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingMessage"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["RequestStateConflict"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getBookingOutcome: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description Opaque. Logged as the route template, never as the value. A well-formed identifier the caller does not own is 404; a malformed one is also 404, so the two cannot be told apart. */
+                request_id: components["parameters"]["RequestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current outcome status (Cache-Control no-store). */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestIdResponseHeader"];
+                    /** @description Always `no-store`. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingOutcome"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    submitBookingOutcome: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description Opaque. Logged as the route template, never as the value. A well-formed identifier the caller does not own is 404; a malformed one is also 404, so the two cannot be told apart. */
+                request_id: components["parameters"]["RequestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BookingOutcomeSubmit"];
+            };
+        };
+        responses: {
+            /** @description Updated outcome status (Cache-Control no-store). */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestIdResponseHeader"];
+                    /** @description Always `no-store`. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingOutcome"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["RequestStateConflict"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
     cancelRequest: {
         parameters: {
             query?: never;
             header?: {
                 /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
                 "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+                /** @description Optional booking-state precondition checked under the request lock before canceling (`user_selected` -> `pending`, `confirmed` -> `confirmed`, other cancelable statuses -> `none`). Omitting it skips the precondition check. */
+                "If-Booking-State"?: "none" | "pending" | "confirmed";
             };
             path: {
                 /** @description Opaque. Logged as the route template, never as the value. A well-formed identifier the caller does not own is 404; a malformed one is also 404, so the two cannot be told apart. */
@@ -3368,11 +3984,50 @@ export interface operations {
                     "application/json": components["schemas"]["RequestResource"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["RequestStateConflict"];
             413: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listAsks: {
+        parameters: {
+            query?: {
+                /** @description Filter asks by lifecycle bucket (defaults to `active`). Any other value is 400 invalid. */
+                scope?: "active" | "past" | "canceled";
+                /** @description Continue after the previous page's next_cursor using the same scope. The server resolves the ask's timestamp for this caller, even if its state has changed. Missing, foreign or malformed ask IDs return 400 invalid. Omit to restart. */
+                cursor?: string;
+                /** @description Maximum number of asks to return (1-20, defaults to 20). */
+                limit?: number;
+            };
+            header?: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Asks in the requested scope, newest first. Never cached (Cache-Control no-store). */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestIdResponseHeader"];
+                    /** @description Always `no-store`. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AskList"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -3484,6 +4139,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["RequestStateConflict"];
+            422: components["responses"]["RestrictedIntent"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -3580,6 +4236,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -3614,6 +4271,7 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -3647,6 +4305,7 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["DependencyUnavailable"];
@@ -3679,6 +4338,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["ValidationFailed"];
+            413: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["DependencyUnavailable"];
@@ -3712,6 +4372,7 @@ export interface operations {
             };
             400: components["responses"]["ValidationFailed"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -3743,6 +4404,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["ValidationFailed"];
+            413: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -3775,6 +4437,7 @@ export interface operations {
             };
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
+            413: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -3800,6 +4463,7 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
+            413: components["responses"]["ValidationFailed"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -3826,6 +4490,31 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    deleteMe: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Account deleted. */
+            204: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestIdResponseHeader"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -4095,6 +4784,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["ValidationFailed"];
+            413: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["DependencyUnavailable"];
@@ -4127,6 +4817,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["ValidationFailed"];
+            413: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -4156,6 +4847,8 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["ValidationFailed"];
+            413: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -5419,6 +6112,42 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    verifyProviderLicence: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated correlation ID. Echoed back on the response and carried into both lanes' structured logs so the connected checkpoint can find one request in both places. The server generates one if absent or invalid (manual.docx §19.2). */
+                "X-Request-Id"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderLicenceDecision"];
+            };
+        };
+        responses: {
+            /** @description Recorded. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestIdResponseHeader"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProvider"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
     getNow: {
         parameters: {
             query: {
@@ -5707,6 +6436,297 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getNeighborPreference: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The preference. Never cached. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestIdResponseHeader"];
+                    /** @description Always `no-store`. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NeighborPreference"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    setNeighborPreference: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NeighborPreferenceUpdate"];
+            };
+        };
+        responses: {
+            /** @description The saved preference. Never cached. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestIdResponseHeader"];
+                    /** @description Always `no-store`. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NeighborPreference"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listNeighborAsks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Open neighbor asks. Never cached. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestIdResponseHeader"];
+                    /** @description Always `no-store`. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NeighborAskList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    replyNeighborAsk: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated, stable across every retry of the same logical action (a UUID works). Stored per account with a hash of the body: the same key and body return the original response unchanged; the same key with a different body is 409 conflict with details[0].code = idempotency_key_reused; a duplicate arriving while the first is still running is 409 with request_in_progress. Missing or malformed is 400 with details[0].field = Idempotency-Key. Keys are kept for 24 hours (manual.docx §19.2). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                /** @description Opaque. Not the caller's or malformed is 404. An expired or closed ask that was sent to the caller is 409 request_closed on reply (0.15.0 wording fix). */
+                ask_id: components["parameters"]["NeighborAskIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NeighborReplyCreate"];
+            };
+        };
+        responses: {
+            /** @description The reply. Never cached. */
+            201: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestIdResponseHeader"];
+                    /** @description Always `no-store`. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NeighborReply"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listNeighborReplies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Opaque. Logged as the route template, never as the value. A well-formed identifier the caller does not own is 404; a malformed one is also 404, so the two cannot be told apart. */
+                request_id: components["parameters"]["RequestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Replies, oldest first. Never cached. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestIdResponseHeader"];
+                    /** @description Always `no-store`. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NeighborReplyList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    acceptNeighborReply: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated, stable across every retry of the same logical action (a UUID works). Stored per account with a hash of the body: the same key and body return the original response unchanged; the same key with a different body is 409 conflict with details[0].code = idempotency_key_reused; a duplicate arriving while the first is still running is 409 with request_in_progress. Missing or malformed is 400 with details[0].field = Idempotency-Key. Keys are kept for 24 hours (manual.docx §19.2). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                /** @description Opaque. Logged as the route template, never as the value. A well-formed identifier the caller does not own is 404; a malformed one is also 404, so the two cannot be told apart. */
+                request_id: components["parameters"]["RequestIdPath"];
+                /** @description Opaque. A malformed id, or a reply the caller may not see, is 404. On the accept and list routes that means a reply to a request the caller does not own; on the message routes (0.15.0) it means the caller is not one of the two parties. */
+                reply_id: components["parameters"]["NeighborReplyIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The accepted reply. Never cached. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestIdResponseHeader"];
+                    /** @description Always `no-store`. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NeighborReply"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listNeighborMessages: {
+        parameters: {
+            query?: {
+                /** @description Return only messages created after this one. */
+                after?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Opaque. A malformed id, or a reply the caller may not see, is 404. On the accept and list routes that means a reply to a request the caller does not own; on the message routes (0.15.0) it means the caller is not one of the two parties. */
+                reply_id: components["parameters"]["NeighborReplyIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The thread. Never cached. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestIdResponseHeader"];
+                    /** @description Always `no-store`. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NeighborMessageList"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    sendNeighborMessage: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated, stable across every retry of the same logical action (a UUID works). Stored per account with a hash of the body: the same key and body return the original response unchanged; the same key with a different body is 409 conflict with details[0].code = idempotency_key_reused; a duplicate arriving while the first is still running is 409 with request_in_progress. Missing or malformed is 400 with details[0].field = Idempotency-Key. Keys are kept for 24 hours (manual.docx §19.2). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                /** @description Opaque. A malformed id, or a reply the caller may not see, is 404. On the accept and list routes that means a reply to a request the caller does not own; on the message routes (0.15.0) it means the caller is not one of the two parties. */
+                reply_id: components["parameters"]["NeighborReplyIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NeighborMessageCreate"];
+            };
+        };
+        responses: {
+            /** @description The message. Never cached. */
+            201: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestIdResponseHeader"];
+                    /** @description Always `no-store`. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NeighborMessage"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    closeNeighborMessages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Opaque. A malformed id, or a reply the caller may not see, is 404. On the accept and list routes that means a reply to a request the caller does not own; on the message routes (0.15.0) it means the caller is not one of the two parties. */
+                reply_id: components["parameters"]["NeighborReplyIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The thread is closed. */
+            204: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestIdResponseHeader"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
         };
     };

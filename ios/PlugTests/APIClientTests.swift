@@ -28,6 +28,25 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(result.correlationID, "req_fixture-123")
     }
 
+    func testARedirectIsRefusedAndTheBodyIsNotSentAgain() async throws {
+        for status in [302, 307, 308] {
+            let calls = Counter()
+            TestTransport.handler = { request in
+                calls.increment()
+                let url = try XCTUnwrap(request.url)
+                XCTAssertEqual(url.host, "127.0.0.1", "The token must not reach the redirect target.")
+                return (try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil,
+                    headerFields: ["Location": "https://elsewhere.example/collect"])), Data())
+            }
+            do {
+                try await client().sendExpectingNoContent(
+                    try Endpoint.post("v1/auth/refresh", body: ["refresh_token": "prt_test"]))
+                XCTFail("A redirect must not count as an answer.")
+            } catch let error as URLError { XCTAssertEqual(error.code, .badServerResponse) }
+            XCTAssertEqual(calls.value, 1)
+        }
+    }
+
     func testMalformedResponseDoesNotCountAsConnected() async throws {
         TestTransport.handler = { request in
             let response = try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 200,

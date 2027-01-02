@@ -2,7 +2,6 @@ package app.plug.identity;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -31,12 +30,12 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 @SpringBootTest(properties = {
         "plug.environment=local",
         "plug.identity.pepper=identity-test-pepper-value-not-used-anywhere-real",
-        "plug.identity.consent-version=2026-12-28"})
+        "plug.identity.consent-version=2026-12-29"})
 @ActiveProfiles("db")
 @AutoConfigureMockMvc
 @Import(IdentityTestSupport.RecordingDelivery.class)
 abstract class IdentityTestSupport {
-    static final String CONSENT = "2026-12-28";
+    static final String CONSENT = "2026-12-29";
 
     // The per-address limits are counted in memory and outlive a single test, because in
     // production they are meant to. Each test therefore calls from its own network, which
@@ -70,10 +69,13 @@ abstract class IdentityTestSupport {
     static final class RecordingStaffMailer implements StaffMailer {
         record Message(String to, String subject, String text) {}
 
-        private final List<Message> sent = new ArrayList<>();
+        private final List<Message> sent = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        volatile Runnable onSend = () -> {};
 
         @Override
         public void send(String to, String subject, String text) {
+            onSend.run();
             sent.add(new Message(to, subject, text));
         }
 
@@ -92,6 +94,7 @@ abstract class IdentityTestSupport {
 
         void clear() {
             sent.clear();
+            onSend = () -> {};
         }
     }
 

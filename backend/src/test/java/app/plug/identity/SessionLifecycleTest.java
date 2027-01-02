@@ -18,6 +18,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 class SessionLifecycleTest extends IdentityTestSupport {
     @Autowired AccountService accounts;
     @Autowired IdentityRepository identities;
+    @Autowired SessionService sessions;
+    @Autowired AccountEraser eraser;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
 
     @org.junit.jupiter.api.AfterEach
@@ -98,13 +100,44 @@ class SessionLifecycleTest extends IdentityTestSupport {
                 "SELECT status FROM users WHERE id = ?", String.class, userId));
         assertEquals(1, jdbc.queryForObject("""
                 SELECT count(*) FROM retention_review WHERE category='history' AND reference_id=?
-                  AND due_at - started_at = interval '24 hours'
+                  AND due_at - started_at = interval '30 days'
                 """, Integer.class, userId));
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM retention_review WHERE reference_id=?", Integer.class, other));
-        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM sessions WHERE user_id = ?"
-                + " AND revoked_at IS NOT NULL AND revoked_reason = 'account_deleted'", Integer.class, userId));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM sessions WHERE user_id = ?", Integer.class, userId));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM audit_events"
                 + " WHERE action = 'account.deleted' AND resource_id = ?", Integer.class, userId));
+    }
+
+    @Test
+    void someoneSeriouslyReportedKeepsTheirBlocksWhenTheySignUpAgain() throws Exception {
+        var person = memberSession("+15551260008");
+        String userId = person.at("/account/user_id").asText();
+        String other = memberSession("+15551260009").at("/account/user_id").asText();
+        jdbc.update("INSERT INTO live_blocks VALUES(?,?)", other, userId);
+        jdbc.update("""
+                INSERT INTO safety_reports(id,reporter,subject,reference_id,category,subject_user)
+                VALUES('case_returning',?,'interaction','mat_returning','unsafe',?)
+                """, other, userId);
+        accounts.deleteAccount(new PlugPrincipal(userId, sessionIdOf(person), Set.of(PlugPrincipal.SCOPE_MEMBER), false));
+
+        String again = memberSession("+15551260008").at("/account/user_id").asText();
+        assertNotEquals(userId, again);
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM live_blocks WHERE blocker=? AND blocked=?", Integer.class, other, again));
+    }
+
+    /// This context has plug.account-erasure.enabled=false.
+    @Test
+    void theOffSwitchStopsTheTimedRunAndOneRunErasesAtMostTwentyAccounts() {
+        jdbc.update("UPDATE users SET erased_at=now() WHERE status='deleted' AND erased_at IS NULL");
+        jdbc.update("""
+                INSERT INTO users(id,account_type,status,deleted_at,erase_after)
+                SELECT 'usr_cap'||n,'phone','deleted',now()-interval '31 days',now()-interval '1 day' FROM generate_series(1,21) n
+                """);
+        String waiting = "SELECT count(*) FROM users WHERE id LIKE 'usr_cap%' AND erased_at IS NULL";
+        eraser.tick();
+        assertEquals(21, jdbc.queryForObject(waiting, Integer.class));
+        eraser.sweep();
+        assertEquals(1, jdbc.queryForObject(waiting, Integer.class));
     }
 
     @Test
@@ -212,7 +245,9 @@ class SessionLifecycleTest extends IdentityTestSupport {
         var second = body(post("/v1/auth/refresh", """
                 {"refresh_token":"%s"}""".formatted(refreshTokenOf(first))).andExpect(status().isOk()));
 
-        // The spent token comes back. The only reading of that is a leak.
+        // The new session is in use, so this is not a lost reply. The spent token comes back:
+        // the only reading of that is a leak.
+        get("/v1/me", accessTokenOf(second)).andExpect(status().isOk());
         post("/v1/auth/refresh", """
                 {"refresh_token":"%s"}""".formatted(refreshTokenOf(first)))
                 .andExpect(status().isUnauthorized())
@@ -350,5 +385,104 @@ class SessionLifecycleTest extends IdentityTestSupport {
         return jdbc.queryForObject("SELECT id FROM sessions WHERE access_token_hash = ?"
                         + " AND revoked_at IS NULL", String.class,
                 app.plug.identity.TestTokens.hashOf(accessTokenOf(session)));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions refresh(JsonNode session) throws Exception {
+        return post("/v1/auth/refresh", """
+                {"refresh_token":"%s"}""".formatted(refreshTokenOf(session)));
+    }
+
+    private int liveSessions() {
+        return jdbc.queryForObject("SELECT count(*) FROM sessions WHERE revoked_at IS NULL", Integer.class);
+    }
+
+    @Test
+    void aLostRefreshReplyCanBeRetriedUntilTheNewSessionIsUsed() throws Exception {
+        var first = signInAsGuest();
+        var lost = body(refresh(first).andExpect(status().isOk()));
+        var lostAgain = body(refresh(first).andExpect(status().isOk()));
+        var kept = body(refresh(first).andExpect(status().isOk()));
+        assertEquals(1, liveSessions());
+        get("/v1/me", accessTokenOf(lost)).andExpect(status().isUnauthorized());
+        get("/v1/me", accessTokenOf(lostAgain)).andExpect(status().isUnauthorized());
+        var me = body(get("/v1/me", accessTokenOf(kept)).andExpect(status().isOk()));
+        assertEquals(first.at("/account/user_id"), me.at("/account/user_id"));
+        assertEquals(2, jdbc.queryForObject(
+                "SELECT count(*) FROM audit_events WHERE action='session.rotated' AND reason='lost_reply'", Integer.class));
+
+        refresh(first).andExpect(status().isUnauthorized());
+        assertEquals(0, liveSessions());
+    }
+
+    @Test
+    void aReplacedReplyThatTurnsUpAnywhereRevokesTheChain() throws Exception {
+        var first = signInAsGuest();
+        var lost = body(refresh(first).andExpect(status().isOk()));
+        refresh(first).andExpect(status().isOk());
+        refresh(lost).andExpect(status().isUnauthorized());
+        assertEquals(0, liveSessions());
+    }
+
+    @Test
+    void aSpentTokenAfterSixtySecondsIsALeak() throws Exception {
+        var first = signInAsGuest();
+        refresh(first).andExpect(status().isOk());
+        jdbc.update("UPDATE sessions SET created_at=created_at-interval '61 seconds',"
+                + " last_used_at=last_used_at-interval '61 seconds', revoked_at=revoked_at-interval '61 seconds'");
+        refresh(first).andExpect(status().isUnauthorized());
+        assertEquals(0, liveSessions());
+    }
+
+    @Test
+    void onlyTheImmediatelyPreviousTokenIsForgiven() throws Exception {
+        var first = signInAsGuest();
+        var second = body(refresh(first).andExpect(status().isOk()));
+        refresh(second).andExpect(status().isOk());
+        refresh(first).andExpect(status().isUnauthorized());
+        assertEquals(0, liveSessions());
+    }
+
+    // Both requests were authenticated with the old session just before a refresh replaced it.
+    @Test
+    void endingASessionThatWasJustRefreshedEndsItsReplacement() throws Exception {
+        for (boolean logout : new boolean[] {true, false}) {
+            var old = memberSession(logout ? "+15551260013" : "+15551260014");
+            var principal = new PlugPrincipal(old.at("/account/user_id").asText(), sessionIdOf(old),
+                    Set.of(PlugPrincipal.SCOPE_MEMBER), false);
+            var replacement = body(refresh(old).andExpect(status().isOk()));
+            if (logout) {
+                sessions.revokeCurrent(principal, "logout");
+            } else {
+                sessions.revokeOwned(principal, principal.sessionId());
+                assertThrows(ApiException.class, () -> sessions.revokeOwned(principal, principal.sessionId()));
+            }
+            get("/v1/me", accessTokenOf(replacement)).andExpect(status().isUnauthorized());
+            refresh(replacement).andExpect(status().isUnauthorized());
+            assertEquals(0, liveSessions());
+        }
+    }
+
+    // Refresh first: it has spent the token and stored the replacement but not committed. The
+    // revocation cannot see that row, so it must wait. Then the other order.
+    @Test
+    void aRefreshInFlightCannotOutliveRevocation() throws Exception {
+        for (boolean refreshFirst : new boolean[] {true, false}) {
+            var session = memberSession(refreshFirst ? "+15551260015" : "+15551260016");
+            String userId = session.at("/account/user_id").asText();
+            Runnable rotate = () -> sessions.rotate(refreshTokenOf(session));
+            Runnable revoke = () -> new org.springframework.transaction.support.TransactionTemplate(transactions)
+                    .executeWithoutResult(tx -> sessions.revokeAllForUser(userId, AccountType.PHONE, "security_change"));
+            var other = new java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<Void>>();
+            new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(tx -> {
+                (refreshFirst ? rotate : revoke).run();
+                other.set(java.util.concurrent.CompletableFuture.runAsync(refreshFirst ? revoke : rotate));
+                assertThrows(java.util.concurrent.TimeoutException.class,
+                        () -> other.get().get(700, java.util.concurrent.TimeUnit.MILLISECONDS));
+            });
+            if (refreshFirst) other.get().get(5, java.util.concurrent.TimeUnit.SECONDS);
+            else assertThrows(java.util.concurrent.ExecutionException.class,
+                    () -> other.get().get(5, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals(0, liveSessions());
+        }
     }
 }

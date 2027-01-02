@@ -4,6 +4,7 @@ import app.plug.foundation.ApiException;
 import app.plug.identity.IdentityRecords.UserRow;
 import app.plug.identity.SessionService.IssuedSession;
 import app.plug.security.PlugPrincipal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import org.slf4j.Logger;
@@ -21,6 +22,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class AccountService {
     private static final Logger log = LoggerFactory.getLogger(AccountService.class);
 
+    /// Deleting needs a sign-in this recent, so a phone left unlocked cannot end someone's account.
+    static final Duration RECENT_SIGN_IN = Duration.ofMinutes(10);
+
     private final IdentityRepository identities;
     private final SessionService sessions;
     private final AppleIdentityVerifier apple;
@@ -30,10 +34,11 @@ public class AccountService {
     private final Secrets secrets;
     private final IdentitySettings settings;
     private final TransactionTemplate transaction;
+    private final AccountEraser eraser;
 
     AccountService(IdentityRepository identities, SessionService sessions, AppleIdentityVerifier apple, GoogleIdentityVerifier google,
             PhoneVerificationService phones, AuditLog audit, Secrets secrets, IdentitySettings settings,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager, AccountEraser eraser) {
         this.identities = identities;
         this.sessions = sessions;
         this.apple = apple;
@@ -43,6 +48,7 @@ public class AccountService {
         this.secrets = secrets;
         this.settings = settings;
         this.transaction = new TransactionTemplate(transactionManager);
+        this.eraser = eraser;
     }
 
     record SignIn(IssuedSession session, UserRow user, ConsentState consent) {}
@@ -61,23 +67,17 @@ public class AccountService {
     public SignIn signInWithApple(String identityToken, String nonce, String consentVersion,
             PlugPrincipal caller, String requestId, String intent) {
         requirePublishedConsent(consentVersion);
-        var verified = apple.verifyToken(identityToken, nonce);
-        return transaction.execute(status -> {
-            apple.claimSingleUse(identityToken, verified.expiresAt());
-            return completeSignIn(AccountType.APPLE, secrets.hashSubject(verified.subject()),
-                    consentVersion, caller, requestId, intent);
-        });
+        String subjectHash = secrets.hashSubject(apple.verify(identityToken, nonce).subject());
+        return transaction.execute(status -> completeSignIn(AccountType.APPLE, subjectHash,
+                consentVersion, caller, requestId, intent));
     }
 
     public SignIn signInWithGoogle(String identityToken, String nonce, String consentVersion,
             PlugPrincipal caller, String requestId, String intent) {
         requirePublishedConsent(consentVersion);
-        var verified = google.verifyToken(identityToken, nonce);
-        return transaction.execute(status -> {
-            google.claimSingleUse(identityToken, verified.expiresAt());
-            return completeSignIn(AccountType.GOOGLE, secrets.hashSubject(verified.subject()),
-                    consentVersion, caller, requestId, intent);
-        });
+        String subjectHash = secrets.hashSubject(google.verify(identityToken, nonce).subject());
+        return transaction.execute(status -> completeSignIn(AccountType.GOOGLE, subjectHash,
+                consentVersion, caller, requestId, intent));
     }
 
     public SignIn verifyPhone(String challengeId, String code, String consentVersion,
@@ -156,14 +156,14 @@ public class AccountService {
         requirePublishedConsent(version);
         UserRow user = requireActive(principal.userId());
         identities.recordConsent(user.id(), version, requestId);
-        audit.record(user.id(), user.type().storage(), "consent.accepted", "consent", version, null);
+        audit.recordChange(user.id(), user.type().storage(), "consent.accepted", "consent", version, null);
         return consentFor(user.id());
     }
 
     // Rotation returns the same shape as a sign-in, because that is what the client has
     // to store: a client that handles refresh differently from sign-in is a client with two
-    // ways to end up holding a stale token.
-    @Transactional
+    // ways to end up holding a stale token. A refused refresh commits: it may have revoked a chain.
+    @Transactional(noRollbackFor = ApiException.class)
     public SignIn refresh(String refreshToken) {
         IssuedSession rotated = sessions.rotate(refreshToken);
         UserRow user = requireActive(rotated.userId());
@@ -183,10 +183,11 @@ public class AccountService {
         if (!principal.hasScope(PlugPrincipal.SCOPE_MEMBER)) throw ApiException.forbidden("Member session required.");
         UserRow user = identities.lockForDeletion(principal.userId(), principal.sessionId()).orElseThrow(
                 () -> ApiException.unauthenticated("Your session has ended. Sign in again."));
-        sessions.revokeAllForUser(user.id(), user.type(), "account_deleted");
-        identities.markDeleted(user.id());
-        identities.clearLiveAccountData(user.id());
-        audit.recordChange(user.id(), user.type().storage(), "account.deleted", "user", user.id(), null);
+        if (!identities.signedInWithin(principal.sessionId(), RECENT_SIGN_IN)) {
+            throw ApiException.requestError(403, "forbidden", "session", "recent_sign_in_required",
+                    "Sign out, sign in again, then delete your account.");
+        }
+        eraser.close(user, user.id(), user.type().storage(), null);
     }
 
     private SignIn issueFor(UserRow user, boolean multiFactorVerified) {
@@ -205,7 +206,9 @@ public class AccountService {
         if (caller == null) {
             return null;
         }
-        UserRow user = requireActive(caller.userId());
+        // Locked, so a refresh in flight or a second upgrade of the same guest waits for this one.
+        UserRow user = identities.lockUser(caller.userId()).filter(UserRow::isActive).orElseThrow(
+                () -> ApiException.unauthenticated("Your session has ended. Sign in again."));
         if (user.type() != AccountType.GUEST) {
             throw ApiException.conflict("This account is already signed in. Sign out first to use a different one.");
         }

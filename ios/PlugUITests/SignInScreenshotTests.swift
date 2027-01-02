@@ -37,7 +37,7 @@ final class SignInScreenshotTests: XCTestCase {
         }
         let number = "+1555\(Int.random(in: 1000000...9999999))"
         let app = launch(largestText: false)
-        XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Continue as guest"].waitForExistence(timeout: 10))
         try verifyLocalPhone(app, number: number, codeFile: codeFile)
         XCTAssertTrue(app.buttons["Profile"].waitForExistence(timeout: 10))
         app.buttons["Profile"].tap()
@@ -48,7 +48,7 @@ final class SignInScreenshotTests: XCTestCase {
         let signOut = app.buttons["Sign out"]
         for _ in 0..<5 where !signOut.isHittable { app.swipeUp() }
         signOut.tap()
-        XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Continue as guest"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Last used"].exists)
         try verifyLocalPhone(app, number: number, codeFile: codeFile)
         XCTAssertTrue(app.buttons["Profile"].waitForExistence(timeout: 10))
@@ -75,32 +75,24 @@ final class SignInScreenshotTests: XCTestCase {
         app.buttons["Continue"].tap()
     }
 
-    func testCombinedMethodsAndRecovery() {
+    /// Only sign-in methods that can work are shown; Google depends on this build's client IDs.
+    func testMethodsAndRecovery() {
         let app = launch(largestText: false, phoneEnabled: false)
-        let google = app.buttons["googleAuthButton"]
-        XCTAssertTrue(google.waitForExistence(timeout: 10))
-        XCTAssertEqual(google.label, "Continue with Google")
+        let guest = app.buttons["Continue as guest"]
+        XCTAssertTrue(guest.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Continue with Apple"].exists)
         XCTAssertFalse(app.buttons["Continue with phone"].exists)
-        XCTAssertFalse(app.textFields["Email address"].exists)
+        XCTAssertFalse(app.buttons["Continue with email"].exists)
         screenshot("10-combined")
-        confirmAdult(app)
-        app.buttons["Continue with email"].tap()
-        let field = app.textFields["Email address"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Verify with Google"].isEnabled)
-        field.tap()
-        field.typeText("test@example.com")
-        XCTAssertTrue(app.buttons["Verify with Google"].isEnabled)
-        app.buttons["PLUG home"].tap()
-        // The keyboard is still leaving; a tap under it would be swallowed.
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
-        app.buttons["Trouble signing in?"].tap()
+        let recovery = app.buttons["Trouble signing in?"]
+        XCTAssertEqual(recovery.exists, app.buttons["googleAuthButton"].exists)
+        guard recovery.exists else { return }
+        recovery.tap()
+        XCTAssertFalse(app.buttons["Apple"].exists)
         app.buttons["Google"].tap()
         XCTAssertTrue(app.staticTexts["Recover your Google account"].waitForExistence(timeout: 5))
-        screenshot("08-google-recovery")
         app.buttons["Other sign-in methods"].tap()
-        XCTAssertTrue(google.waitForExistence(timeout: 5))
+        XCTAssertTrue(guest.waitForExistence(timeout: 5))
     }
 
     func testLegalAndHelpDocumentsOpenAndDismiss() {
@@ -112,28 +104,25 @@ final class SignInScreenshotTests: XCTestCase {
             XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
             screenshot("11-document-\(link)")
             app.buttons["Done"].tap()
-            XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["Continue as guest"].waitForExistence(timeout: 5))
         }
     }
 
-    func testLogoReturnsHomeAndLandscapeControlsRemainReachable() {
+    func testLandscapeControlsRemainReachable() {
         let app = launch(largestText: false, phoneEnabled: false)
-        XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Continue as guest"].waitForExistence(timeout: 10))
         confirmAdult(app)
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
-        let signIn = app.buttons["Continue with email"]
-        for _ in 0..<5 where !signIn.isHittable { app.swipeUp() }
-        XCTAssertTrue(signIn.isHittable)
-        signIn.tap()
-        XCTAssertTrue(app.textFields["Email address"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["PLUG home"].isHittable)
+        let guest = app.buttons["Continue as guest"]
+        for _ in 0..<5 where !guest.isHittable { app.swipeUp() }
+        XCTAssertTrue(guest.isHittable)
         screenshot("12-landscape-sign-in")
     }
 
     private func walk(largestText: Bool, suffix: String) {
         var app = launch(largestText: largestText)
-        XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Continue as guest"].waitForExistence(timeout: 15))
         screenshot("01-welcome-\(suffix)")
 
         // The phone path, as far as the environment allows. With a code channel the next
@@ -190,8 +179,10 @@ final class SignInScreenshotTests: XCTestCase {
         for _ in 0..<5 where !ready() { app.swipeUp() }
         XCTAssertTrue(ready(), "The guest upgrade action must clear the navigation bar")
         upgrade.tap()
-        XCTAssertTrue(app.buttons["googleAuthButton"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Continue as guest"].waitForExistence(timeout: 5))
         screenshot("07-guest-upgrade-\(suffix)")
+        app.buttons["welcome-back"].tap()
+        XCTAssertTrue(profile.waitForExistence(timeout: 10))
     }
 
     /// Launched with no stored session so every run starts from the same place, and pointed

@@ -200,10 +200,13 @@ struct LiveChecksView: View {
     @State private var failed = false
     @State private var loaded = false
     @State private var pollingPaused = false
+    /// What failed last, so "Try again" repeats it.
+    @State private var failedWork: (() async throws -> Void)?
 
     private func retry() {
         if !loaded { Task { await load() } }
         else if let id = check?.checkId, asking { Task { await run { try await refresh(id) } } }
+        else if let failedWork { Task { await run(failedWork) } }
         else { notice = ""; failed = false }
     }
 
@@ -219,7 +222,7 @@ struct LiveChecksView: View {
 
     // Only the opaque check reference survives dismissal. Reauthorize every read.
     private var recoveryKey: String {
-        "live-check." + (service.client.environment.baseURL?.absoluteString ?? "") + "." + service.userId
+        LiveCheckRecovery.key(for: service.userId, in: service.client.environment)
     }
 
     private var asking: Bool { check?.status == .asking }
@@ -228,9 +231,9 @@ struct LiveChecksView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlugShape.cardPadding) {
                 if let selection {
-                    HStack(spacing: PlugTokens.Space.s3) {
+                    HStack(spacing: PlugTokens.Space.s4) {
                         SymbolTile(name: PlaceKind.resolve(selection.place.name).rawValue, size: 56)
-                        Text(selection.place.name).plugText(.display)
+                        Text(selection.place.name).plugText(.title)
                             .accessibilityAddTraits(.isHeader)
                     }
                     PlugDivider()
@@ -257,6 +260,7 @@ struct LiveChecksView: View {
                 }
                 if working { ProgressView().accessibilityLabel("Updating") }
             }
+            .foregroundStyle(PlugTokens.Color.ink900)
             .frame(maxWidth: .infinity, alignment: .leading).padding(PlugTokens.Space.s6)
             .disabled(working)
         }
@@ -298,7 +302,7 @@ struct LiveChecksView: View {
     }
 
     private var topicChooser: some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
             Text("What would you like to check?").plugText(.title3)
             let columns = typeSize.isAccessibilitySize ? 1 : 2
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: columns), spacing: PlugTokens.Space.s2) {
@@ -485,7 +489,7 @@ struct LiveChecksView: View {
                         result = started.result
                         startKey = UUID().uuidString
                     } }
-                }.buttonStyle(PlugButtonStyle(kind: selection == nil ? .primary : .outline))
+                }.buttonStyle(PlugButtonStyle(kind: .primary))
                     .plugTapFeedback(trigger: startKey)
                     .accessibilityIdentifier("Start Live Check")
                 caption("Invite people nearby to answer. Up to 4 checks per hour.")
@@ -525,12 +529,13 @@ struct LiveChecksView: View {
                 HStack {
                     Text(reportTitle).plugText(.title2)
                     Spacer()
-                    TruthBadge(label: answer?.truthLabel ?? .unknown)
+                    // The Unknown notice below carries its own badge.
+                    if asking || answer != nil { TruthBadge(label: answer?.truthLabel ?? .unknown) }
                 }
             }
             if let answer {
-                PlugFlowLayout(spacing: PlugTokens.Space.s3) {
-                    Text(answer.value).plugText(.display)
+                PlugFlowLayout(spacing: PlugTokens.Space.s4) {
+                    Text(answer.value).plugText(alternative == nil ? .display : .title)
                         .foregroundStyle(PlugTokens.Color.ink900)
                     if selection == nil { TruthBadge(label: answer.truthLabel) }
                 }
@@ -547,9 +552,8 @@ struct LiveChecksView: View {
                     PlaceSources(answer: answer)
                 }
             } else {
-                VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
-                    if !asking && selection == nil { Text("Unknown").plugText(.title3) }
-                    if !asking { Text("No current answer from people nearby.").plugText(.bodySmall) }
+                if !asking {
+                    PlugNotice(title: "No current answer", unknown: true, message: "No current answer from people nearby.")
                 }
                 if !asking, let web = result.webAnswer, web.canDisplay(at: now) { WebAnswerCard(answer: web) }
             }
@@ -564,6 +568,7 @@ struct LiveChecksView: View {
         check = nil
         notice = ""
         failed = false
+        failedWork = nil
         startKey = UUID().uuidString
     }
 
@@ -628,19 +633,22 @@ struct LiveChecksView: View {
         if fresh.status == .stopped { notice = "Stopped asking." }
     }
 
-    private func run(_ work: () async throws -> Void) async {
+    private func run(_ work: @escaping () async throws -> Void) async {
         guard !working else { return }
         notice = ""
         failed = false
+        failedWork = nil
         working = true
         defer { working = false }
         do { try await work() }
         catch let error as APIError {
+            AuthenticationModel.report(error)
             failed = true
+            failedWork = work
             if let wait = error.retryAfterSeconds, wait <= 86400 {
                 notice = "Try again in \(max(1, (wait + 59) / 60)) min."
             } else { notice = Self.message(for: error) }
-        } catch { failed = true; notice = "Couldn’t connect. Please try again." }
+        } catch { failed = true; failedWork = work; notice = "Couldn’t connect. Please try again." }
     }
 }
 
@@ -666,6 +674,7 @@ struct ScoutView: View {
     @State private var neighborAdult = false
     @State private var neighborBusy = false
     @State private var neighborNotice = ""
+    @State private var neighborRetry: (() async -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var validInitials: Bool { initials.uppercased().wholeMatch(of: #/[A-Z]{1,3}/#) != nil }
@@ -698,6 +707,7 @@ struct ScoutView: View {
                 if service.client.environment.neighborsEnabled && neighborAvailable { neighborSection }
             }
             .disabled(working)
+            .foregroundStyle(PlugTokens.Color.ink900)
             .frame(maxWidth: .infinity, alignment: .leading).padding(PlugTokens.Space.s6)
         }
         .background(PlugTokens.Color.paper)
@@ -765,11 +775,12 @@ struct ScoutView: View {
             Button("Use my location") { location.useDeviceLocation() }
                 .buttonStyle(PlugButtonStyle(kind: .outline)).disabled(location.isWorking)
             if let error = location.errorMessage { PlugNotice(message: error, tone: .alert) }
+            if location.accessOff { OpenSettingsButton() }
         }
     }
 
     private func question(_ task: ScoutTask) -> some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
             Text(task.placeName).plugText(.label)
             Text(task.topic.title).plugText(.title3)
             Text("Closes at \(task.expiresAt, style: .time)").plugText(.bodySmall)
@@ -800,6 +811,7 @@ struct ScoutView: View {
             loaded = true
             if failed { notice = ""; failed = false }
         } catch {
+            AuthenticationModel.report(error)
             if current == revision && !Task.isCancelled { failed = true; notice = "Couldn’t refresh questions." }
         }
     }
@@ -813,6 +825,7 @@ struct ScoutView: View {
         defer { working = false }
         do { try await work() }
         catch let error as APIError {
+            AuthenticationModel.report(error)
             failed = true
             switch error.code {
             case "rate_limited": notice = "Too many tries. Wait, then try again."
@@ -840,8 +853,12 @@ struct ScoutView: View {
             get: { neighborAdult },
             set: { neighborAdult = $0; Task { await saveNeighbor() } })
         return PlugSection {
-            VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
-                if !neighborNotice.isEmpty { PlugNotice(message: neighborNotice, tone: .alert).accessibilityIdentifier("neighbor-notice") }
+            VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
+                if !neighborNotice.isEmpty {
+                    PlugNotice(message: neighborNotice, tone: .alert, actionTitle: neighborRetry == nil ? nil : "Try again",
+                               actionDisabled: neighborBusy) { Task { await neighborRetry?() } }
+                        .accessibilityIdentifier("neighbor-notice")
+                }
                 if !neighborLoaded && neighborNotice.isEmpty {
                     ProgressView().accessibilityLabel("Checking neighbor help")
                 } else {
@@ -863,6 +880,7 @@ struct ScoutView: View {
                             Button("Share my area") { location.useDeviceLocation() }
                                 .buttonStyle(PlugButtonStyle(kind: .outline)).disabled(location.isWorking)
                             if let error = location.errorMessage { PlugNotice(message: error, tone: .alert) }
+                            if location.accessOff { OpenSettingsButton() }
                         }
                     }
                     if neighborOn && !neighborWantsOn {
@@ -880,6 +898,8 @@ struct ScoutView: View {
 
     private func loadNeighbor() async {
         guard service.client.environment.neighborsEnabled else { return }
+        neighborNotice = ""
+        neighborRetry = nil
         do {
             let saved = try await service.getNeighborPreference()
             neighborOn = saved.helpRequests
@@ -888,9 +908,10 @@ struct ScoutView: View {
             neighborLoaded = true
             await refreshNeighborArea()
         } catch let error as APIError {
+            AuthenticationModel.report(error)
             if error.code == "not_found" || error.code == "forbidden" { neighborAvailable = false }
-            else { neighborNotice = Self.neighborMessage(error) }
-        } catch { neighborNotice = "Couldn’t connect. Please try again." }
+            else { neighborNotice = Self.neighborMessage(error); neighborRetry = loadNeighbor }
+        } catch { neighborNotice = "Couldn’t connect. Please try again."; neighborRetry = loadNeighbor }
     }
 
     /// While on, the area is re-sent when it is missing or over 24 h old. Silent: only a lost session is shown.
@@ -905,6 +926,8 @@ struct ScoutView: View {
             neighborAreaAt = saved.areaUpdatedAt
             NotificationCenter.default.post(name: NeighborAskAlerts.preferenceChanged, object: saved.helpRequests)
         } catch let error as APIError where error.code == "unauthenticated" {
+            AuthenticationModel.report(error)
+            neighborRetry = nil
             neighborNotice = Self.neighborMessage(error)
         } catch {}
     }
@@ -921,6 +944,7 @@ struct ScoutView: View {
         }
         neighborBusy = true
         neighborNotice = ""
+        neighborRetry = nil
         defer { neighborBusy = false }
         do {
             let saved = try await service.setNeighborPreference(update)
@@ -929,8 +953,14 @@ struct ScoutView: View {
             NotificationCenter.default.post(name: NeighborAskAlerts.preferenceChanged, object: saved.helpRequests)
             neighborWantsOn = false
             neighborAdult = false
-        } catch let error as APIError { neighborNotice = Self.neighborMessage(error)
-        } catch { neighborNotice = "Couldn’t connect. Please try again." }
+        } catch let error as APIError {
+            AuthenticationModel.report(error)
+            neighborNotice = Self.neighborMessage(error)
+            neighborRetry = { await saveNeighbor(off: off) }
+        } catch {
+            neighborNotice = "Couldn’t connect. Please try again."
+            neighborRetry = { await saveNeighbor(off: off) }
+        }
     }
 
     private static func neighborMessage(_ error: APIError) -> String {
@@ -956,4 +986,11 @@ struct ScoutView: View {
         } }
     }
 
+}
+
+/// Where this phone remembers one account's running check. Deleting the account removes it.
+enum LiveCheckRecovery {
+    static func key(for userId: String, in environment: AppEnvironment) -> String {
+        "live-check." + (environment.baseURL?.absoluteString ?? "") + "." + userId
+    }
 }

@@ -95,6 +95,8 @@ writeFileSync(join(outDir, "tokens.css"), cssLines.join("\n") + "\n");
 // and motion are generated alongside base type sizes; SwiftUI scales type dynamically.
 function swiftColorHex(hex, parts) {
   const dark = parts.reduce((node, part) => node?.[part], tokens.iosDark);
+  // ios.color replaces the shared light value on iOS only; the web keeps its own.
+  hex = parts.reduce((node, part) => node?.[part], tokens.ios.color) ?? hex;
   if (!/^#[0-9a-f]{6}$/i.test(dark)) throw new Error("Missing dark color " + parts.join("."));
   const clean = hex.replace("#", "");
   // Fully qualified: inside `enum Color { ... }` below, an unqualified `Color(...)`
@@ -123,11 +125,30 @@ for (const [step, value] of Object.entries(tokens.space)) {
 }
 swiftLines.push("    }");
 swiftLines.push("    enum Radius {");
-for (const [step, value] of Object.entries(tokens.radius)) {
+for (const [step, value] of Object.entries({ ...tokens.radius, ...tokens.ios.radius })) {
   swiftLines.push(`        static let ${step}: CGFloat = ${value}`);
 }
 for (const [name, ref] of Object.entries(aliases.radius)) {
   swiftLines.push(`        static let ${name}: CGFloat = ${ref}`);
+}
+swiftLines.push("    }");
+// The rest of the ios block is Swift only (ADR-016); the CSS half never reads it.
+swiftLines.push("    enum Glass {");
+for (const [name, value] of Object.entries(tokens.ios.glass)) {
+  swiftLines.push(`        static let ${name}: Double = ${value}`);
+}
+const lightDark = ([light, dark]) => `SwiftUI.Color(hex: "${light.slice(1)}", dark: "${dark.slice(1)}")`;
+swiftLines.push(`        static let tint = ${lightDark(tokens.ios.glassTint)}`);
+swiftLines.push(`        static let map = ${lightDark(tokens.ios.mapTint)}`);
+swiftLines.push("    }");
+swiftLines.push("    enum Light {");
+for (const [name, value] of Object.entries(tokens.ios.light)) {
+  swiftLines.push(`        static let ${name}: Double = ${value}`);
+}
+swiftLines.push("    }");
+swiftLines.push("    enum Scene {");
+for (const [name, pair] of Object.entries(tokens.ios.scene)) {
+  swiftLines.push(`        static let ${name} = ${lightDark(pair)}`);
 }
 swiftLines.push("    }");
 swiftLines.push("    enum Layout {");
@@ -141,7 +162,7 @@ swiftLines.push(`        static let display = "${tokens.type.family.display.spli
 swiftLines.push("    }");
 swiftLines.push("    enum TypeSize {");
 for (const [name, value] of typeEntries()) {
-  swiftLines.push(`        static let ${name}: CGFloat = ${value.size}`);
+  swiftLines.push(`        static let ${name}: CGFloat = ${tokens.ios.type[name] ?? value.size}`);
 }
 swiftLines.push("    }");
 swiftLines.push("    enum Motion {");

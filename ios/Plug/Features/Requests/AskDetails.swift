@@ -149,7 +149,7 @@ struct RequestDetails: View {
     private var status: String {
         switch request.status {
         case .expired: return "Ended at \(moment(request.expiresAt))"
-        case .canceled: return "You stopped asking"
+        case .canceled: return request.reservation == nil ? "You stopped asking" : "Canceled"
         case .blocked: return "Not sent"
         case .confirmed: return "Confirmed by the provider"
         case .completed: return "Completed"

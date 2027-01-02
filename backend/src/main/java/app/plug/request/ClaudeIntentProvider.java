@@ -3,6 +3,8 @@ package app.plug.request;
 import com.anthropic.client.AnthropicClient;
 import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import com.anthropic.core.JsonValue;
+import com.anthropic.errors.AnthropicIoException;
+import com.anthropic.errors.AnthropicServiceException;
 import com.anthropic.models.messages.CacheControlEphemeral;
 import com.anthropic.models.messages.JsonOutputFormat;
 import com.anthropic.models.messages.Message;
@@ -19,7 +21,7 @@ import java.util.Map;
 // Claude classifies the ask and extracts structure, nothing else (manual v4 §8.1 rule 12, §19A).
 // Its JSON is returned raw to IntentAdapter, which parses it strictly and range-checks every
 // field like a request body from the internet. The person's text and the model output are
-// never logged; any failure returns to the caller, which falls back to the built-in rules.
+// never logged; the adapter decides what each failure means.
 final class ClaudeIntentProvider implements IntentAdapter.Provider {
     private static final String INSTRUCTIONS = """
             You read one message sent to PLUG, a utility that answers two kinds of ask from real people.
@@ -53,17 +55,25 @@ final class ClaudeIntentProvider implements IntentAdapter.Provider {
             Allowed skill tags:
             """;
     private static final JsonOutputFormat.Schema SCHEMA = schema();
+    // The model's own refusal to read a message, as a complete answer: an ask is refused, a proposal gets no tags.
+    static final String DECLINED = """
+            {"ask_type":"unclear","skill_tags":[],"place_name":null,"budget_cents":null,"needed_by":null,
+            "max_distance_m":null,"service_label":null,"restricted":true}""";
 
     private final AnthropicClient client;
     private final String model;
     private final String system;
 
     ClaudeIntentProvider(String apiKey, String model, Duration timeout, SkillVocabulary vocabulary) {
+        this(apiKey, model, timeout, vocabulary, "https://api.anthropic.com");
+    }
+
+    ClaudeIntentProvider(String apiKey, String model, Duration timeout, SkillVocabulary vocabulary, String baseUrl) {
         StringBuilder tags = new StringBuilder(INSTRUCTIONS);
         vocabulary.all().forEach(skill -> tags.append(skill.tag()).append(" (").append(skill.display()).append(")\n"));
         this.system = tags.toString();
         // No SDK retries: the adapter's deadline is the whole budget, and the rules are the retry.
-        this.client = AnthropicOkHttpClient.builder().apiKey(apiKey).timeout(timeout).maxRetries(0).build();
+        this.client = AnthropicOkHttpClient.builder().baseUrl(baseUrl).apiKey(apiKey).timeout(timeout).maxRetries(0).build();
         this.model = model;
     }
 
@@ -82,13 +92,25 @@ final class ClaudeIntentProvider implements IntentAdapter.Provider {
                 .addUserMessage("Current time: " + now.atZone(zone) + " (time zone " + zone.getId() + ")\n"
                         + "<request>\n" + sanitizedText + "\n</request>")
                 .build();
-        Message message = client.messages().create(params);
+        try {
+            return answer(client.messages().create(params));
+        } catch (AnthropicServiceException refused) {
+            if (refused.statusCode() < 500) throw new IntentAdapter.HeldBack();
+            throw refused;
+        } catch (AnthropicIoException failed) {
+            // A timeout, as opposed to a connection that failed.
+            if (failed.getCause() instanceof java.io.InterruptedIOException) throw new IntentAdapter.HeldBack();
+            throw failed;
+        }
+    }
+
+    static String answer(Message message) {
         if (message.stopReason().map(StopReason.REFUSAL::equals).orElse(false)) {
-            return null;
+            return DECLINED;
         }
         StringBuilder json = new StringBuilder();
         message.content().forEach(block -> block.text().ifPresent(part -> json.append(part.text())));
-        return json.isEmpty() ? null : json.toString();
+        return json.toString();
     }
 
     private static JsonOutputFormat.Schema schema() {

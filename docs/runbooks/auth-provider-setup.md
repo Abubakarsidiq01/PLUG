@@ -131,6 +131,8 @@ and request limits. No automatic provider retry can accidentally send duplicate 
 2. Create an **iOS OAuth client** for bundle ID `com.abubakarsidiq01.plug.app101`.
 3. Create a **Web application OAuth client** for backend token audience. Copy its client ID
    into `PLUG_GOOGLE_SERVER_CLIENT_ID` in `secrets/auth.env`. No client secret belongs in iOS.
+   Optional: put the iOS client ID in `PLUG_GOOGLE_IOS_CLIENT_ID` in the same file. The server then
+   also refuses Google tokens that another client in the same Google project asked for.
 4. Create the ignored file `ios/Plug/Resources/Local.xcconfig`:
 
    ```xcconfig

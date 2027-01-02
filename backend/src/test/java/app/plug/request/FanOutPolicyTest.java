@@ -67,7 +67,7 @@ class FanOutPolicyTest extends FanOutSupport {
         var provider = providers(1).getFirst();
         jdbc.update("UPDATE consents SET version='2026-09-01' WHERE user_id=?", userId(provider));
         assertThat(contacted(routed(guest()))).isEmpty();
-        post(provider, "/v1/me/consent", "{\"version\":\"2026-12-28\"}").andExpect(status().isOk());
+        post(provider, "/v1/me/consent", "{\"version\":\"2026-12-29\"}").andExpect(status().isOk());
         assertThat(contacted(routed(guest()))).containsExactly(userId(provider));
     }
 
@@ -184,7 +184,7 @@ class FanOutPolicyTest extends FanOutSupport {
     private void seedDenseProviders(int size) {
         // Separate providers by about four metres, all within the travel radius.
         jdbc.update("INSERT INTO users(id,account_type) SELECT 'usr_density-' || n,'guest' FROM generate_series(0,?) n", size);
-        jdbc.update("INSERT INTO consents(user_id,version) SELECT 'usr_density-' || n,'2026-12-28' FROM generate_series(1,?) n", size);
+        jdbc.update("INSERT INTO consents(user_id,version) SELECT 'usr_density-' || n,'2026-12-29' FROM generate_series(1,?) n", size);
         jdbc.update("""
                 INSERT INTO provider_profiles(user_id,travel_radius_m,base_location,location_precision,time_zone,created_at,updated_at)
                 SELECT 'usr_density-' || n,4828,ST_SetSRID(ST_MakePoint(?,? + n * 0.000036),4326)::geography,
@@ -211,7 +211,7 @@ class FanOutPolicyTest extends FanOutSupport {
         }
         String id = seedRequest("usr_density-0", "submitted", START);
         var counted = new CountingJdbc();
-        assertThat(new MatchService(counted, CLOCK, true, "2026-12-28").notify(service.read(id))).isEqualTo(6);
+        assertThat(new MatchService(counted, CLOCK, true, "2026-12-29").notify(service.read(id))).isEqualTo(6);
         assertThat(contacted(id)).containsExactly("usr_density-95", "usr_density-96", "usr_density-97",
                 "usr_density-98", "usr_density-99", "usr_density-100");
         assertThat(jdbc.queryForObject("""
@@ -234,7 +234,7 @@ class FanOutPolicyTest extends FanOutSupport {
                 ('usr_density-3','weekdays',900,1020,1), ('usr_density-3','weekends',0,60,0)
                 """);
         String id = seedRequest("usr_density-0", "submitted", START);
-        new MatchService(jdbc, CLOCK, true, "2026-12-28").notify(service.read(id));
+        new MatchService(jdbc, CLOCK, true, "2026-12-29").notify(service.read(id));
         assertThat(contacted(id)).containsExactly("usr_density-3", "usr_density-4");
     }
 
@@ -246,7 +246,7 @@ class FanOutPolicyTest extends FanOutSupport {
         String id = seedRequest("usr_density-0", "submitted", START);
         var request = service.read(id);
         var counted = new CountingJdbc();
-        var matcher = new MatchService(counted, CLOCK, true, "2026-12-28");
+        var matcher = new MatchService(counted, CLOCK, true, "2026-12-29");
         boolean benchmark = "YES".equals(System.getenv("PLUG_MATCH_BENCHMARK"));
         for (int trial = 0; trial < (benchmark ? 6 : 1); trial++) {
             counted.statements = 0;
@@ -346,7 +346,7 @@ class FanOutPolicyTest extends FanOutSupport {
         var first = service.read(seedRequest(owner, "submitted", START));
         var second = service.read(seedRequest(owner, "submitted", START));
         var ready = new CyclicBarrier(2);
-        var matcher = new MatchService(jdbc, CLOCK, true, "2026-12-28");
+        var matcher = new MatchService(jdbc, CLOCK, true, "2026-12-29");
         var transaction = new TransactionTemplate(transactions);
         try (var pool = Executors.newFixedThreadPool(2)) {
             var results = List.of(first, second).stream().map(request -> pool.submit(() -> {

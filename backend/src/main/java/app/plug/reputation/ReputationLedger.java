@@ -48,6 +48,9 @@ public class ReputationLedger {
     public ReputationV2.Profile refresh(String provider, String cause) {
         lock(provider);
         var customers = new HashSet<String>();
+        // A deleted provider earns no more history, and the customer's own call must still succeed.
+        if (!jdbc.queryForList("SELECT 1 FROM provider_profiles WHERE user_id=? AND retired_at IS NOT NULL", provider).isEmpty())
+            return null;
         var standings = jdbc.queryForList("SELECT standing FROM provider_profiles WHERE user_id=?", String.class, provider);
         if (standings.isEmpty()) throw ApiException.notFound("Provider profile not found.");
         double standing = "active".equals(standings.getFirst()) ? 100 : 0;

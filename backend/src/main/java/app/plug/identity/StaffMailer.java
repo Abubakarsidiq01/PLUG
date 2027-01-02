@@ -26,6 +26,21 @@ interface StaffMailer {
     // so with dependency_unavailable instead of storing something nobody will receive.
     boolean isAvailable();
 
+    // Why a message was not accepted, as a fixed category that is safe to log.
+    final class Undelivered extends IllegalStateException {
+        private static final long serialVersionUID = 1L;
+        private final String reason;
+
+        Undelivered(String reason, Throwable cause) {
+            super("Staff mail was not delivered: " + reason + ".", cause);
+            this.reason = reason;
+        }
+
+        String reason() {
+            return reason;
+        }
+    }
+
     // The default, including staging until a sender is configured.
     final class None implements StaffMailer {
         @Override
@@ -88,30 +103,37 @@ interface StaffMailer {
         private final String apiKey;
         private final String from;
 
+        private final URI endpoint;
+
         Resend(String apiKey, String from) {
+            this(apiKey, from, ENDPOINT);
+        }
+
+        Resend(String apiKey, String from, URI endpoint) {
             if (apiKey == null || apiKey.isBlank() || from == null || !from.contains("@")) {
                 throw new IllegalStateException("plug.staff.mail-delivery=resend needs plug.staff.resend-api-key and plug.staff.mail-from.");
             }
             this.apiKey = apiKey;
             this.from = from;
+            this.endpoint = endpoint;
         }
 
         @Override
         public void send(String to, String subject, String text) {
             try (var call = ExternalCall.start(observations, ExternalCall.Operation.STAFF_MAIL)) {
                 String body = json.writeValueAsString(Map.of("from", from, "to", List.of(to), "subject", subject, "text", text));
-                HttpResponse<Void> response = http.send(HttpRequest.newBuilder(ENDPOINT).timeout(Duration.ofSeconds(10))
+                HttpResponse<Void> response = http.send(HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(10))
                         .header("Authorization", "Bearer " + apiKey).header("Content-Type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.discarding());
                 if (response.statusCode() / 100 != 2) {
-                    throw new IllegalStateException("Resend refused the message with status " + response.statusCode() + ".");
+                    throw new Undelivered("refused_" + response.statusCode(), null);
                 }
                 call.success();
             } catch (IOException exception) {
-                throw new IllegalStateException("Resend could not be reached.", exception);
+                throw new Undelivered("unreachable", exception);
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
-                throw new IllegalStateException("Interrupted while sending mail.", exception);
+                throw new Undelivered("interrupted", exception);
             }
         }
 

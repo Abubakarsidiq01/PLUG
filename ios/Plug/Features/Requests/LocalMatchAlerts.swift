@@ -79,6 +79,13 @@ final class UserDefaultsAlertStateStore: LocalAlertStateStoring {
     func saveAlertTimestamps(_ dates: [Date], for userId: String) {
         defaults.set(dates.map(\.timeIntervalSince1970), forKey: sentPrefix + userId)
     }
+
+    /// For a deleted account: its alert history and its mute setting.
+    func erase(for userId: String) {
+        for key in [seenPrefix + userId, sentPrefix + userId, LocalMatchAlertCoordinator.muteKey(for: userId)] {
+            defaults.removeObject(forKey: key)
+        }
+    }
 }
 
 @MainActor
@@ -109,7 +116,7 @@ final class LocalMatchAlertCoordinator {
         poster.registerCategory(Self.categoryIdentifier)
     }
 
-    static func muteKey(for userId: String) -> String {
+    nonisolated static func muteKey(for userId: String) -> String {
         "plug.localMatchAlerts.muted." + userId
     }
 

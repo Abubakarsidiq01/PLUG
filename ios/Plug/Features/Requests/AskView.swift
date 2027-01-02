@@ -28,8 +28,10 @@ struct AskView: View {
     @State var toast: String?
     @State var cancellation: ServiceRequest?
     @Environment(\.dismiss) var dismiss
+    /// A booking or an earlier ask opened from Activity, in its own sheet without the ask box.
     let showingBooking: Bool
     @State var ratingActive = false
+    @State var homeScrolled = false
     enum OfferOrder: String, CaseIterable { case soonest = "Soonest first", suggested = "For you", price = "Lowest price", distance = "Closest" }
     @Environment(\.dynamicTypeSize) var typeSize
     @ScaledMetric(relativeTo: .body) var clearGlyph: CGFloat = PlugTokens.Layout.iconSmall
@@ -42,10 +44,13 @@ struct AskView: View {
     /// Opens the Places tab on Home's search area.
     let onSeeAllPlaces: (RequestLocationModel) -> Void
     let onProviderChange: (ProviderProfile) -> Void
+    /// Leaves a reopened ask for Home's ask box.
+    let onAskAgain: (String) -> Void
 
     init(model: RequestModel, provider: ProviderProfile?, service: RequestServing,
          showingBooking: Bool = false, isGuest: Bool = false,
          onSeeAllPlaces: @escaping (RequestLocationModel) -> Void = { _ in },
+         onAskAgain: @escaping (String) -> Void = { _ in },
          onProviderChange: @escaping (ProviderProfile) -> Void) {
         self.onSeeAllPlaces = onSeeAllPlaces
         self.model = model
@@ -53,6 +58,7 @@ struct AskView: View {
         self.provider = provider
         self.isGuest = isGuest
         self.onProviderChange = onProviderChange
+        self.onAskAgain = onAskAgain
         self.service = service
         _location = StateObject(wrappedValue: RequestLocationModel(userId: (service as? RequestService)?.userId))
     }
@@ -78,7 +84,7 @@ struct AskView: View {
         Group {
             if showingBooking {
                 NavigationStack {
-                    answerScreen.modifier(FlatToolbarButton(label: "Close", showsTitle: true, placement: .topBarLeading) { dismiss() })
+                    answerScreen.modifier(FlatToolbarButton(label: "Close", showsTitle: true, placement: .topBarLeading, plate: overMap) { dismiss() })
                 }
             } else {
                 askNavigation
@@ -88,6 +94,18 @@ struct AskView: View {
             guard model.pendingSubmit, !showingBooking else { return }
             model.pendingSubmit = false
             ask()
+        }
+        .sheet(item: $liveSelection, onDismiss: {
+            if pendingAsk != nil { sendPendingAsk() }
+            else if model.hasAsk { Task { await model.refresh() } }
+        }) { selection in
+            if let live = service as? RequestService {
+                NavigationStack {
+                    LiveChecksView(service: live, location: location, selection: selection,
+                                   onOther: showingBooking || model.hasActiveAsk ? nil : { pendingAsk = $0; liveSelection = nil })
+                        .modifier(FlatToolbarButton(label: "Close", showsTitle: true, placement: .topBarLeading) { liveSelection = nil })
+                }
+            }
         }
         .alert(cancellation?.status == .confirmed ? "Cancel this booking?" : "Withdraw this request?",
                isPresented: Binding(get: { cancellation != nil }, set: { if !$0 { cancellation = nil } }),
@@ -113,6 +131,12 @@ struct AskView: View {
             }
             .onChange(of: shouldAnnounceAskSent) { _, sent in
                 if sent { toast = "Ask sent" }
+            }
+            .onChange(of: model.openAnswer, initial: true) { _, open in
+                if open { path = [.answer]; model.openAnswer = false }
+            }
+            .onChange(of: model.notice, initial: true) { _, notice in
+                if let notice { toast = notice; model.notice = nil }
             }
             .onChange(of: model.askId) { _, id in
                 if id != nil, path.isEmpty { path = [.answer] }
@@ -161,20 +185,6 @@ struct AskView: View {
             }
         }
         .tint(PlugTokens.Color.ink900)
-        .sheet(item: $liveSelection, onDismiss: {
-            if pendingAsk != nil { sendPendingAsk() }
-            else if model.hasAsk { Task { await model.refresh() } }
-        }) { selection in
-            if let live = service as? RequestService {
-                NavigationStack {
-                    LiveChecksView(service: live, location: location, selection: selection,
-                                   onOther: model.hasActiveAsk ? nil : { pendingAsk = $0; liveSelection = nil })
-                        .toolbar {
-                            ToolbarItem(placement: .topBarLeading) { Button("Close") { liveSelection = nil } }
-                        }
-                }
-            }
-        }
         .sheet(isPresented: $showArea) {
             SearchAreaSheet(location: location)
         }
@@ -183,7 +193,6 @@ struct AskView: View {
         }
         // Active means the Ask tab is on screen; attached to the stack, not a page in it.
         .task {
-            if model.openAnswer { path = [.answer]; model.openAnswer = false }
             location.startFollowingIfAuthorized()
         }
         .task {
@@ -211,31 +220,22 @@ struct AskView: View {
     var home: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
+                homeTop
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
-                    masthead
-                    homeTitle
-                    if !stillAsking { composer }
                     failure
+                    if model.hasActiveAsk { resumeCard }
+                    discovery
                 }
-                if model.hasActiveAsk { resumeCard }
-                discovery
+                .padding(.horizontal, PlugTokens.Space.s6)
+                .frame(maxWidth: PlugTokens.Layout.measure, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, PlugTokens.Space.s6)
             .padding(.bottom, PlugTokens.Space.s8)
-            .frame(maxWidth: PlugTokens.Layout.measure, alignment: .leading)
-            .frame(maxWidth: .infinity)
             .foregroundStyle(PlugTokens.Color.ink900)
         }
         .scrollDismissesKeyboard(.interactively)
         .background(PlugTokens.Color.paper)
-        .overlay(alignment: .top) {
-            GeometryReader { proxy in
-                PlugTokens.Color.paper
-                    .frame(height: proxy.safeAreaInsets.top)
-                    .offset(y: -proxy.safeAreaInsets.top)
-            }
-            .allowsHitTesting(false)
-        }
+        .plugStatusStrip(hero: mapArea != nil, scrolled: homeScrolled)
         .plugToast($toast)
         .onDisappear { textFocused = false }
         .toolbar(.hidden, for: .navigationBar)
@@ -247,27 +247,60 @@ struct AskView: View {
         }
     }
 
-    /// PLUG on cream, with the search area beside it, or under it when large text does not fit.
+    /// The area Home already holds, for the map behind the ask panel. Without one, and at
+    /// accessibility sizes, the page stays plain paper.
+    var mapArea: RequestLocation? {
+        typeSize.isAccessibilitySize || location.isStale() ? nil : location.location
+    }
+
+    /// The answer page has a map under its bar.
+    var overMap: Bool { heroArea != nil && !typeSize.isAccessibilitySize }
+
+    /// The masthead and the ask panel, over the map when there is an area.
+    var homeTop: some View {
+        // Notes and errors under the field use quieter inks, so the panel is solid while they show.
+        PlugHero(area: mapArea, solid: !stillAsking && (showsComposerNotes || voice.message != nil),
+                 clearance: PlugTokens.Space.s12 * 2) {
+            masthead
+        } panel: {
+            homeTitle
+            if !stillAsking { composer }
+        }
+        .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY < -PlugTokens.Space.s2 } action: { homeScrolled = $0 }
+    }
+
+    /// PLUG and the search area beside it, or under it when large text does not fit.
     /// A running request keeps the area it was sent with, so the button is not offered then.
     var masthead: some View {
         Group {
             if stillAsking {
-                PlugLogotype(size: 32)
+                logotype
             } else {
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
-                        PlugLogotype(size: 32)
-                        Spacer(minLength: PlugTokens.Space.s2)
+                    HStack(alignment: .center, spacing: PlugTokens.Space.s2) {
+                        logotype
+                        Spacer(minLength: 0)
                         areaChip(lines: 1)
                     }
                     VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
-                        PlugLogotype(size: 32)
+                        logotype
                         areaChip(lines: 3)
                     }
                 }
             }
         }
-        .padding(.top, PlugTokens.Space.s1)
+        .padding(.top, PlugTokens.Space.s2)
+    }
+
+    @ViewBuilder private var logotype: some View {
+        let mark = PlugLogotype(size: 32)
+        if mapArea == nil {
+            mark
+        } else {
+            mark.padding(.horizontal, PlugTokens.Space.s4)
+                .frame(minHeight: PlugTokens.Space.s12)
+                .plugGlass()
+        }
     }
 
     var areaLabel: String {
@@ -280,8 +313,9 @@ struct AskView: View {
 
     private func areaChip(lines: Int) -> some View {
         let shape = RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous)
+        let overMap = mapArea != nil
         return Button { showArea = true } label: {
-            HStack(spacing: PlugTokens.Space.s2) {
+            let words = HStack(spacing: PlugTokens.Space.s2) {
                 Image(systemName: "location.fill").font(.caption)
                     .foregroundStyle(PlugTokens.Color.brandGreen).accessibilityHidden(true)
                 Text(areaLabel).plugText(.label).fontWeight(.medium)
@@ -290,15 +324,20 @@ struct AskView: View {
                     .lineLimit(lines)
                     .fixedSize(horizontal: lines == 1, vertical: true)
                 Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
-                    .foregroundStyle(PlugTokens.Color.ink600).accessibilityHidden(true)
+                    .foregroundStyle(overMap ? PlugTokens.Color.ink900 : PlugTokens.Color.ink600).accessibilityHidden(true)
             }
-            .padding(.horizontal, PlugTokens.Space.s3)
+            .padding(.horizontal, PlugTokens.Space.s4)
             .padding(.vertical, PlugTokens.Space.s1)
-            .frame(minHeight: PlugTokens.minTouchTarget - 6)
-            .background(PlugTokens.Color.sunk, in: shape)
-            .overlay(shape.strokeBorder(PlugTokens.Color.ruleControl, lineWidth: PlugShape.rule))
-            .frame(minHeight: PlugTokens.minTouchTarget)
-            .contentShape(Rectangle())
+            .frame(minHeight: PlugTokens.Space.s12)
+            Group {
+                if overMap {
+                    words.plugGlass()
+                } else {
+                    words.background(PlugTokens.Color.sunk, in: shape)
+                        .overlay(shape.strokeBorder(PlugTokens.Color.ruleControl, lineWidth: PlugShape.rule))
+                }
+            }
+            .contentShape(shape)
         }
         .buttonStyle(PlugPressStyle())
         .disabled(sending)

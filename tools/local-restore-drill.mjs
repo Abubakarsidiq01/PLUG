@@ -14,7 +14,7 @@ try {
   execFileSync('./backend/dev', ['bootJar'], { stdio: 'inherit' });
   const source = await database();
   await start(source);
-  const guest = () => api('auth/guest', null, { consent_version: '2026-12-28' });
+  const guest = () => api('auth/guest', null, { consent_version: '2026-12-29' });
   const session = await guest();
   const request = await api('requests', session.access_token, {
     text: 'Barber under $35 in 24 hours', location: { latitude: 47, longitude: -101, precision: 'coarse' },

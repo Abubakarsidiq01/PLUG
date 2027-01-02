@@ -57,7 +57,7 @@ public class NeighborFanOut implements RoutedRequestHook {
         var owners = db.queryForList("""
                 SELECT r.user_id, u.account_type FROM requests r JOIN users u ON u.id=r.user_id
                 WHERE r.id=? AND u.status='active'
-                  AND NOT EXISTS (SELECT 1 FROM provider_profiles pp WHERE pp.user_id=u.id AND pp.standing='suspended')
+                  AND NOT EXISTS (SELECT 1 FROM suspended_people s WHERE s.user_id=u.id)
                 """, id);
         if (owners.isEmpty() || "guest".equals(owners.getFirst().get("account_type"))) return;
         String asker = (String) owners.getFirst().get("user_id");
@@ -77,7 +77,7 @@ public class NeighborFanOut implements RoutedRequestHook {
                   AND ST_DWithin(p.area, ST_SetSRID(ST_MakePoint(?,?),4326)::geography, ?)
                   AND u.status='active' AND u.account_type <> 'guest' AND u.created_at<=? AND p.user_id<>?
                   AND EXISTS (SELECT 1 FROM identities i WHERE i.user_id=p.user_id AND i.provider='phone')
-                  AND NOT EXISTS (SELECT 1 FROM provider_profiles pp WHERE pp.user_id=p.user_id AND pp.standing='suspended')
+                  AND NOT EXISTS (SELECT 1 FROM suspended_people s WHERE s.user_id=p.user_id)
                   AND NOT EXISTS (SELECT 1 FROM live_blocks b WHERE (b.blocker=? AND b.blocked=p.user_id) OR (b.blocker=p.user_id AND b.blocked=?))
                 ORDER BY p.user_id LIMIT 200 FOR UPDATE OF p
                 """, String.class, Timestamp.from(now.minus(STALE_AFTER)), lon, lat, RADIUS_M,

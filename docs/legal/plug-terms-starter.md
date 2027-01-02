@@ -1,6 +1,6 @@
 # Terms of Service - private-test starter draft
 
-Prepared September 30, 2026; terms and privacy updated December 28, 2026. Not a public-launch agreement; the current app consent version is 2026-12-28.
+Prepared September 30, 2026; terms and privacy updated December 29, 2026. Not a public-launch agreement; the current app consent version is 2026-12-29.
 
 Generated from `web/src/content/legal-starter.json`; edit that shared source and regenerate this review copy.
 
@@ -14,7 +14,7 @@ You must be 18 or older to use PLUG. You confirm your own age; PLUG does not ver
 
 ## 3. What the test service does
 
-Current testing covers Google and guest access, account sessions, consent records, and limited interface/API testing. Apple sign-in and real SMS delivery are deferred. Booking, supplier outreach, purchases, payments, Scout contributions and AI fulfillment are not currently offered. A successful API response or a prototype screen is not a reservation, order, supplier acceptance or promise of availability.
+Current testing covers Google and guest access, account sessions, consent records, and limited interface/API testing. Apple sign-in and real SMS delivery are deferred. Some features are switched off in some test versions: requests, bookings, chat, ratings, push notifications, neighbor help and Scout answers. If a feature is off, you cannot use it. PLUG takes no payments. A request, an offer or a prototype screen is not a booking. A booking is made only when PLUG shows it as confirmed.
 
 ## 4. Test access and accounts
 
@@ -42,7 +42,7 @@ This is development software. Features may be interrupted, changed or withdrawn,
 
 ## 10. Suspension, ending use and deletion
 
-You may stop using PLUG at any time. Access may be restricted to protect the service, investigate misuse or meet legal obligations. Where appropriate and lawful, we will explain the restriction and provide a way to contact us. Signing out or uninstalling does not delete server records. Contact privacy@plugapp.com for an account or deletion request. The current internal deletion action revokes sessions and marks the account deleted; it is not full erasure, and no in-app deletion screen is available yet. Mandatory privacy rights continue after access ends.
+You may stop using PLUG at any time. Access may be restricted to protect the service, investigate misuse or meet legal obligations. Where appropriate and lawful, we will explain the restriction and provide a way to contact us. Signing out or uninstalling does not delete server records. Deleting your account in Settings signs you out and cancels your open requests and bookings; the other person sees that. Your history is hidden and locked for 30 days, in case of a safety report or a valid legal request. Then we erase it. You can’t get a deleted account back. The Privacy Policy lists what stays longer. Contact privacy@plugapp.com if you cannot delete your account in the app. Mandatory privacy rights continue after access ends.
 
 ## 11. Warranty disclaimer
 

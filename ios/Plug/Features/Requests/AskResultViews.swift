@@ -68,7 +68,7 @@ func money(_ cents: Int, _ currency: String) -> String {
 struct ResultHeadline: View {
     let value: String
     let label: ServiceOffer.TruthLabel
-    var size: CGFloat = 42
+    var size: CGFloat = PlugTokens.TypeSize.hero
     var color: Color = PlugTokens.Color.ink900
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -78,7 +78,7 @@ struct ResultHeadline: View {
             stacked
         } else {
             ViewThatFits(in: .horizontal) {
-                HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
+                HStack(alignment: .center, spacing: PlugTokens.Space.s2) {
                     title.fixedSize(horizontal: true, vertical: false)
                     Spacer(minLength: 0)
                     TruthBadge(label: label, large: true).accessibilityLabel(label.title)
@@ -88,7 +88,7 @@ struct ResultHeadline: View {
         }
     }
     private var stacked: some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
             title.fixedSize(horizontal: false, vertical: true)
             TruthBadge(label: label, large: true).accessibilityLabel(label.title)
         }
@@ -139,7 +139,7 @@ struct WebAnswerCard: View {
     let answer: WebAnswer
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: PlugShape.tile, style: .continuous)
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
             HStack {
                 TruthBadge(label: .notVerified)
                 Spacer(minLength: 0)

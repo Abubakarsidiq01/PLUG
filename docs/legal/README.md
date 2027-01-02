@@ -12,8 +12,8 @@ insurance coverage or professional legal review has been invented.
 The canonical starter copy is `web/src/content/legal-starter.json`. The web routes
 render it directly. Markdown copies are generated with
 `uv run --no-project python tools/render-legal-starter.py`. They are clearly
-labeled drafts, updated December 28, 2026. App consent version 2026-12-28 records
-the 18+ confirmation and acceptance of the Terms shown in the app; the privacy change is shown as information; it does not
+labeled drafts, updated December 29, 2026. App consent version 2026-12-29 records
+the 18+ confirmation, the account deletion terms and acceptance of the Terms shown in the app; the privacy change is shown as information; it does not
 mean these drafts have had legal review. These are starter materials, not a public-release approval or
 a promise that lawsuits cannot occur. Enforceability depends on the law, facts,
 notice, assent and actual practices. Obtain jurisdiction-specific legal review

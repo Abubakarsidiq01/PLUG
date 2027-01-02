@@ -17,10 +17,9 @@ struct CalendarEventFile: Transferable {
         .suggestedFileName("plug-booking.ics")
     }
 
-    private var icsString: String {
+    var icsString: String {
         let now = Self.icsDate(Date())
         let start = Self.icsDate(offer.availableAt)
-        let end = Self.icsDate(offer.availableAt.addingTimeInterval(3600))
         let summary = Self.escape("\(offer.serviceName) — \(name)")
         let description = Self.escape("Booking reference: \(reservation.bookingRef)\nPrice: \(money(offer.priceCents, offer.currency))")
         var lines = [
@@ -31,10 +30,13 @@ struct CalendarEventFile: Transferable {
             "UID:\(reservation.reservationId)@plug.app",
             "DTSTAMP:\(now)",
             "DTSTART:\(start)",
-            "DTEND:\(end)",
             "SUMMARY:\(summary)",
             "DESCRIPTION:\(description)"
         ]
+        // Without the provider's own estimate the event has no end, never an invented one.
+        if let minutes = offer.estimatedDurationM {
+            lines.append("DTEND:\(Self.icsDate(offer.availableAt.addingTimeInterval(TimeInterval(minutes * 60))))")
+        }
         if let address = offer.place?.address {
             lines.append("LOCATION:\(Self.escape(address))")
         }
@@ -76,12 +78,23 @@ struct BookingOutcomeCard: View {
     let requestId: String
     let service: RequestService
     let availableAt: Date
+    var onOutcome: (BookingOutcome) -> Void = { _ in }
     @State private var outcome: BookingOutcome?
     @State private var busy = false
     @State private var error: String?
+    @State private var loadFailed = false
+    @State private var attempt = 0
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        Group {
+        // A stack stays in the layout while empty, so the loading task still runs.
+        VStack(alignment: .leading, spacing: 0) {
+            if loadFailed, outcome == nil {
+                PlugNotice(message: "Unable to connect. Try again when you are online.", tone: .alert, actionTitle: "Try again") {
+                    attempt += 1
+                }
+                .accessibilityIdentifier("booking-outcome-error")
+            }
             if let outcome, outcome.state != .scheduled {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s2) {
                     Text(heading(outcome)).plugText(.title3).foregroundStyle(PlugTokens.Color.ink900)
@@ -105,9 +118,24 @@ struct BookingOutcomeCard: View {
                 .accessibilityIdentifier("booking-outcome")
             }
         }
-        .task(id: requestId) {
-            guard availableAt <= Date() else { return }
-            outcome = try? await service.outcome(requestId)
+        .task(id: "\(requestId)-\(availableAt.timeIntervalSince1970)-\(phase == .active)-\(attempt)") {
+            guard phase == .active else { return }
+            let wait = availableAt.timeIntervalSinceNow
+            if wait > 0 { do { try await Task.sleep(for: .seconds(wait)) } catch { return } }
+            await load()
+        }
+    }
+
+    private func load() async {
+        do {
+            let latest = try await service.outcome(requestId)
+            // An answer being sent is newer than this read.
+            guard !Task.isCancelled, !busy else { return }
+            outcome = latest
+            if let latest { onOutcome(latest) }
+            loadFailed = false
+        } catch {
+            if !Task.isCancelled { loadFailed = true }
         }
     }
 
@@ -142,7 +170,9 @@ struct BookingOutcomeCard: View {
         error = nil
         defer { busy = false }
         do {
-            outcome = try await service.submitOutcome(requestId, response: choice)
+            let saved = try await service.submitOutcome(requestId, response: choice)
+            outcome = saved
+            onOutcome(saved)
         } catch {
             self.error = "Couldn't save your response. Refresh and try again."
         }

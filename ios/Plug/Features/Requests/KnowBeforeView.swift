@@ -190,6 +190,7 @@ struct KnowBeforeSheet: View {
                 }
                 if directoryFailed {
                     Button("Retry PLUG places") { Task { await loadDirectory() } }
+                        .buttonStyle(PlugButtonStyle(kind: .secondary))
                 }
                 if !trimmedQuery.isEmpty { typedPlace }
                 if trimmedQuery.isEmpty || !nearbyMatches.isEmpty { nearby }
@@ -229,7 +230,7 @@ struct KnowBeforeSheet: View {
         NavigationLink {
             LiveChecksView(service: service, location: location)
         } label: {
-            HStack(spacing: PlugTokens.Space.s3) {
+            HStack(spacing: PlugTokens.Space.s4) {
                 SymbolTile(name: "arrow.left.arrow.right")
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
                     Text("Compare places").plugText(.title3)
@@ -241,7 +242,7 @@ struct KnowBeforeSheet: View {
                 chevron
             }
             .multilineTextAlignment(.leading)
-            .padding(.vertical, PlugTokens.Space.s3)
+            .padding(.vertical, PlugTokens.Space.s4)
             .frame(minHeight: PlugTokens.minTouchTarget)
             .contentShape(Rectangle())
         }
@@ -255,7 +256,7 @@ struct KnowBeforeSheet: View {
             NavigationLink {
                 ScoutView(service: service, location: location)
             } label: {
-                HStack(spacing: PlugTokens.Space.s3) {
+                HStack(spacing: PlugTokens.Space.s4) {
                     SymbolTile(name: "location.circle")
                     VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
                         Text("Answer questions nearby").plugText(.title3)
@@ -267,7 +268,7 @@ struct KnowBeforeSheet: View {
                     chevron
                 }
                 .multilineTextAlignment(.leading)
-                .padding(.vertical, PlugTokens.Space.s3)
+                .padding(.vertical, PlugTokens.Space.s4)
                 .frame(minHeight: PlugTokens.minTouchTarget)
                 .contentShape(Rectangle())
             }
@@ -306,7 +307,7 @@ struct KnowBeforeSheet: View {
 
     private var searchField: some View {
         let shape = RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous)
-        return HStack(spacing: PlugTokens.Space.s3) {
+        return HStack(spacing: PlugTokens.Space.s4) {
             Image(systemName: "magnifyingglass").foregroundStyle(PlugTokens.Color.ink600).accessibilityHidden(true)
             ZStack(alignment: .leading) {
                 if query.isEmpty {
@@ -345,7 +346,7 @@ struct KnowBeforeSheet: View {
     /// The plain fallback: the name exactly as typed, for when Apple Maps has no match.
     private var typedPlace: some View {
         Button { selectedItem = nil; place = trimmedQuery } label: {
-            HStack(spacing: PlugTokens.Space.s3) {
+            HStack(spacing: PlugTokens.Space.s4) {
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
                     Text("Ask about \u{201C}\(trimmedQuery)\u{201D}").plugText(.title3)
                         .fixedSize(horizontal: false, vertical: true)
@@ -422,7 +423,7 @@ struct KnowBeforeSheet: View {
 
     /// Only request a device fix after an explicit tap.
     @ViewBuilder private var locationPrompt: some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
             if location.isWorking {
                 caption("Finding places near you\u{2026}")
             } else {
@@ -432,7 +433,9 @@ struct KnowBeforeSheet: View {
                 } else {
                     caption("To browse nearby places, share your approximate location with Apple Maps.")
                 }
-                if !location.accessOff {
+                if location.accessOff {
+                    OpenSettingsButton()
+                } else {
                     Button("Show places near me") { location.useDeviceLocation() }
                         .buttonStyle(PlugButtonStyle(kind: .secondary, fullWidth: false))
                         .accessibilityIdentifier("kbg-use-location")
@@ -452,7 +455,7 @@ struct NearbyPlaceRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
+            HStack(alignment: .center, spacing: PlugTokens.Space.s4) {
                 SymbolTile(name: PlaceKind.resolve(item.name, category: item.category).rawValue)
                 VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
                     Text(item.name).plugText(.title2).fixedSize(horizontal: false, vertical: true)
@@ -472,6 +475,17 @@ struct NearbyPlaceRow: View {
         }
         .buttonStyle(PlugPressStyle())
         .foregroundStyle(PlugTokens.Color.ink900)
+    }
+}
+
+/// iOS asks for location once, so after a No only Settings can turn it on.
+struct OpenSettingsButton: View {
+    @Environment(\.openURL) private var openURL
+    var body: some View {
+        Button("Open Settings") {
+            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+        }
+        .buttonStyle(PlugButtonStyle(kind: .secondary, fullWidth: false))
     }
 }
 
@@ -533,7 +547,7 @@ struct KnowBeforeQuestion: View {
             }
             QuestionPreview(question: question, empty: customOnly ? "Type a question to preview it." : "Choose one above to see your question.")
                 .accessibilityIdentifier("kbg-preview")
-            VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+            VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
                 caption(KnowBeforeCopy.howItWorks)
                 caption(KnowBeforeCopy.location)
             }
@@ -551,7 +565,7 @@ struct KnowBeforeQuestion: View {
     /// The button stays in view above the navigation bar while the page scrolls, with why it is off
     /// beside it below the accessibility text sizes.
     private var sendBar: some View {
-        VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+        VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
             if !holdInPage, let hold { caption(hold) }
             Button { if let question { onSend(question) } } label: { Text("Ask people nearby") }
                 .buttonStyle(PlugButtonStyle(kind: .primary))
@@ -559,8 +573,8 @@ struct KnowBeforeQuestion: View {
                 .accessibilityIdentifier("kbg-send")
         }
         .padding(.horizontal, PlugTokens.Space.s6)
-        .padding(.top, PlugTokens.Space.s3)
-        .padding(.bottom, keyboardOpen ? PlugTokens.Space.s3 : max(PlugTokens.Space.s3, barReserve))
+        .padding(.top, PlugTokens.Space.s4)
+        .padding(.bottom, keyboardOpen ? PlugTokens.Space.s4 : max(PlugTokens.Space.s4, barReserve))
         .frame(maxWidth: PlugTokens.Layout.measure)
         .frame(maxWidth: .infinity)
         .background(PlugTokens.Color.paper)
@@ -599,7 +613,7 @@ struct ExampleAskSheet: View {
                         .foregroundStyle(PlugTokens.Color.ink600)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                VStack(spacing: PlugTokens.Space.s3) {
+                VStack(spacing: PlugTokens.Space.s4) {
                     ForEach(Array(asks.enumerated()), id: \.offset) { index, ask in
                         ChoiceRow(title: ask, selected: text == ask) { text = ask }
                             .accessibilityIdentifier("example-ask-\(index)")
@@ -607,7 +621,7 @@ struct ExampleAskSheet: View {
                 }
                 AskTextBox(text: $text, limit: 500, placeholder: "Tell us what you need\u{2026}",
                            focus: $focused, label: "Your ask", id: "example-ask-text")
-                VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+                VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
                     Button { if let ready { onSend(ready); dismiss() } } label: { Text("Ask people nearby") }
                         .buttonStyle(PlugButtonStyle(kind: .primary))
                         .disabled(ready == nil)
@@ -639,7 +653,7 @@ private struct ChoiceRow: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: PlugShape.control, style: .continuous)
         Button(action: action) {
-            HStack(alignment: .center, spacing: PlugTokens.Space.s3) {
+            HStack(alignment: .center, spacing: PlugTokens.Space.s4) {
                 Text(title).plugText(.body).multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)

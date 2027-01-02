@@ -1,0 +1,12 @@
+# Allowlist for backend/Dockerfile, which builds from the repository root. Everything else, including
+# .env.local and secrets/, stays out of the build context.
+**
+!backend/gradlew
+!backend/settings.gradle
+!backend/build.gradle
+!backend/gradle
+!backend/config
+!backend/src
+!contracts/skills.yaml
+!contracts/messages/grammar.v1.json
+!contracts/messages/templates.v1.json

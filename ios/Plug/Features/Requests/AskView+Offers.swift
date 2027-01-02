@@ -25,12 +25,6 @@ extension AskView {
 
     @ViewBuilder func offerList(_ request: ServiceRequest) -> some View {
         if !model.offers.isEmpty {
-            VStack(alignment: .leading, spacing: PlugTokens.Space.s1) {
-                Text(offersTitle(request))
-                Text("Within \(distance(request.constraints.maxDistanceM))")
-            }
-            .font(.subheadline).foregroundStyle(PlugTokens.Color.ink600)
-            .accessibilityElement(children: .combine)
             if model.offers.contains(where: { $0.place != nil }) {
                 SearchAreaMap(location: request.constraints.location, radius: request.constraints.maxDistanceM,
                               offers: model.offers, onSelect: { selectedOffer = $0 })
@@ -40,7 +34,7 @@ extension AskView {
             let sortLayout = typeSize >= .xxxLarge ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
             sortLayout {
                 Text("\(model.offers.count) \(model.offers.count == 1 ? "offer" : "offers")")
-                    .plugText(.title2)
+                    .plugText(.hero).accessibilityAddTraits(.isHeader)
                 if model.offers.count > 1 {
                     if typeSize < .xxxLarge { Spacer() }
                     if model.offers.count > 2 {
@@ -53,17 +47,24 @@ extension AskView {
                             ForEach(OfferOrder.allCases, id: \.self) { order in Text(order.rawValue).tag(order) }
                         }
                     } label: {
-                        Label(offerOrder.rawValue, systemImage: "arrow.up.arrow.down").font(.headline)
+                        Label(offerOrder.rawValue, systemImage: "arrow.up.arrow.down").plugText(.action)
                             .foregroundStyle(PlugTokens.Color.brandGreen).frame(minHeight: 44)
                     }
                     .accessibilityIdentifier("offers-sort")
                 }
             }
+            if request.nextAction == .waitForOffers {
+                caption(OfferDetailView.collectingLine).accessibilityIdentifier("offers-collecting")
+            }
+            // While replies are still coming in, the progress box above shows the same time.
+            if request.status == .ranked, request.nextAction != .waitForOffers {
+                caption("Open until \(moment(request.expiresAt))").accessibilityIdentifier("offers-open-until")
+            }
             VStack(alignment: .leading, spacing: 0) {
                 PlugDivider()
                 ForEach(Array(orderedOffers.enumerated()), id: \.element.id) { index, offer in
                     VStack(spacing: 0) {
-                        offerRow(offer).padding(.vertical, PlugTokens.Space.s3)
+                        offerRow(offer).padding(.vertical, PlugTokens.Space.s4)
                         PlugDivider()
                     }
                     .plugArrival(index)
@@ -82,7 +83,7 @@ extension AskView {
     /// An offer as a row between hairlines: the name in the serif, and the price, larger, opposite.
     func offerRow(_ offer: ServiceOffer) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
-            : AnyLayout(HStackLayout(spacing: PlugTokens.Space.s3))
+            : AnyLayout(HStackLayout(spacing: PlugTokens.Space.s4))
         return PlaceAnswerClock(deadline: offer.expiresAt) { now in
         let expired = offer.expiresAt <= now
         // Expired rows use ink600 (no opacity) so contrast stays at or above 4.5:1.
@@ -101,12 +102,12 @@ extension AskView {
                     }
                     let facts = [moment(offer.availableAt), distance(offer.distanceM)] + [scoreText(offer.providerScore)].compactMap { $0 }
                     Text(facts.joined(separator: " · "))
-                        .font(.subheadline).foregroundStyle(main)
+                        .plugText(.bodySmall).foregroundStyle(main)
                         .accessibilityLabel(facts.joined(separator: ", "))
                     TruthBadge(label: offer.truthLabel, isOffer: true)
                     if let budget = model.request?.constraints.budgetCents, offer.priceCents > budget {
                         Text("+\(money(offer.priceCents - budget, offer.currency)) over budget")
-                            .font(.caption.weight(.semibold))
+                            .plugText(.caption).fontWeight(.semibold)
                             .foregroundStyle(PlugTokens.Color.alert600)
                             .accessibilityIdentifier("offer-above-budget")
                     }
@@ -141,7 +142,7 @@ extension AskView {
         if place.status == .asking {
             EmptyView()
         } else if let answer = place.currentAnswer(at: now) {
-            VStack(alignment: .leading, spacing: PlugTokens.Space.s3) {
+            VStack(alignment: .leading, spacing: PlugTokens.Space.s4) {
                 Text(place.liveContext?.topic.title ?? place.text).plugText(.title3)
                 ResultHeadline(value: answer.value, label: answer.truthLabel)
                 Text(answer.summary).plugText(.body).foregroundStyle(PlugTokens.Color.ink900)
@@ -153,20 +154,25 @@ extension AskView {
             let expired = place.status == .answered && (place.answer?.expiresAt ?? .distantFuture) <= now
             let hasReplies = place.progress.answered > 0
             let canInvite = (service as? RequestService)?.client.environment.liveChecksEnabled == true
-            let noScoutsNearby = place.progress.notified == 0 && place.liveContext == nil && !hasReplies && !expired
-            let message = place.liveContext?.places.count == 0 ? "Add a neighborhood or landmark to identify the branch."
+            let nobodyAsked = place.nobodyAsked && !expired
+            let message = place.liveContext?.places.count == 0
+                ? (showingBooking ? "Start a new ask from Home with a neighborhood or landmark."
+                   : "Add a neighborhood or landmark to identify the branch.")
                 : (place.liveContext?.places.count ?? 0) > 1 ? "Choose a branch to see current answers."
-                : expired ? "The last answer expired. Ask again for a fresh check."
+                : expired ? (showingBooking ? "The last answer expired. Start a new ask from Home."
+                             : "The last answer expired. Ask again for a fresh check.")
+                : nobodyAsked ? "PLUG didn't ask anyone about this place."
                 : place.liveContext != nil && canInvite ? "You can ask people nearby to check."
                 : place.liveContext != nil ? "Try checking this place again later."
                 : place.progress.answered > 0 ? "The replies didn’t establish a current answer."
-                : noScoutsNearby ? "No one nearby was available to check this place right now."
                 : "No one nearby could check this time."
             let ambiguous = place.liveContext.map { $0.places.count != 1 } ?? false
-            let fallback = hasReplies || place.liveContext != nil ? "No current answer" : noScoutsNearby ? "No one nearby to ask right now" : "No replies yet"
+            let fallback = nobodyAsked ? "Not known"
+                : hasReplies || place.liveContext != nil ? "No current answer" : showingBooking ? "No replies" : "No replies yet"
             PlugNotice(title: ambiguous ? "Which location?" : expired ? "Answer expired" : fallback,
                        unknown: true, subject: place.placeName, message: message,
-                       detail: place.liveContext != nil ? "No one has been contacted for this ask."
+                       detail: nobodyAsked && !ambiguous ? (place.liveContext != nil && canInvite ? "You can ask people nearby to check." : nil)
+                           : place.liveContext != nil ? "No one has been contacted for this ask."
                            : "\(place.progress.notified) notified, \(place.progress.answered) answered")
                 .accessibilityIdentifier("request-unknown")
             if let web = place.webAnswer, web.canDisplay(at: now) { WebAnswerCard(answer: web) }
@@ -190,7 +196,22 @@ extension AskView {
     }
 
     @ViewBuilder var actions: some View {
-        if let request = model.request, request.status.canCancel {
+        if model.askExpired {
+            Button("Ask again") {
+                if showingBooking {
+                    dismiss()
+                    onAskAgain(model.askedText)
+                } else {
+                    model.askAgain(model.askedText)
+                    showValidation = false
+                    textFocused = true
+                }
+            }
+            .buttonStyle(FlowActionStyle(primary: true))
+            // Only Home clears its ask here, which waits for a running read.
+            .disabled(!showingBooking && model.isWorking)
+            .accessibilityIdentifier("ask-again")
+        } else if let request = model.request, request.status.canCancel, !(showingBooking && model.notVerified) {
             cancelButton(request)
                 .buttonStyle(FlowActionStyle(destructive: true))
                 .accessibilityIdentifier("request-cancel")
@@ -238,8 +259,8 @@ extension AskView {
         if let message = model.errorMessage {
             PlugNotice(message: message,
                        tone: .alert,
-                       actionTitle: model.hasAsk ? "Retry update" : nil,
-                       actionDisabled: model.isWorking || !model.canRetry) { Task { await model.refresh() } }
+                       actionTitle: model.hasAsk || model.askId != nil ? "Retry update" : nil,
+                       actionDisabled: model.isWorking || !model.canRefresh) { Task { await model.refresh() } }
                 .accessibilityIdentifier("request-error")
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)))
         }

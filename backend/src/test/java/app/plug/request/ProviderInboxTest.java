@@ -89,7 +89,7 @@ class ProviderInboxTest {
     JsonNode guest() throws Exception {
         JsonNode session = mapper.readTree(mvc.perform(MockMvcRequestBuilders.post("/v1/auth/guest")
                 .with(r -> { r.setRemoteAddr(UUID.randomUUID().toString()); return r; })
-                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-28\"}"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"consent_version\":\"2026-12-29\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         users.add(session.at("/account/user_id").asText());
         jdbc.update("UPDATE users SET account_type='phone' WHERE id=?", session.at("/account/user_id").asText());
@@ -402,6 +402,42 @@ class ProviderInboxTest {
         for (int n = 0; n < 30; n++) inbox(provider).andExpect(status().isOk());
         var limited = inbox(provider).andExpect(status().isTooManyRequests()).andExpect(header().exists("Retry-After"));
         assertThat(json(limited).at("/error/code").asText()).isEqualTo("rate_limited");
+    }
+
+    /// A booking of this provider's with its job at this time; returns the match.
+    private String seedBooking(String owner, String provider, String status, Instant notifiedAt, Instant job) {
+        String requestId = seedRequest(owner, status, notifiedAt);
+        String offerId = "off_" + UUID.randomUUID();
+        jdbc.update("INSERT INTO request_offers(id,request_id,provider_id,service_name,price_cents,currency,available_at,expires_at,"
+                + "observed_at,truth_label,source,distance_m) VALUES(?,?,?,'Haircut',3000,'USD',?,?,?,'confirmed','portal',500)",
+                offerId, requestId, provider, Timestamp.from(job), Timestamp.from(job.plus(Duration.ofMinutes(15))), Timestamp.from(notifiedAt));
+        jdbc.update("INSERT INTO request_reservations(id,request_id,offer_id,provider_id,status,booking_ref,confirm_by,created_at,confirmed_at)"
+                + " VALUES(?,?,?,?,'confirmed','ABCD',?,?,?)", "rsv_" + UUID.randomUUID(), requestId, offerId, provider,
+                Timestamp.from(notifiedAt.plus(Duration.ofMinutes(20))), Timestamp.from(notifiedAt), Timestamp.from(notifiedAt));
+        String match = seedMatch(requestId, provider, notifiedAt, 900);
+        jdbc.update("UPDATE request_matches SET replied_at=? WHERE match_id=?", Timestamp.from(notifiedAt), match);
+        return match;
+    }
+
+    @Test void aBookingStaysInTheInboxUntilSevenDaysAfterTheJobAndSurvivesNewerMatches() throws Exception {
+        var provider = guest();
+        provide(provider, FAR);
+        String me = userId(provider);
+        String owner = userId(guest());
+        Instant eightDaysAgo = START.minus(Duration.ofDays(8));
+        String today = seedBooking(owner, me, "confirmed", eightDaysAgo, START);
+        String completed = seedBooking(owner, me, "completed", eightDaysAgo, START.minus(Duration.ofDays(7)).plusSeconds(1));
+        seedBooking(owner, me, "confirmed", eightDaysAgo, START.minus(Duration.ofDays(7)));
+        String blocked = seedBooking(owner, me, "confirmed", eightDaysAgo, START);
+        jdbc.update("UPDATE request_matches SET safety_closed=true WHERE match_id=?", blocked);
+        assertThat(inboxOk(provider).get("items").findValuesAsText("match_id")).containsExactly(today, completed);
+
+        for (int n = 0; n < 50; n++) {
+            seedMatch(seedRequest(owner, "expired", START), me, START.minus(Duration.ofMinutes(10 + n)), 900);
+        }
+        String open = seedMatch(seedRequest(owner, "awaiting_responses", START), me, START.minus(Duration.ofMinutes(1)), 900);
+        var items = inboxOk(provider).get("items").findValuesAsText("match_id");
+        assertThat(items).hasSize(50).startsWith(open, today, completed);
     }
 
     // ---- 5. device registration ----------------------------------------------------------

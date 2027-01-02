@@ -39,4 +39,34 @@ class RateLimitTest {
             }
         }
     }
+
+    private static int post(RequestLimitsFilter filter, String path, int bytes) throws Exception {
+        var request = new MockHttpServletRequest("POST", path);
+        request.setRemoteAddr("203.0.113.9");
+        request.setContent(new byte[bytes]);
+        var response = new MockHttpServletResponse();
+        filter.doFilter(request, response, new MockFilterChain());
+        return response.getStatus();
+    }
+
+    @Test
+    void signInsAreLimitedPerNetworkAndNeverUseUpTheRefreshBudget() throws Exception {
+        var filter = new RequestLimitsFilter(2, RateWindow.MINUTE);
+        String[] signIns = {"/v1/auth/google", "/v1/auth/apple", "/v1/staff/invites/accept"};
+        for (int i = 0; i < 30; i++) assertEquals(200, post(filter, signIns[i % 3], 2));
+        for (String path : signIns) assertEquals(429, post(filter, path, 2));
+        for (int i = 0; i < 300; i++) assertEquals(200, post(filter, "/v1/auth/refresh", 2));
+        assertEquals(429, post(filter, "/v1/auth/refresh", 2));
+    }
+
+    @Test
+    void everyAuthAndStaffRouteCapsItsBody() throws Exception {
+        var filter = new RequestLimitsFilter(2, RateWindow.MINUTE);
+        for (String path : new String[] {"/v1/auth/google", "/v1/auth/apple", "/v1/auth/refresh", "/v1/auth/guest",
+                "/v1/auth/phone/start", "/v1/auth/phone/verify", "/v1/auth/logout", "/v1/staff/login",
+                "/v1/staff/login/verify", "/v1/staff/invites/accept"}) {
+            assertEquals(200, post(filter, path, 16_384), path);
+            assertEquals(413, post(filter, path, 16_385), path);
+        }
+    }
 }

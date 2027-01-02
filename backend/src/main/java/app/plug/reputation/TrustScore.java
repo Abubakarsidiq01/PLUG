@@ -68,8 +68,8 @@ public class TrustScore {
                 SELECT pp.user_id, pp.standing, COALESCE(pp.standing_changed_at, pp.created_at) AS since,
                        -- The last recompute (every event runs one), else the profile's creation: stable across reads.
                        COALESCE(max(ps.updated_at), pp.created_at) AS updated_at,
-                       -- Confirmed bookings with a known outcome: completed jobs and penalized no-shows.
-                       count(v.id) FILTER (WHERE v.status = 'confirmed' AND (r.status = 'completed' OR v.no_show_penalized)) AS decided,
+                       -- Confirmed bookings with a known outcome: completed jobs.
+                       count(v.id) FILTER (WHERE v.status = 'confirmed' AND r.status = 'completed') AS decided,
                        count(v.id) FILTER (WHERE v.status = 'confirmed' AND r.status = 'completed') AS completed
                   FROM provider_profiles pp
                   LEFT JOIN request_reservations v ON v.provider_id = pp.user_id
@@ -115,11 +115,11 @@ public class TrustScore {
     }
 
     /// Recomputes and stores a provider's score; a change is logged with its cause. Does nothing for
-    /// a seed offer's missing provider or a provider without a profile.
+    /// a seed offer's missing provider, a provider without a profile or one whose account was deleted.
     public void recompute(String provider, String cause) {
         if (provider == null) return;
         // The score row is the per-provider lock, so concurrent events log one change each, in order.
-        if (jdbc.update("INSERT INTO provider_scores(user_id) SELECT user_id FROM provider_profiles WHERE user_id=?"
+        if (jdbc.update("INSERT INTO provider_scores(user_id) SELECT user_id FROM provider_profiles WHERE user_id=? AND retired_at IS NULL"
                 + " ON CONFLICT (user_id) DO UPDATE SET user_id=EXCLUDED.user_id", provider) == 0) return;
         Score s = compute(provider);
         Breakdown b = s.breakdown();

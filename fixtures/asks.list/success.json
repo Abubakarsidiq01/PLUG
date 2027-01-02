@@ -1,0 +1,26 @@
+{
+  "items": [
+    {
+      "ask_id": "ask_01JF0A7N0004",
+      "ask_type": null,
+      "text": "Something for Saturday",
+      "state": "draft",
+      "created_at": "2026-10-01T20:00:00Z"
+    },
+    {
+      "ask_id": "ask_01JF0A7N0003",
+      "ask_type": "service_request",
+      "text": "Barber under $35 in 30 minutes",
+      "state": "ranked",
+      "created_at": "2026-10-01T19:58:00Z"
+    },
+    {
+      "ask_id": "ask_01JF0A7N0002",
+      "ask_type": "place_question",
+      "text": "How long is the line at Walmart on Ben White?",
+      "state": "unknown",
+      "created_at": "2026-10-01T19:55:00Z"
+    }
+  ],
+  "next_cursor": "ask_01JF0A7N0002"
+}

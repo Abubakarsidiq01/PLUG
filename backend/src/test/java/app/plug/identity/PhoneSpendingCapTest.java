@@ -36,6 +36,17 @@ class PhoneSpendingCapTest {
     private Instant now = Instant.parse("2026-12-28T12:00:00Z");
 
     @Test
+    void anAddressOverItsOwnLimitCannotUseUpAnotherPersonsNumber() {
+        var limiter = new FixedWindowLimiter(100);
+        var limits = new OtpRateLimiter(audit, limiter);
+        for (int i = 0; i < 20; i++) limits.checkStart("someone" + i, ADDRESS);
+        for (int i = 0; i < 6; i++) {
+            assertThrows(ApiException.class, () -> limits.checkStart("victim", ADDRESS));
+        }
+        limits.checkStart("victim", "203.0.113.0/24");
+    }
+
+    @Test
     void theDailyCapStopsTheSendAndIsAudited() {
         var phones = service(PhoneDelivery.TWILIO, 2, 200, new FixedWindowLimiter(100));
         phones.start(number(1), ADDRESS);
@@ -168,7 +179,7 @@ class PhoneSpendingCapTest {
     }
 
     private static IdentitySettings settings(PhoneDelivery delivery, int daily, int monthly) {
-        return new IdentitySettings(true, "2026-12-28", "identity-test-pepper-value-not-used-anywhere-real",
+        return new IdentitySettings(true, "2026-12-29", "identity-test-pepper-value-not-used-anywhere-real",
                 Duration.ofMinutes(15), Duration.ofDays(30), Duration.ofDays(7), Duration.ofMinutes(10), 5,
                 "app.test", "https://appleid.apple.com", "https://appleid.apple.com/auth/keys", delivery, daily, monthly);
     }

@@ -9,6 +9,18 @@ final class RequestTests: XCTestCase {
 
     override func tearDown() { TestTransport.handler = nil; super.tearDown() }
 
+    func testHomeMapReceivesOnlyARoundedCentre() {
+        let center = PlugMapHero.center(of: RequestLocation(latitude: 32.52849, longitude: -92.71451, precision: .coarse))
+        XCTAssertEqual(center.latitude, 32.53, accuracy: 0.000_001)
+        XCTAssertEqual(center.longitude, -92.71, accuracy: 0.000_001)
+    }
+
+    func testStreetSkyBands() {
+        XCTAssertEqual([4, 5, 9, 10, 16, 17].map(PlugStreetScene.sky(hour:)),
+                       [PlugTokens.Scene.skyEvening, PlugTokens.Scene.skyMorning, PlugTokens.Scene.skyMorning,
+                        PlugTokens.Scene.skyDay, PlugTokens.Scene.skyDay, PlugTokens.Scene.skyEvening])
+    }
+
     func testSessionListAndRemoteSignOut() async throws {
         let service = try await liveService()
         let row = #"{"session_id":"ses_remote","created_at":"2026-12-01T00:00:00Z","last_used_at":"2026-12-02T00:00:00Z","expires_at":"2026-12-31T00:00:00Z","current":false}"#
@@ -466,6 +478,25 @@ final class RequestTests: XCTestCase {
         }
     }
 
+    func testAskAgainFillsAnEmptyBoxAndNeverADraftOrARunningAsk() async throws {
+        let service = StubRequests()
+        let submitted = try resource("requests.get", "submitted")
+        service.onCreate = { _, _ in submitted }
+        let model = RequestModel(service: service)
+        model.askAgain("Fix my sink")
+        XCTAssertEqual(model.text, "Fix my sink")
+        XCTAssertFalse(model.pendingSubmit)
+        XCTAssertFalse(model.hasAsk)
+        model.askAgain("Walk my dog")
+        XCTAssertEqual(model.text, "Fix my sink")
+        XCTAssertNil(model.notice)
+        await model.submit(location: location)
+        XCTAssertTrue(model.hasActiveAsk)
+        model.askAgain("Walk my dog")
+        XCTAssertEqual(model.notice, "Your ask is running. You can ask again when it ends.")
+        XCTAssertTrue(model.hasActiveAsk)
+    }
+
     func testPlacesResendAfterLostResponseKeepsItsKey() async {
         let service = StubRequests()
         var keys: [String] = []
@@ -622,7 +653,7 @@ final class RequestTests: XCTestCase {
         XCTAssertFalse(model.canRetry)
         XCTAssertEqual(model.retryAfter, start.addingTimeInterval(30))
         model.text = "Another draft"
-        XCTAssertTrue(model.errorMessage?.contains("Try again at") == true)
+        XCTAssertEqual(model.errorMessage, "PLUG couldn't take this right now. Nothing was sent. Try again later.")
         model.text = "Barber"
         await model.submit(location: location)
         XCTAssertEqual(keys.count, 1)
@@ -1282,6 +1313,7 @@ final class RequestTests: XCTestCase {
         var completed = try object("requests.get", "confirmed")
         completed["status"] = "completed"
         let completedList = CustomerBookingList(items: [CustomerBooking(request: try decode(completed), offer: offer)])
+        XCTAssertTrue(completedList.items[0].opensInDetail, "A completed booking can still be rated")
         XCTAssertNoThrow(try completedList.validated(scope: .past))
         XCTAssertThrowsError(try completedList.validated())
         XCTAssertThrowsError(try completedList.validated(scope: .canceled))
@@ -1293,6 +1325,7 @@ final class RequestTests: XCTestCase {
             reservation["status"] = outcome
             canceled["reservation"] = reservation
             let stopped = CustomerBookingList(items: [CustomerBooking(request: try decode(canceled), offer: offer)])
+            XCTAssertFalse(stopped.items[0].opensInDetail)
             XCTAssertNoThrow(try stopped.validated(scope: .canceled))
             XCTAssertThrowsError(try stopped.validated(scope: .past))
             XCTAssertThrowsError(try stopped.validated())
@@ -1300,6 +1333,8 @@ final class RequestTests: XCTestCase {
             for reason in ["not_confirmed", "no_offers", "no_coverage"] {
                 expired["no_result_reason"] = reason
                 let past = CustomerBookingList(items: [CustomerBooking(request: try decode(expired), offer: offer)])
+                XCTAssertFalse(past.items[0].opensInDetail)
+                XCTAssertTrue(RequestModel(service: StubRequests(), booking: past.items[0]).canAskAgain)
                 if outcome == "canceled" || reason == "no_coverage" {
                     XCTAssertThrowsError(try past.validated(scope: .past))
                 } else {
@@ -1424,6 +1459,335 @@ final class RequestTests: XCTestCase {
         await refresh.value
         XCTAssertFalse(bookingModel.isWorking)
         XCTAssertEqual(bookingModel.request?.status, .confirmed)
+    }
+
+    /// Three canceled bookings pause choosing for days; asking and reading must go on.
+    func testALimitOnChoosingPausesOnlyChoosing() async throws {
+        let service = StubRequests()
+        let ranked = try resource("requests.get", "success")
+        let list = try PlugJSON.decoder.decode(ServiceOfferList.self, from: fixture("requests.offers", "sms-and-app"))
+        service.onCreate = { _, _ in ranked }
+        service.onGet = { _ in ranked }
+        service.onOffers = { _ in list }
+        var choices = 0
+        service.onSelect = { _, _, _ in
+            choices += 1
+            throw APIError(status: 429, body: Data(#"{"error":{"code":"rate_limited","message":"x","retry_after_seconds":259200}}"#.utf8), requestID: nil)
+        }
+        var now = Date()
+        let model = RequestModel(service: service, now: { now })
+        model.setActive(false)
+        model.text = "Barber"
+        await model.submit(location: location)
+        let offer = try XCTUnwrap(model.offers.first { $0.source != .seed })
+        await model.select(offer)
+        await model.select(offer)
+        XCTAssertEqual(choices, 1)
+        XCTAssertEqual(model.choosePause, "Too many requests. Try again at \(moment(now.addingTimeInterval(259_200), includeTimeZone: true)).")
+        XCTAssertNil(model.retryAfter)
+        XCTAssertTrue(model.canRetry, "A new ask is not a new booking")
+        now.addTimeInterval(259_201)
+        XCTAssertNil(model.choosePause)
+    }
+
+    func testChoosingDuringABackgroundRefreshIsSent() async throws {
+        let service = StubRequests()
+        let ranked = try resource("requests.get", "success")
+        let pending = try resource("requests.get", "reservation-pending")
+        let offers = try PlugJSON.decoder.decode(ServiceOfferList.self, from: fixture("requests.offers", "sms-and-app"))
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        var reading = false
+        service.onCreate = { _, _ in ranked }
+        service.onOffers = { _ in offers }
+        service.onGet = { _ in reading = true; for await _ in gate { break }; return ranked }
+        service.onSelect = { _, _, _ in pending }
+        let model = RequestModel(service: service)
+        model.setActive(false)
+        model.text = "Barber"
+        await model.submit(location: location)
+        let refresh = Task { await model.refresh() }
+        while !reading { await Task.yield() }
+        XCTAssertFalse(model.isSending)
+        await model.select(offers.offers[0])
+        XCTAssertEqual(model.request?.status, .userSelected)
+        release.finish()
+        await refresh.value
+        XCTAssertEqual(model.request?.status, .userSelected, "The late read must not undo the choice")
+        XCTAssertFalse(model.isWorking)
+    }
+
+    func testACompletedBookingKeepsItsOffer() async throws {
+        let service = StubRequests()
+        var json = try object("requests.get", "confirmed")
+        let confirmed = try decode(json)
+        json["status"] = "completed"
+        let completed = try decode(json)
+        let chosen = try XCTUnwrap(confirmed.reservation?.offerId)
+        let offers = try PlugJSON.decoder.decode(ServiceOfferList.self, from: fixture("requests.offers", "sms-and-app")).offers
+        let offer = try XCTUnwrap(offers.first { $0.offerId == chosen })
+        service.onGet = { _ in completed }
+        let model = RequestModel(service: service, booking: CustomerBooking(request: confirmed, offer: offer))
+        await model.refresh()
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(model.request?.status, .completed)
+        XCTAssertEqual(model.offers, [offer])
+        XCTAssertFalse(model.canCancel)
+    }
+
+    func testTheStartEndsTheTimeToConfirm() throws {
+        let reservation = try XCTUnwrap(resource("requests.get", "reservation-pending").reservation)
+        let early = reservation.confirmBy.addingTimeInterval(-60)
+        XCTAssertEqual(reservation.deadline(startsAt: early), early)
+        XCTAssertEqual(reservation.deadline(startsAt: reservation.confirmBy.addingTimeInterval(60)), reservation.confirmBy)
+        XCTAssertEqual(reservation.deadline(startsAt: nil), reservation.confirmBy)
+        var offer = try XCTUnwrap(offerList().offers.first)
+        offer.estimatedDurationM = nil
+        XCTAssertFalse(CalendarEventFile(reservation: reservation, offer: offer, name: "A").icsString.contains("DTEND"))
+        offer.estimatedDurationM = 45
+        XCTAssertTrue(CalendarEventFile(reservation: reservation, offer: offer, name: "A").icsString.contains("DTEND"))
+    }
+
+    func testBookingMessageLimitCountsTheTrimmedText() {
+        XCTAssertTrue(BookingCoordinationCard.canSend(" " + String(repeating: "a", count: 500) + "\n"))
+        XCTAssertFalse(BookingCoordinationCard.canSend(String(repeating: "a", count: 501)))
+        XCTAssertFalse(BookingCoordinationCard.canSend("  \n"))
+    }
+
+    func testRefusedSessionsAndTermsReachTheSignInFlow() async throws {
+        var posted = 0
+        let observer = NotificationCenter.default.addObserver(forName: AuthenticationModel.sessionDoubted, object: nil, queue: nil) { _ in posted += 1 }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let service = try await liveService()
+        for (status, body, expected) in [
+            (401, #"{"error":{"code":"unauthenticated","message":"x"}}"#, 1),
+            (403, #"{"error":{"code":"forbidden","message":"x","request_id":"req_x","details":[{"field":"consent","code":"consent_required"}]}}"#, 2),
+            (403, #"{"error":{"code":"forbidden","message":"x"}}"#, 2)] {
+            TestTransport.handler = { request in
+                (try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: status, httpVersion: nil,
+                                               headerFields: ["Content-Type": "application/json"])), Data(body.utf8))
+            }
+            _ = try? await service.get("req_test")
+            XCTAssertEqual(posted, expected)
+        }
+    }
+
+    /// A daily limit on sending can last hours. It must not freeze the ask already on screen.
+    func testALimitOnSendingPausesOnlySending() async throws {
+        let service = StubRequests()
+        let draft = try resource("requests.get", "draft")
+        let submitted = try resource("requests.get", "submitted")
+        func limited(_ seconds: Int) -> APIError {
+            APIError(status: 429, body: Data(#"{"error":{"code":"rate_limited","message":"x","retry_after_seconds":\#(seconds)}}"#.utf8), requestID: nil)
+        }
+        var answers = 0
+        var reads = 0
+        var readLimited = false
+        service.onCreate = { _, _ in draft }
+        service.onAnswer = { _, _, _, _ in answers += 1; throw limited(90_000) }
+        service.onGet = { _ in reads += 1; if readLimited { throw limited(60) }; return submitted }
+        let start = Date()
+        var now = start
+        var sleeps: [Int] = []
+        let model = RequestModel(service: service, now: { now }, sleep: { seconds in
+            sleeps.append(seconds)
+            try await Task.sleep(for: .seconds(600))
+        })
+        model.text = "Something"
+        await model.submit(location: location)
+        let choice = try XCTUnwrap(draft.clarification?.options.first?.value)
+        await model.answer(choice)
+        XCTAssertFalse(model.canRetry)
+        XCTAssertTrue(model.canRefresh)
+
+        // Reading goes on, by hand and by itself; the sending limit and its message stay.
+        await model.refresh()
+        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(model.request?.status, .submitted)
+        XCTAssertEqual(model.retryAfter, start.addingTimeInterval(90_000))
+        XCTAssertEqual(model.errorMessage, "PLUG couldn't take this right now. Nothing was sent. Try again later.")
+        let poll = try XCTUnwrap(submitted.pollAfterSeconds)
+        for _ in 0..<100 where !sleeps.contains(poll) { await Task.yield() }
+        XCTAssertTrue(sleeps.contains(poll))
+        await model.answer(choice)
+        XCTAssertEqual(answers, 1)
+
+        // The server's own limit on reading still stops reading, and does not shorten the other one.
+        readLimited = true
+        await model.refresh()
+        XCTAssertFalse(model.canRefresh)
+        XCTAssertEqual(model.retryAfter, start.addingTimeInterval(90_000))
+        await model.refresh()
+        XCTAssertEqual(reads, 2)
+        for _ in 0..<100 where !sleeps.contains(60) { await Task.yield() }
+        XCTAssertTrue(sleeps.contains(60))
+        now = start.addingTimeInterval(60)
+        readLimited = false
+        await model.refresh()
+        XCTAssertEqual(reads, 3)
+        XCTAssertFalse(model.canRetry)
+    }
+
+    func testALimitOnReadingShowsItsRealTime() async throws {
+        let service = StubRequests()
+        let submitted = try resource("requests.get", "submitted")
+        service.onCreate = { _, _ in submitted }
+        service.onGet = { _ in
+            throw APIError(status: 429, body: Data(#"{"error":{"code":"rate_limited","message":"x","retry_after_seconds":172800}}"#.utf8), requestID: nil)
+        }
+        let start = Date()
+        let model = RequestModel(service: service, now: { start }, sleep: { _ in try await Task.sleep(for: .seconds(600)) })
+        model.setActive(false)
+        model.text = "Barber"
+        await model.submit(location: location)
+        await model.refresh()
+        XCTAssertEqual(model.errorMessage, "Too many requests. Try again at \(moment(start.addingTimeInterval(172_800), includeTimeZone: true)).")
+    }
+
+    func testAConfirmedBookingIsCheckedUntilTheServerEndsIt() async throws {
+        let service = StubRequests()
+        let confirmed = try resource("requests.get", "confirmed")
+        var json = try object("requests.get", "canceled")
+        json["request_id"] = confirmed.requestId
+        let ended = try decode(json)
+        let offers = try PlugJSON.decoder.decode(ServiceOfferList.self, from: fixture("requests.offers", "sms-and-app")).offers
+        let offer = try XCTUnwrap(offers.first { $0.offerId == confirmed.reservation?.offerId })
+        var current = confirmed
+        service.onGet = { _ in current }
+        var sleeps: [Int] = []
+        let model = RequestModel(service: service, booking: CustomerBooking(request: confirmed, offer: offer), sleep: { seconds in
+            sleeps.append(seconds)
+            try await Task.sleep(for: .seconds(600))
+        })
+        await model.refresh()
+        for _ in 0..<100 where sleeps.isEmpty { await Task.yield() }
+        XCTAssertEqual(sleeps, [RequestModel.bookingPollSeconds])
+        XCTAssertFalse(model.bookingEnded)
+        service.onGet = { _ in throw URLError(.notConnectedToInternet) }
+        await model.refresh()
+        XCTAssertFalse(model.bookingEnded, "A failed check says nothing about the booking")
+        current = ended
+        service.onGet = { _ in current }
+        await model.refresh()
+        XCTAssertTrue(model.bookingEnded)
+
+        // Hidden pages stop checking, and the person's own cancellation is not news to them.
+        sleeps = []
+        service.onGet = { _ in confirmed }
+        service.onCancel = { _ in ended }
+        let own = RequestModel(service: service, booking: CustomerBooking(request: confirmed, offer: offer), sleep: { sleeps.append($0) })
+        own.setActive(false)
+        await own.refresh()
+        await own.cancel()
+        XCTAssertEqual(own.request?.status, .canceled)
+        XCTAssertFalse(own.bookingEnded)
+        XCTAssertTrue(sleeps.isEmpty)
+    }
+
+    func testOnlyAnUnsentPlaceQuestionSaysNobodyWasAsked() throws {
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture("asks.get", "answered")) as? [String: Any])
+        var place = try XCTUnwrap(json["place_question"] as? [String: Any])
+        place["answer"] = nil
+        for (status, notified, expected) in [("unknown", 0, true), ("unknown", 4, false), ("asking", 0, false)] {
+            place["status"] = status
+            place["progress"] = ["answered": 0, "notified": notified, "opened": 0]
+            json["place_question"] = place
+            let ask = try PlugJSON.decoder.decode(AskResult.self, from: JSONSerialization.data(withJSONObject: json))
+            XCTAssertEqual(ask.placeQuestion?.nobodyAsked, expected, "\(status), \(notified)")
+        }
+    }
+
+    func testReportAndBlockHideOnlyWhenTheServerHasNone() async throws {
+        XCTAssertTrue(RequestService.safetyEnabled)
+        let service = try await liveService()
+        for (status, body, expected) in [
+            (200, #"{"blocked":false,"revision":1}"#, true),
+            (404, #"{"error":{"code":"not_found","message":"x"}}"#, false),
+            (500, #"{"error":{"code":"internal_error","message":"x"}}"#, true)] {
+            TestTransport.handler = { request in
+                (try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: status, httpVersion: nil,
+                                               headerFields: ["Content-Type": "application/json"])), Data(body.utf8))
+            }
+            let offered = await service.offersSafety("off_test")
+            XCTAssertEqual(offered, expected, "\(status)")
+        }
+    }
+
+    func testAnEndedBookingIsNoticedInTheInbox() async throws {
+        let service = StubRequests()
+        let inbox = try PlugJSON.decoder.decode(ProviderInbox.self, from: fixture("providers.inbox", "success"))
+        let item = try bookedItem(.confirmed)
+        var items = [item]
+        service.onInbox = { ProviderInbox(items: items, notificationsPerHour: inbox.notificationsPerHour) }
+        let model = InboxModel(service: service)
+        await model.load()
+        XCTAssertTrue(model.follows(item.matchId, accepting: false), "An open booking keeps checking")
+        XCTAssertTrue(model.follows(nil, accepting: false))
+        XCTAssertTrue(model.endedBookings.isEmpty)
+        items = [try bookedItem(.closed)]
+        await model.load()
+        XCTAssertEqual(model.endedBookings, [item.matchId])
+        XCTAssertFalse(model.follows(item.matchId, accepting: true))
+        items = [try bookedItem(.selected)]
+        await model.load()
+        XCTAssertFalse(model.follows(item.matchId, accepting: true), "Never interrupts a confirmation")
+    }
+
+    func testARefusedConfirmationExplainsTheTimeOnlyWhileItStillWaits() async throws {
+        let service = StubRequests()
+        let inbox = try PlugJSON.decoder.decode(ProviderInbox.self, from: fixture("providers.inbox", "success"))
+        let chosen = try bookedItem(.selected)
+        var items = [chosen]
+        service.onInbox = { ProviderInbox(items: items, notificationsPerHour: inbox.notificationsPerHour) }
+        service.onAnswerReservation = { _, _ in
+            throw APIError(status: 409, body: try self.fixture("providers.reservation", "reservation-closed"), requestID: nil)
+        }
+        let model = InboxModel(service: service)
+        await model.load()
+        await model.answer(chosen, .confirm)
+        XCTAssertEqual(model.errorMessage, "Couldn’t confirm. It may overlap another booking, or the start time has passed. If you can’t go, tap Can’t make it.")
+        await model.answer(chosen, .release)
+        XCTAssertTrue(model.errorMessage?.hasPrefix("This booking can no longer be answered.") == true)
+        items = [try bookedItem(.closed)]
+        await model.answer(chosen, .confirm)
+        XCTAssertTrue(model.errorMessage?.hasPrefix("This booking can no longer be answered.") == true)
+    }
+
+    func testASilentBookingIsNotVerifiedNeverConfirmedOrCompleted() async throws {
+        let confirmed = try resource("requests.get", "confirmed")
+        let pending = try resource("requests.get", "reservation-pending")
+        var offer = try XCTUnwrap(PlugJSON.decoder.decode(ServiceOfferList.self, from: fixture("requests.offers", "sms-and-app"))
+            .offers.first { $0.offerId == confirmed.reservation?.offerId })
+        offer.estimatedDurationM = 60
+        let booking = CustomerBooking(request: confirmed, offer: offer)
+        XCTAssertEqual(try CustomerBookingList(items: [booking]).validated(scope: .past), [booking])
+        XCTAssertThrowsError(try CustomerBookingList(items: [CustomerBooking(request: pending, offer: offer)]).validated(scope: .past))
+        XCTAssertTrue(booking.isNotVerified(in: .past))
+        XCTAssertFalse(booking.isNotVerified(in: .active))
+
+        let closes = offer.availableAt.addingTimeInterval(49 * 3600)
+        var now = closes.addingTimeInterval(-1)
+        let model = RequestModel(service: StubRequests(), booking: booking, now: { now })
+        XCTAssertEqual(model.statusTitle, "Booking confirmed")
+        now = closes
+        XCTAssertEqual(model.statusTitle, "Not verified")
+        offer.estimatedDurationM = nil
+        XCTAssertFalse(offer.answersClosed(at: .distantFuture), "Without a length the server sets no deadline")
+
+        // The inbox needs the outcome too, because completed jobs also read confirmed there.
+        var item = try object("providers.reservation", "confirmed")
+        var old = try XCTUnwrap(item["offer"] as? [String: Any])
+        old["estimated_duration_m"] = 60
+        old["observed_at"] = "2020-01-01T09:59:00Z"
+        old["available_at"] = "2020-01-01T10:00:00Z"
+        old["expires_at"] = "2020-01-01T10:15:00Z"
+        item["offer"] = old
+        let closed = try PlugJSON.decoder.decode(InboxItem.self, from: JSONSerialization.data(withJSONObject: item))
+        let inbox = InboxModel(service: StubRequests())
+        XCTAssertFalse(inbox.isNotVerified(closed))
+        inbox.note(BookingOutcome(state: .awaiting, response: nil, bothRequired: true), for: closed.requestId)
+        XCTAssertTrue(inbox.isNotVerified(closed))
+        inbox.note(BookingOutcome(state: .completed, response: .completed, bothRequired: true), for: closed.requestId)
+        XCTAssertFalse(inbox.isNotVerified(closed))
     }
 
     func testStartAgainPreservesActiveCooldown() async throws {
@@ -1732,7 +2096,7 @@ final class RequestTests: XCTestCase {
     func testComposerChecksMirrorTheServer() throws {
         let item = try PlugJSON.decoder.decode(ProviderInbox.self, from: fixture("providers.inbox", "success")).items[0]
         let now = item.notifiedAt
-        var draft = OfferDraft(price: "28", start: now.addingTimeInterval(600))
+        var draft = OfferDraft(price: "28", start: OfferDraft.earliestStart(now: now))
         XCTAssertTrue(draft.errors(for: item, now: now).isEmpty)
         XCTAssertEqual(draft.body()?.priceCents, 2800)
         draft.price = "28.50"
@@ -1750,14 +2114,14 @@ final class RequestTests: XCTestCase {
         draft.price = "21474836.48"
         XCTAssertNotNil(draft.errors(for: item, now: now)[.price])
         draft.price = "30"
-        draft.start = now.addingTimeInterval(-3600)
-        XCTAssertNotNil(draft.errors(for: item, now: now)[.start])
+        draft.start = now.addingTimeInterval(10 * 60)
+        XCTAssertEqual(draft.errors(for: item, now: now)[.start], OfferDraft.windowError, "The server refuses a start within 10 minutes")
         draft.start = try XCTUnwrap(item.neededBy).addingTimeInterval(60)
         XCTAssertNotNil(draft.errors(for: item, now: now)[.start])
         let noDeadline = try PlugJSON.decoder.decode(ProviderInbox.self, from: fixture("providers.inbox", "success")).items[1]
         draft.start = now.addingTimeInterval(8 * 24 * 3600)
         XCTAssertNotNil(draft.errors(for: noDeadline, now: now)[.start])
-        draft.start = now.addingTimeInterval(600)
+        draft.start = OfferDraft.earliestStart(now: now)
         draft.note = String(repeating: "n", count: 141)
         XCTAssertNotNil(draft.errors(for: item, now: now)[.note])
         draft.note = "   "
@@ -1908,6 +2272,12 @@ final class RequestTests: XCTestCase {
     }
     private func decode(_ json: [String: Any]) throws -> ServiceRequest {
         try PlugJSON.decoder.decode(ServiceRequest.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+    /// The confirmed provider item, as the server would show it in another state.
+    private func bookedItem(_ status: InboxItem.Status) throws -> InboxItem {
+        var json = try object("providers.reservation", "confirmed")
+        json["status"] = status.rawValue
+        return try PlugJSON.decoder.decode(InboxItem.self, from: JSONSerialization.data(withJSONObject: json))
     }
     private func offerList() throws -> ServiceOfferList {
         try PlugJSON.decoder.decode(ServiceOfferList.self, from: fixture("requests.offers", "success"))
@@ -2286,5 +2656,204 @@ extension RequestTests {
             try await client.dispute(held, reason: "Again", key: key)
             XCTFail("A held rating cannot be disputed again")
         } catch let error as APIError { XCTAssertEqual(error.code, "internal_error") }
+    }
+}
+
+// Contract 0.16.0: earlier asks in Activity.
+extension RequestTests {
+    private func reply(_ request: URLRequest, _ status: Int, _ body: Data) throws -> (HTTPURLResponse, Data) {
+        (try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: status, httpVersion: nil,
+                                       headerFields: ["Content-Type": "application/json"])), body)
+    }
+    private func askList(_ name: String) throws -> AskList {
+        try PlugJSON.decoder.decode(AskList.self, from: fixture("asks.list", name))
+    }
+
+    func testAskHistorySendsScopeAndCursorAndMapsEveryKind() async throws {
+        var queries: [String?] = []
+        let pages = ["active": try fixture("asks.list", "success"), "past": try fixture("asks.list", "past"),
+                     "canceled": try fixture("asks.list", "canceled")]
+        TestTransport.handler = { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.url?.path, "/v1/asks")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer pat_test")
+            let query = try XCTUnwrap(request.url?.query)
+            queries.append(query)
+            let scope = try XCTUnwrap(pages.keys.first { query.hasPrefix("scope=" + $0) })
+            return try self.reply(request, 200, XCTUnwrap(pages[scope]))
+        }
+        let service = try await liveService()
+        let active = try await service.asks(scope: .active)
+        XCTAssertEqual(active.items.map(\.state.title), ["Needs your answer", "Review offers", "No verified answer"])
+        XCTAssertEqual(active.items.map(\.askType), [nil, .serviceRequest, .placeQuestion])
+        XCTAssertEqual(active.nextCursor, active.items.last?.askId)
+        let past = try await service.asks(scope: .past, after: "ask_older")
+        XCTAssertEqual(past.items.map(\.state.title), ["Expired", "Replies received", "Expired"])
+        XCTAssertEqual(past.items.map(\.askType), [.serviceRequest, .placeQuestion, nil])
+        XCTAssertNil(past.nextCursor)
+        let canceled = try await service.asks(scope: .canceled)
+        XCTAssertEqual(canceled.items.map(\.state.title), ["Ask stopped"])
+        XCTAssertEqual(queries, ["scope=active", "scope=past&cursor=ask_older", "scope=canceled"])
+    }
+
+    func testAskHistoryRejectsRowsTheContractDoesNotAllow() throws {
+        let active = try askList("success")
+        let past = try askList("past")
+        XCTAssertNoThrow(try active.validated(scope: .active))
+        XCTAssertThrowsError(try active.validated(scope: .past))
+        XCTAssertThrowsError(try past.validated(scope: .active))
+        XCTAssertThrowsError(try past.validated(scope: .canceled))
+        let row = try XCTUnwrap(active.items.last)
+        XCTAssertThrowsError(try AskList(items: [row, row]).validated(scope: .active))
+        XCTAssertThrowsError(try AskList(items: [row], nextCursor: "ask_wrong").validated(scope: .active))
+        XCTAssertThrowsError(try AskList(items: [], nextCursor: row.askId).validated(scope: .active))
+        XCTAssertThrowsError(try AskList(items: [row]).validated(scope: .active, after: row.askId))
+        XCTAssertThrowsError(try AskList(items: Array(repeating: row, count: 21)).validated(scope: .active))
+        for bad in [AskSummary(askId: "req_1", askType: .serviceRequest, text: "Barber", state: .ranked, createdAt: Date()),
+                    AskSummary(askId: "ask_1", askType: .serviceRequest, text: "Barber", state: .unknown, createdAt: Date()),
+                    AskSummary(askId: "ask_1", askType: .placeQuestion, text: "Line?", state: .ranked, createdAt: Date()),
+                    AskSummary(askId: "ask_1", askType: nil, text: "Something", state: .ranked, createdAt: Date()),
+                    AskSummary(askId: "ask_1", askType: nil, text: "Something", state: .expired, createdAt: Date())] {
+            XCTAssertThrowsError(try AskList(items: [bad]).validated(scope: .active))
+        }
+    }
+
+    func testRecentAsksPagesAndKeepsEarlierRowsWhenAPageFails() async throws {
+        let service = try await liveService()
+        let first = try fixture("asks.list", "success")
+        let failure = try fixture("asks.list", "transient-error")
+        let last = Data(#"{"items":[{"ask_id":"ask_oldest","ask_type":null,"text":"Something","state":"draft","created_at":"2026-10-01T10:00:00Z"}]}"#.utf8)
+        var pageStatus = 500
+        TestTransport.handler = { request in
+            guard request.url?.query?.contains("cursor=") == true else { return try self.reply(request, 200, first) }
+            return try self.reply(request, pageStatus, pageStatus == 200 ? last : failure)
+        }
+        let recent = RecentAsks()
+        XCTAssertFalse(recent.isEmpty, "Nothing is known before the first read")
+        await recent.load(service, scope: .active)
+        XCTAssertEqual(recent.items?.count, 3)
+        await recent.load(service, scope: .active, append: true)
+        XCTAssertTrue(recent.pageFailed)
+        XCTAssertFalse(recent.failed)
+        XCTAssertEqual(recent.items?.count, 3)
+        XCTAssertNotNil(recent.nextCursor)
+        pageStatus = 200
+        await recent.load(service, scope: .active, append: true)
+        XCTAssertEqual(recent.items?.count, 4)
+        XCTAssertEqual(recent.items?.last?.askId, "ask_oldest")
+        XCTAssertNil(recent.nextCursor)
+        XCTAssertFalse(recent.pageFailed)
+        XCTAssertFalse(recent.loading)
+    }
+
+    func testRecentAsksNeverCallsAFailureEmptyAndDropsRowsWhenTheSessionEnds() async throws {
+        let service = try await liveService()
+        var answer: (Int, Data) = (500, try fixture("asks.list", "transient-error"))
+        TestTransport.handler = { request in try self.reply(request, answer.0, answer.1) }
+        let recent = RecentAsks()
+        await recent.load(service, scope: .past)
+        XCTAssertTrue(recent.failed)
+        XCTAssertFalse(recent.isEmpty)
+        answer = (200, try fixture("asks.list", "empty"))
+        await recent.load(service, scope: .past)
+        XCTAssertTrue(recent.isEmpty)
+        answer = (200, try fixture("asks.list", "past"))
+        await recent.load(service, scope: .past)
+        XCTAssertEqual(recent.items?.count, 3)
+        // Changing segment drops the read in flight, so it cannot land under the wrong heading.
+        let late = Task { await recent.load(service, scope: .past) }
+        await Task.yield()
+        recent.reset()
+        await late.value
+        XCTAssertNil(recent.items)
+        XCTAssertFalse(recent.loading)
+        await recent.load(service, scope: .past)
+        TestTransport.handler = { request in
+            // The refresh that follows a 401 is refused too: the session is over.
+            try self.reply(request, 401, Data(#"{"error":{"code":"unauthenticated","message":"Sign in","request_id":"req_1"}}"#.utf8))
+        }
+        await recent.load(service, scope: .past)
+        XCTAssertTrue(recent.signedOut)
+        XCTAssertNil(recent.items)
+    }
+
+    func testReopeningAnEarlierAskReadsItFromTheServer() async throws {
+        let stored = try PlugJSON.decoder.decode(AskResult.self, from: fixture("asks.get", "answered"))
+        let row = AskSummary(askId: stored.askId, askType: .placeQuestion, text: "How long is the line?", state: .answered,
+                             createdAt: stored.createdAt)
+        var answer: (Int, Data) = (200, try fixture("asks.get", "answered"))
+        TestTransport.handler = { request in
+            XCTAssertEqual(request.url?.path, "/v1/asks/" + stored.askId)
+            return try self.reply(request, answer.0, answer.1)
+        }
+        let service = try await liveService()
+        let model = RequestModel(service: service, ask: row)
+        model.setActive(false)
+        XCTAssertEqual(model.askedText, row.text)
+        XCTAssertFalse(model.hasAsk)
+        await model.refresh()
+        XCTAssertEqual(model.placeQuestion, stored.placeQuestion)
+        XCTAssertNil(model.errorMessage)
+
+        answer = (404, try fixture("asks.get", "ownership-denied"))
+        let gone = RequestModel(service: service, ask: row)
+        gone.setActive(false)
+        await gone.refresh()
+        XCTAssertNil(gone.askId, "The sheet then says the ask has ended")
+        XCTAssertNil(gone.errorMessage)
+
+        answer = (401, try fixture("asks.get", "auth-error"))
+        let signedOut = RequestModel(service: service, ask: row)
+        signedOut.setActive(false)
+        await signedOut.refresh()
+        XCTAssertNil(signedOut.askId)
+        XCTAssertEqual(signedOut.askedText, "", "The previous account's words must not stay on screen")
+        XCTAssertEqual(signedOut.errorMessage, "Your session ended. Sign in again to continue.")
+    }
+
+    func testAnUnansweredAskExpiresInActivityAndOnHome() async throws {
+        let stored = try PlugJSON.decoder.decode(AskResult.self, from: fixture("asks.create", "clarification"))
+        let question = try XCTUnwrap(stored.clarification)
+        var elapsed: TimeInterval = 60
+        TestTransport.handler = { request in
+            if request.httpMethod == "POST" {
+                return try self.reply(request, 409, Data(#"{"error":{"code":"conflict","message":"This ask expired. Ask again.","request_id":"req_1","details":[{"field":"clarification_id","code":"not_awaiting_clarification","message":"This ask expired. Ask again."}]}}"#.utf8))
+            }
+            return try self.reply(request, 200, self.fixture("asks.create", "clarification"))
+        }
+        let service = try await liveService()
+        func open(_ state: AskSummary.State) -> RequestModel {
+            let model = RequestModel(service: service, ask: AskSummary(askId: stored.askId, askType: nil, text: "Something",
+                                                                      state: state, createdAt: stored.createdAt),
+                                     now: { stored.createdAt.addingTimeInterval(elapsed) })
+            model.setActive(false)
+            return model
+        }
+        // The server's word holds even when this phone's clock is behind.
+        let row = open(.expired)
+        XCTAssertTrue(row.askExpired)
+        await row.refresh()
+        XCTAssertTrue(row.askExpired)
+        XCTAssertEqual(row.statusTitle, "Expired")
+
+        let refused = open(.draft)
+        await refused.refresh()
+        XCTAssertFalse(refused.askExpired)
+        XCTAssertEqual(refused.statusTitle, "Needs your answer")
+        await refused.answer(try XCTUnwrap(question.options.first).value)
+        XCTAssertTrue(refused.askExpired, "A refused answer must not leave the old choices on screen")
+        XCTAssertNil(refused.errorMessage)
+        XCTAssertFalse(refused.isWorking)
+        refused.startAgain()
+        XCTAssertFalse(refused.askExpired)
+        XCTAssertFalse(refused.hasAsk)
+
+        let held = open(.draft)
+        elapsed = RequestModel.askAnswerWindow - 1
+        await held.refresh()
+        XCTAssertFalse(held.askExpired)
+        elapsed = RequestModel.askAnswerWindow
+        await held.refresh()
+        XCTAssertTrue(held.askExpired)
     }
 }

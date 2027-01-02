@@ -85,15 +85,14 @@ public class BookingMessageController {
         requests.lockAccount(caller);
         var booking = findBooking(caller, id);
         String status = (String) booking.get("status");
-        if (!"confirmed".equals(status) && !"completed".equals(status)) {
+        if (!"confirmed".equals(status) && !"completed".equals(status) || (Boolean) booking.get("blocked")) {
             throw ApiException.notFound("Booking messages unavailable.");
         }
         List<Message> messages = jdbc.query("""
-                SELECT id, sender_role, kind, body, created_at
-                FROM booking_messages
-                WHERE request_id=?
-                ORDER BY created_at ASC, id ASC
-                LIMIT 100
+                SELECT id, sender_role, kind, body, created_at FROM (
+                    SELECT id, sender_role, kind, body, created_at FROM booking_messages
+                    WHERE request_id=? ORDER BY created_at DESC, id DESC LIMIT 100) newest
+                ORDER BY created_at, id
                 """, (rs, rowNum) -> new Message(
                 rs.getString("id"),
                 rs.getString("sender_role"),
@@ -118,9 +117,17 @@ public class BookingMessageController {
             return ResponseEntity.status(201).body(replay);
         }
         var booking = findBooking(caller, id);
-        if (!"confirmed".equals(booking.get("status"))) {
+        // updateBlock locks both accounts first, so a block cannot land between this read and the insert.
+        if (!"confirmed".equals(booking.get("status")) || (Boolean) booking.get("blocked") || (Boolean) booking.get("closed")) {
             throw requests.stateConflict("request_id", "messages_closed",
                     "Messages are available only while a booking is confirmed.");
+        }
+        // Read after the request lock, which deletion takes first: nobody can write to an account that has gone.
+        if (!jdbc.queryForList("""
+                SELECT 1 FROM requests r JOIN request_reservations v ON v.request_id=r.id AND v.status='confirmed'
+                JOIN users u ON u.id IN (r.user_id,v.provider_id) WHERE r.id=? AND u.status='deleted'
+                """, id).isEmpty()) {
+            throw requests.stateConflict("request_id", "messages_closed", "You can't message a deleted account.");
         }
         boolean customer = caller.userId().equals(booking.get("user_id"));
         String messageId = "msg_" + UUID.randomUUID();
@@ -137,14 +144,18 @@ public class BookingMessageController {
 
     private Map<String, Object> findBooking(PlugPrincipal caller, String id) {
         var rows = jdbc.queryForList("""
-                SELECT r.user_id, r.status
+                SELECT r.user_id, r.status, EXISTS(SELECT 1 FROM live_blocks b
+                    WHERE (b.blocker=r.user_id AND b.blocked=v.provider_id)
+                       OR (b.blocker=v.provider_id AND b.blocked=r.user_id)) AS blocked,
+                    """ + RequestService.NOT_VERIFIED + """
+                     AS closed
                 FROM requests r
                 JOIN request_reservations v ON v.request_id=r.id
                 JOIN request_offers o ON o.id=v.offer_id
                 WHERE r.id=? AND v.status='confirmed' AND o.source='portal'
                   AND (r.user_id=? OR v.provider_id=?)
                 FOR SHARE OF r
-                """, id, caller.userId(), caller.userId());
+                """, Timestamp.from(clock.clock().instant()), id, caller.userId(), caller.userId());
         if (rows.isEmpty()) {
             throw ApiException.notFound("Booking messages unavailable.");
         }

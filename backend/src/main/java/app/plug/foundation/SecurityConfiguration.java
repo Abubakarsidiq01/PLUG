@@ -100,7 +100,7 @@ public class SecurityConfiguration {
                     .hasAnyAuthority("SCOPE_guest", "SCOPE_member")
                 .requestMatchers(HttpMethod.POST, "/v1/providers/skills", "/v1/providers/skills/propose")
                     .hasAuthority("SCOPE_" + PlugPrincipal.SCOPE_MEMBER)
-                .requestMatchers(HttpMethod.GET, "/v1/asks/*")
+                .requestMatchers(HttpMethod.GET, "/v1/asks", "/v1/asks/*")
                     .hasAnyAuthority("SCOPE_guest", "SCOPE_member")
                 .requestMatchers(HttpMethod.GET, "/v1/providers/me")
                     .hasAuthority("SCOPE_" + PlugPrincipal.SCOPE_MEMBER);
@@ -220,6 +220,8 @@ public class SecurityConfiguration {
 
     @Bean
     @Profile("staging")
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
+            prefix = "plug.requests-v2", name = "enabled", havingValue = "false", matchIfMissing = true)
     JwtDecoder decoder(@Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String issuer,
             @Value("${plug.jwt-audience}") String audience) {
         if (!issuer.startsWith("https://") || audience.isBlank()) {
